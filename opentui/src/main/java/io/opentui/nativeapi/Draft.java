@@ -1,0 +1,148 @@
+package io.opentui.nativeapi;
+
+import io.opentui.OpenTuiException;
+import io.opentui.post.ColorMatrix;
+import io.opentui.sys.OpenTuiConstants;
+import io.opentui.sys.OpenTuiStructs.OtBufferLeaseSnapshot;
+import io.opentui.sys.OpenTuiStructs.OtSceneFrameRequest;
+import io.opentui.sys.OpenTuiSymbols;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+
+/**
+ * A painted frame that has not been submitted. {@link #close()} cancels it if it is still live, so drafts work with
+ * try-with-resources.
+ */
+public final class Draft implements AutoCloseable {
+    private final Session session;
+    private final MemorySegment request;
+    private boolean live = true;
+
+    Draft(Session session, MemorySegment request) {
+        this.session = session;
+        this.request = request;
+    }
+
+    private MemorySegment live(String operation) {
+        if (!live) {
+            throw new OpenTuiException(operation, OpenTuiConstants.OT_STALE_FRAME);
+        }
+        return request;
+    }
+
+    public Session session() {
+        return session;
+    }
+
+    /** The native frame id. */
+    public long frameId() {
+        return request.get(Native.U64, OtSceneFrameRequest.FRAME_ID_OFFSET);
+    }
+
+    /** The raw {@code ot_scene_frame_request}, while live. */
+    public MemorySegment raw() {
+        return live("ot_scene_frame_request");
+    }
+
+    /** Whether the draft can still be committed or captured. */
+    public boolean isLive() {
+        return live;
+    }
+
+    /** Submits the frame. A returned outcome consumes the draft; an exception keeps it for a retry. */
+    public RenderOutcome commit(boolean force) {
+        MemorySegment request = live("ot_scene_frame_commit");
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment outcome = Native.u32Out(arena);
+            OpenTuiException.check("ot_scene_frame_commit", OpenTuiSymbols.ot_scene_frame_commit(
+                    session.ctx(), session.h(), request, Native.bool(force), outcome));
+            live = false;
+            return RenderOutcome.fromRaw(Native.u32(outcome));
+        }
+    }
+
+    /** Marks the draft consumed by a native call that took it, such as {@link Session#renderSplit}. */
+    void consume() {
+        live = false;
+    }
+
+    /**
+     * Copies the painted cells into {@code target}, a buffer of the frame's size in the same Context, without
+     * presenting them ({@code ot_scene_frame_copy_buffer}). The draft stays live.
+     */
+    public void copyToBuffer(Buffer target) {
+        java.util.Objects.requireNonNull(target, "target");
+        MemorySegment request = live("ot_scene_frame_copy_buffer");
+        OpenTuiException.check("ot_scene_frame_copy_buffer", OpenTuiSymbols.ot_scene_frame_copy_buffer(
+                target.context().raw(), session.h(), request, target.rawHandle()));
+    }
+
+    /** Cancels the frame. Idempotent. */
+    public void cancel() {
+        if (!live) {
+            return;
+        }
+        live = false;
+        if (session.isClosed() || session.context().isClosed()) {
+            return;
+        }
+        int status = OpenTuiSymbols.ot_scene_frame_cancel(session.context().raw(), session.handle, frameId());
+        // Session shutdown may already have cancelled the draft.
+        if (status != OpenTuiConstants.OT_STALE_FRAME) {
+            Native.cleanup("ot_scene_frame_cancel", status);
+        }
+    }
+
+    /** Copies the painted cells. Like any access to them, this makes the next frame repaint in full. */
+    public Capture capture() {
+        MemorySegment request = live("ot_scene_frame_acquire_buffer_lease");
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment snapshot = OtBufferLeaseSnapshot.allocate(arena);
+            OpenTuiException.check("ot_scene_frame_acquire_buffer_lease",
+                    OpenTuiSymbols.ot_scene_frame_acquire_buffer_lease(session.ctx(), session.h(), request,
+                            OpenTuiConstants.OT_SESSION_BUFFER_NEXT, snapshot));
+            return Capture.fromLease(session.ctx(), snapshot);
+        }
+    }
+
+    /**
+     * Transforms the painted colors with a matrix. {@code mask} holds {@code (x, y, weight)} triples, each weight
+     * scaling the matrix's strength; {@code null} transforms every cell.
+     */
+    public void colorMatrix(ColorMatrix matrix, float[] mask) {
+        MemorySegment request = live("ot_buffer_color_matrix");
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment flat = arena.allocate(64, 4);
+            matrix.writeTo(flat, 0);
+            MemorySegment maskSegment = MemorySegment.NULL;
+            int maskCount = 0;
+            if (mask != null) {
+                maskSegment = arena.allocate(Math.max(4, 4L * mask.length), 4);
+                MemorySegment.copy(mask, 0, maskSegment, Native.F32, 0, mask.length);
+                maskCount = mask.length;
+            }
+            MemorySegment strength = arena.allocate(4, 4);
+            strength.set(Native.F32, 0, matrix.strength());
+            OpenTuiException.check("ot_buffer_color_matrix", OpenTuiSymbols.ot_buffer_color_matrix(session.ctx(),
+                    session.h(), request, flat, 16, maskSegment, maskCount, strength, matrix.channels().raw()));
+        }
+    }
+
+    /**
+     * Draws a rectangle of packed cells: per cell, background then foreground as four native-endian {@code f32}
+     * channels each, a {@code u32} character, and 12 padding bytes (48 bytes).
+     */
+    public void drawPacked(byte[] cells, int x, int y, int width, int height) {
+        MemorySegment request = live("ot_buffer_draw_packed");
+        try (Arena arena = Arena.ofConfined()) {
+            OpenTuiException.check("ot_buffer_draw_packed", OpenTuiSymbols.ot_buffer_draw_packed(session.ctx(),
+                    session.h(), request, Native.bytes(arena, cells), cells.length, x, y, width, height));
+        }
+    }
+
+    /** Cancels the draft if it is still live. */
+    @Override
+    public void close() {
+        cancel();
+    }
+}

@@ -1,0 +1,100 @@
+{
+  "foreign": {
+    "downcalls": [
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint"]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "jlong", "void*"],
+        "options": {
+          "captureCallState": true,
+          "firstVariadicArg": 2
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "jint", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "void",
+        "parameterTypes": ["void*"]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "jint"],
+        "options": {
+          "captureCallState": true,
+          "firstVariadicArg": 2
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "jint", "jint"],
+        "options": {
+          "captureCallState": true,
+          "firstVariadicArg": 2
+        }
+      },
+      {
+        "returnType": "jlong",
+        "parameterTypes": ["jint", "void*", "jlong"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "void*", "void*", "void*", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*", "jlong", "jint"],
+        "options": {
+          "captureCallState": true
+        }
+      }
+    ]
+  },
+  "reflection": [
+    {
+      "type": "sun.misc.Signal",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": ["java.lang.String"]
+        },
+        {
+          "name": "handle",
+          "parameterTypes": ["sun.misc.Signal", "sun.misc.SignalHandler"]
+        }
+      ]
+    },
+    {
+      "type": {
+        "proxy": ["sun.misc.SignalHandler"]
+      }
+    }
+  ]
+}

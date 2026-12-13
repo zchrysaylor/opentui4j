@@ -1,0 +1,839 @@
+package io.opentui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.opentui.app.App;
+import io.opentui.app.AppOptions;
+import io.opentui.app.HandlerId;
+import io.opentui.app.Tick;
+import io.opentui.app.TimerId;
+import io.opentui.host.HostOptions;
+import io.opentui.input.Event;
+import io.opentui.input.Expectations;
+import io.opentui.input.InputItem;
+import io.opentui.input.InputParser;
+import io.opentui.input.KeyCode;
+import io.opentui.input.KeyEvent;
+import io.opentui.input.KeyEventKind;
+import io.opentui.input.Modifiers;
+import io.opentui.input.MouseButton;
+import io.opentui.input.MouseEvent;
+import io.opentui.input.MouseEventKind;
+import io.opentui.layout.Rect;
+import io.opentui.nativeapi.Capture;
+import io.opentui.nativeapi.KittyKeyboard;
+import io.opentui.nativeapi.MeasureCallback;
+import io.opentui.nativeapi.MouseTracking;
+import io.opentui.post.ColorMatrix;
+import io.opentui.style.BorderStyle;
+import io.opentui.style.Color;
+import io.opentui.style.Span;
+import io.opentui.testing.TestApp;
+import io.opentui.widget.Custom;
+import io.opentui.widget.FrameBuffer;
+import io.opentui.widget.Text;
+import io.opentui.widget.View;
+import io.opentui.widget.Widget;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+class AppAndHostTest {
+
+    // ---- input parser --------------------------------------------------------------------------------------------
+
+    @Nested
+    class Parser {
+        private static final long MS = 1_000_000L;
+
+        private List<InputItem> feed(InputParser parser, String input, long nowNs) {
+            List<InputItem> out = new ArrayList<>();
+            parser.feed(input.getBytes(StandardCharsets.UTF_8), nowNs, out);
+            return out;
+        }
+
+        private static KeyEvent key(InputItem item) {
+            assertTrue(item instanceof InputItem.EventItem(Event.Key k), "not a key: " + item);
+            return ((Event.Key) ((InputItem.EventItem) item).event()).key();
+        }
+
+        private static MouseEvent mouse(InputItem item) {
+            assertTrue(item instanceof InputItem.EventItem(Event.Mouse m), "not a mouse event: " + item);
+            return ((Event.Mouse) ((InputItem.EventItem) item).event()).mouse();
+        }
+
+        @Test
+        void plainCharactersAndArrowKeys() {
+            try (InputParser parser = InputParser.standalone()) {
+                List<InputItem> out = feed(parser, "aB\u001b[A\u001b[D\u001bOB", 1);
+                assertEquals(5, out.size(), out.toString());
+                assertEquals(new KeyCode.Char('a'), key(out.get(0)).code());
+                assertEquals("a", key(out.get(0)).text());
+                assertEquals(new KeyCode.Char('B'), key(out.get(1)).code());
+                assertEquals(KeyCode.Special.UP, key(out.get(2)).code());
+                assertEquals(KeyCode.Special.LEFT, key(out.get(3)).code());
+                assertEquals(KeyCode.Special.DOWN, key(out.get(4)).code());
+                assertEquals(0, parser.deadlineNs());
+            }
+        }
+
+        @Test
+        void controlKeysTabEnterAndModifiedArrows() {
+            try (InputParser parser = InputParser.standalone()) {
+                List<InputItem> out = feed(parser, "\u0003\t\u001b[Z\r\u007f\u001b[1;5C", 1);
+                assertEquals(6, out.size(), out.toString());
+                KeyEvent ctrlC = key(out.get(0));
+                assertTrue(ctrlC.matches("ctrl+c"), ctrlC.toString());
+                assertEquals("", ctrlC.text());
+                assertEquals(KeyCode.Special.TAB, key(out.get(1)).code());
+                assertEquals(KeyCode.Special.BACK_TAB, key(out.get(2)).code());
+                assertTrue(key(out.get(2)).matches("shift+tab"));
+                assertEquals(KeyCode.Special.ENTER, key(out.get(3)).code());
+                assertEquals(KeyCode.Special.BACKSPACE, key(out.get(4)).code());
+                KeyEvent ctrlRight = key(out.get(5));
+                assertEquals(KeyCode.Special.RIGHT, ctrlRight.code());
+                assertTrue(ctrlRight.modifiers().hasCtrl());
+            }
+        }
+
+        @Test
+        void kittyKeyboardSequences() {
+            try (InputParser parser = InputParser.standalone()) {
+                List<InputItem> out = new ArrayList<>();
+                parser.setExpectations(Expectations.KITTY_KEYBOARD, 1, out);
+                // 'a' with Ctrl, Escape, a release of 'x' with event types, and F5 as Kitty reports it.
+                out.addAll(feed(parser, "\u001b[97;5u\u001b[27u\u001b[120;1:3u\u001b[15~", 2));
+                assertEquals(4, out.size(), out.toString());
+                KeyEvent ctrlA = key(out.get(0));
+                assertTrue(ctrlA.matches("ctrl+a"), ctrlA.toString());
+                assertTrue(ctrlA.kitty());
+                assertEquals(KeyCode.Special.ESCAPE, key(out.get(1)).code());
+                KeyEvent release = key(out.get(2));
+                assertEquals(new KeyCode.Char('x'), release.code());
+                assertEquals(KeyEventKind.RELEASE, release.kind());
+                assertEquals(new KeyCode.Function(5), key(out.get(3)).code());
+            }
+        }
+
+        @Test
+        void sgrMousePressReleaseMotionAndScroll() {
+            try (InputParser parser = InputParser.standalone()) {
+                List<InputItem> out = feed(parser,
+                        "\u001b[<0;10;5M\u001b[<0;10;5m\u001b[<32;12;6M\u001b[<64;3;4M\u001b[<65;3;4M\u001b[<2;1;1M",
+                        1);
+                assertEquals(6, out.size(), out.toString());
+                MouseEvent down = mouse(out.get(0));
+                assertEquals(MouseEventKind.DOWN, down.kind());
+                assertEquals(MouseButton.LEFT, down.button());
+                assertEquals(9, down.x());
+                assertEquals(4, down.y());
+                MouseEvent up = mouse(out.get(1));
+                assertEquals(MouseEventKind.UP, up.kind());
+                assertEquals(MouseButton.LEFT, up.button());
+                MouseEvent drag = mouse(out.get(2));
+                assertEquals(MouseEventKind.DRAG, drag.kind());
+                assertEquals(11, drag.x());
+                assertEquals(5, drag.y());
+                assertEquals(MouseEventKind.SCROLL_UP, mouse(out.get(3)).kind());
+                assertEquals(-1, mouse(out.get(3)).scrollDeltaY());
+                assertEquals(MouseEventKind.SCROLL_DOWN, mouse(out.get(4)).kind());
+                assertEquals(MouseButton.NONE, mouse(out.get(4)).button());
+                MouseEvent right = mouse(out.get(5));
+                assertEquals(MouseButton.RIGHT, right.button());
+                assertEquals(0, right.x());
+            }
+        }
+
+        @Test
+        void bracketedPasteAcrossFragments() {
+            try (InputParser parser = InputParser.standalone()) {
+                List<InputItem> out = new ArrayList<>(feed(parser, "\u001b[200~hello ", 1));
+                assertTrue(out.isEmpty(), out.toString());
+                out.addAll(feed(parser, "wörld\n\u001b[A", 2));
+                out.addAll(feed(parser, "\u001b[201~x", 3));
+                assertEquals(2, out.size(), out.toString());
+                assertEquals(new InputItem.EventItem(new Event.Paste("hello wörld\n\u001b[A")), out.get(0));
+                assertEquals(new KeyCode.Char('x'), key(out.get(1)).code());
+            }
+        }
+
+        @Test
+        void largePasteIsReassembled() {
+            try (InputParser parser = InputParser.standalone()) {
+                String body = "0123456789".repeat(5000);
+                List<InputItem> out = feed(parser, "\u001b[200~" + body + "\u001b[201~", 1);
+                assertEquals(List.of(new InputItem.EventItem(new Event.Paste(body))), out);
+            }
+        }
+
+        @Test
+        void focusInAndOut() {
+            try (InputParser parser = InputParser.standalone()) {
+                List<InputItem> out = feed(parser, "\u001b[I\u001b[O", 1);
+                assertEquals(List.of(new InputItem.EventItem(new Event.Focus(true)),
+                        new InputItem.EventItem(new Event.Focus(false))), out);
+            }
+        }
+
+        @Test
+        void loneEscapeWaitsForItsTimeout() {
+            try (InputParser parser = InputParser.standalone()) {
+                long start = 1_000 * MS;
+                List<InputItem> out = feed(parser, "\u001b", start);
+                assertTrue(out.isEmpty(), out.toString());
+                long deadline = parser.deadlineNs();
+                assertTrue(deadline > start, "a lone Escape waits: " + deadline);
+                assertEquals(start + InputParser.ESCAPE_TIMEOUT_NS, deadline);
+                parser.expire(start + 1, out);
+                assertTrue(out.isEmpty(), "not due yet");
+                parser.expire(deadline, out);
+                assertEquals(1, out.size(), out.toString());
+                assertEquals(KeyCode.Special.ESCAPE, key(out.get(0)).code());
+                assertEquals(0, parser.deadlineNs());
+            }
+        }
+
+        @Test
+        void escapeFollowedQuicklyIsAltKey() {
+            try (InputParser parser = InputParser.standalone()) {
+                List<InputItem> out = feed(parser, "\u001b", MS);
+                out.addAll(feed(parser, "x", 2 * MS));
+                assertEquals(1, out.size(), out.toString());
+                KeyEvent altX = key(out.get(0));
+                assertTrue(altX.matches("alt+x"), altX.toString());
+            }
+        }
+
+        @Test
+        void repliesAreReported() {
+            try (InputParser parser = InputParser.standalone()) {
+                List<InputItem> out = new ArrayList<>();
+                parser.setExpectations(Expectations.REPLIES, 1, out);
+                out.addAll(feed(parser, "\u001b[?62;22c", 2));
+                assertEquals(1, out.size(), out.toString());
+                InputItem.ReplyItem reply = assertInstanceOf(InputItem.ReplyItem.class, out.get(0));
+                assertTrue(io.opentui.input.TerminalReply.isDeviceAttributes(reply.bytes()));
+                assertTrue(io.opentui.input.TerminalReply.isCapabilityResponse(reply.bytes()));
+            }
+        }
+
+        @Test
+        void bomIsDroppedFromPaste() {
+            assertEquals("hi", InputParser.decodePaste(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 'h', 'i'}));
+        }
+
+        private static <T> T assertInstanceOf(Class<T> type, Object value) {
+            assertTrue(type.isInstance(value), "expected " + type.getSimpleName() + ": " + value);
+            return type.cast(value);
+        }
+    }
+
+    // ---- options ------------------------------------------------------------------------------------------------
+
+    @Test
+    void hostAndAppOptionDefaults() {
+        HostOptions host = HostOptions.DEFAULT;
+        assertTrue(host.terminal().alternateScreen());
+        assertEquals(MouseTracking.BUTTONS, host.terminal().mouse());
+        assertEquals(KittyKeyboard.DISAMBIGUATE.or(KittyKeyboard.ALTERNATE_KEYS), host.terminal().kittyKeyboard());
+        assertEquals(Duration.ofMillis(250), host.capabilityWindow());
+        assertEquals(Duration.ofSeconds(1), host.closeTimeout());
+        assertTrue(host.forwardedEnvNames().containsAll(List.of("TERM", "COLORTERM", "TMUX", "STY", "ZELLIJ")));
+        assertEquals(Duration.ofSeconds(2), host.withCloseTimeout(Duration.ofSeconds(2)).closeTimeout());
+
+        AppOptions app = AppOptions.DEFAULT;
+        assertEquals(60, app.maxFps());
+        assertTrue(app.exitOnCtrlC() && app.tabFocus() && app.focusOnClick() && app.copyOnSelect());
+        assertEquals("x", app.withTitle("x").title());
+        assertFalse(app.withTabFocus(false).tabFocus());
+        assertThrows(IllegalArgumentException.class, () -> app.withMaxFps(0));
+    }
+
+    // ---- layout and rendering ---------------------------------------------------------------------------------------
+
+    @Test
+    void textRendersAtTheTopLeft() {
+        try (TestApp test = TestApp.create(20, 3)) {
+            test.root().add(new Text(test.app(), "hello world"));
+            assertEquals("hello world\n\n", test.screenText());
+        }
+    }
+
+    @Test
+    void rowAndColumnLayoutWithPaddingAndGap() {
+        try (TestApp test = TestApp.create(20, 6)) {
+            App app = test.app();
+            View row = new View(app).row().gap(2).padding(1);
+            row.add(new Text(app, "ab"), new Text(app, "cd"));
+            View column = new View(app).column().padding(0, 1);
+            column.add(new Text(app, "x"), new Text(app, "y"));
+            test.root().add(row, column);
+            String[] lines = test.screenText().split("\n", -1);
+            assertEquals("", lines[0]);
+            assertEquals(" ab  cd", lines[1]);
+            assertEquals("", lines[2]);
+            assertEquals(" x", lines[3]);
+            assertEquals(" y", lines[4]);
+        }
+    }
+
+    @Test
+    void bordersAndTitles() {
+        try (TestApp test = TestApp.create(12, 4)) {
+            App app = test.app();
+            View box = new View(app).width(10).height(3).border(BorderStyle.SINGLE).title("Hi");
+            box.add(new Text(app, "in"));
+            test.root().add(box);
+            String[] lines = test.screenText().split("\n", -1);
+            assertEquals("┌─Hi─────┐", lines[0]);
+            assertEquals("│in      │", lines[1]);
+            assertEquals("└────────┘", lines[2]);
+            Rect bounds = box.bounds();
+            assertEquals(10, bounds.intWidth());
+            assertEquals(3, bounds.intHeight());
+        }
+    }
+
+    @Test
+    void spansAndTextUpdates() {
+        try (TestApp test = TestApp.create(20, 2)) {
+            Text text = new Text(test.app(), List.of(Span.plain("one "), Span.of("two", Color.RED)));
+            test.root().add(text);
+            assertEquals("one two", test.render().row(0).stripTrailing());
+            assertEquals("one two", text.content());
+            assertEquals(Color.RED, test.render().cell(4, 0).fg());
+            text.text("changed");
+            assertEquals("changed", test.render().row(0).stripTrailing());
+            assertEquals(7, text.textInfo().widthMax());
+        }
+    }
+
+    @Test
+    void hiddenWidgetsLeaveLayoutAndComeBack() {
+        try (TestApp test = TestApp.create(10, 3)) {
+            App app = test.app();
+            Text first = new Text(app, "first");
+            Text second = new Text(app, "second");
+            test.root().add(first, second);
+            first.visible(false);
+            assertEquals("second", test.render().row(0).stripTrailing());
+            first.visible(true);
+            assertEquals("first", test.render().row(0).stripTrailing());
+            assertEquals("second", test.render().row(1).stripTrailing());
+        }
+    }
+
+    @Test
+    void resizeReflowsAndNotifies() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            AtomicInteger seen = new AtomicInteger();
+            test.app().onResize((cx, w, h) -> seen.set(w * 100 + h));
+            test.root().add(new Text(test.app(), "abc"));
+            test.render();
+            test.resize(30, 5);
+            assertEquals(3005, seen.get());
+            Capture capture = test.render();
+            assertEquals(30, capture.width());
+            assertEquals(5, capture.height());
+        }
+    }
+
+    // ---- focus ------------------------------------------------------------------------------------------------------
+
+    private static View focusBox(App app, String label) {
+        View box = new View(app).height(1).focusable(true).id(label);
+        box.add(new Text(app, label));
+        return box;
+    }
+
+    @Test
+    void tabAndShiftTabCycleFocus() {
+        try (TestApp test = TestApp.create(10, 5)) {
+            App app = test.app();
+            View a = focusBox(app, "a");
+            View b = focusBox(app, "b");
+            View hidden = focusBox(app, "h").visible(false);
+            View c = focusBox(app, "c");
+            test.root().add(a, b, hidden, c);
+            List<String> events = new ArrayList<>();
+            for (View view : List.of(a, b, c)) {
+                view.onFocus((cx, focused) -> events.add(view.id() + (focused ? "+" : "-")));
+            }
+            test.pressKey("tab");
+            assertSame(a, app.focused());
+            test.pressKey("tab");
+            assertSame(b, app.focused());
+            test.pressKey("tab");
+            assertSame(c, app.focused(), "hidden widgets are skipped");
+            test.pressKey("tab");
+            assertSame(a, app.focused(), "focus wraps");
+            test.pressKey("shift+tab");
+            assertSame(c, app.focused());
+            assertEquals(List.of("a+", "a-", "b+", "b-", "c+", "c-", "a+", "a-", "c+"), events);
+            assertTrue(c.isFocused());
+        }
+    }
+
+    @Test
+    void clickFocusesTheNearestFocusableAncestor() {
+        try (TestApp test = TestApp.create(10, 4)) {
+            App app = test.app();
+            View first = focusBox(app, "one");
+            View second = new View(app).height(2).focusable(true);
+            Text label = new Text(app, "two");
+            second.add(label);
+            test.root().add(first, second);
+            test.render();
+            assertSame(label, app.widgetAt(0, 1));
+            test.click(0, 1);
+            assertSame(second, app.focused());
+            test.click(1, 0);
+            assertSame(first, app.focused());
+        }
+    }
+
+    @Test
+    void focusOnClickCanBeTurnedOff() {
+        try (TestApp test = TestApp.create(10, 2, AppOptions.DEFAULT.withFocusOnClick(false))) {
+            View box = focusBox(test.app(), "x");
+            test.root().add(box);
+            test.click(0, 0);
+            assertNull(test.app().focused());
+        }
+    }
+
+    @Test
+    void hidingTheFocusedWidgetBlursIt() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            View box = focusBox(test.app(), "x");
+            test.root().add(box);
+            box.focus();
+            assertTrue(box.isFocused());
+            box.visible(false);
+            assertNull(test.app().focused());
+            assertFalse(box.isVisible());
+        }
+    }
+
+    @Test
+    void removingAndDestroyingClearFocus() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            View parent = new View(test.app());
+            View box = focusBox(test.app(), "x");
+            parent.add(box);
+            test.root().add(parent);
+            box.focus();
+            test.root().remove(parent);
+            assertNull(test.app().focused());
+            assertFalse(box.isAttached());
+            test.root().add(parent);
+            assertTrue(box.isAttached());
+            box.focus();
+            box.destroy();
+            assertTrue(box.isDestroyed());
+            assertNull(test.app().focused());
+            assertTrue(parent.children().isEmpty());
+        }
+    }
+
+    // ---- key dispatch -----------------------------------------------------------------------------------------------
+
+    @Test
+    void keysBubbleFromTheFocusedWidgetAndStop() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            App app = test.app();
+            View outer = new View(app);
+            View inner = focusBox(app, "in");
+            outer.add(inner);
+            test.root().add(outer);
+            List<String> order = new ArrayList<>();
+            app.onKeyCapture((cx, key) -> order.add("capture"));
+            inner.onKey((cx, key) -> order.add("inner"));
+            outer.onKey((cx, key) -> {
+                order.add("outer");
+                if (key.matches("s")) {
+                    cx.stopPropagation();
+                }
+            });
+            test.root().onKey((cx, key) -> order.add("root"));
+            app.onKey((cx, key) -> order.add("app"));
+            inner.focus();
+            test.pressKey("x");
+            assertEquals(List.of("capture", "inner", "outer", "root", "app"), order);
+            order.clear();
+            test.pressKey("s");
+            assertEquals(List.of("capture", "inner", "outer"), order);
+        }
+    }
+
+    @Test
+    void prependListenersRunFirstAndCanSwallowKeys() {
+        try (TestApp test = TestApp.create(10, 3)) {
+            App app = test.app();
+            View a = focusBox(app, "a");
+            View b = focusBox(app, "b");
+            test.root().add(a, b);
+            a.focus();
+            List<String> order = new ArrayList<>();
+            app.onKeyPrepend((cx, key) -> order.add("first"));
+            HandlerId trap = app.onKeyPrepend((cx, key) -> {
+                order.add("dialog");
+                if (key.matches("tab") || key.matches("escape")) {
+                    cx.stopPropagation();
+                }
+            });
+            a.onKey((cx, key) -> order.add("widget"));
+            test.pressKey("tab");
+            assertEquals(List.of("dialog"), order, "the newest prepend listener runs first and swallows Tab");
+            assertSame(a, app.focused());
+            order.clear();
+            test.pressKey("q");
+            assertEquals(List.of("dialog", "first", "widget"), order);
+            assertTrue(app.removeHandler(trap));
+            test.pressKey("tab");
+            assertSame(b, app.focused());
+        }
+    }
+
+    @Test
+    void ctrlCQuitsUnlessPrevented() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            HandlerId guard = test.app().onKey((cx, key) -> cx.preventDefault());
+            test.pressKey("ctrl+c");
+            assertFalse(test.app().isQuitting());
+            test.app().removeHandler(guard);
+            test.pressKey("ctrl+c");
+            assertTrue(test.app().isQuitting());
+        }
+        try (TestApp test = TestApp.create(10, 2, AppOptions.DEFAULT.withExitOnCtrlC(false))) {
+            test.pressKey("ctrl+c");
+            assertFalse(test.app().isQuitting());
+        }
+    }
+
+    /** A widget with built-in key and paste behavior, as a subclass writes it. */
+    static final class Counter extends View {
+        int count;
+        String pasted = "";
+        boolean focusedNow;
+
+        Counter(App app) {
+            super(app);
+            focusable(true);
+            height(1);
+        }
+
+        @Override
+        protected boolean handleKey(io.opentui.app.Cx cx, KeyEvent key) {
+            if (key.matches("+")) {
+                count++;
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        protected boolean handlePaste(io.opentui.app.Cx cx, String text) {
+            pasted += text;
+            return true;
+        }
+
+        @Override
+        protected void handleFocusChange(io.opentui.app.Cx cx, boolean focused) {
+            focusedNow = focused;
+        }
+    }
+
+    @Test
+    void builtInBehaviorHandlesKeysUnlessPrevented() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            Counter counter = new Counter(test.app());
+            test.root().add(counter);
+            List<String> app = new ArrayList<>();
+            test.app().onKey((cx, key) -> app.add(key.keyName()));
+            counter.focus();
+            assertTrue(counter.focusedNow);
+            test.type("+");
+            assertEquals(1, counter.count);
+            assertTrue(app.isEmpty(), "handled keys stop");
+            counter.onKey((cx, key) -> cx.preventDefault());
+            test.type("+");
+            assertEquals(1, counter.count, "preventDefault skips built-in behavior");
+            assertEquals(List.of("+"), app);
+            test.paste("clip");
+            assertEquals("clip", counter.pasted);
+            counter.blur();
+            assertFalse(counter.focusedNow);
+        }
+    }
+
+    @Test
+    void pasteBubblesToAppHandlers() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            List<String> pastes = new ArrayList<>();
+            test.app().onPaste((cx, text) -> pastes.add(text));
+            test.paste("abc");
+            assertEquals(List.of("abc"), pastes);
+        }
+    }
+
+    // ---- mouse dispatch ---------------------------------------------------------------------------------------------
+
+    @Test
+    void mouseEventsBubbleHoverAndCapture() {
+        try (TestApp test = TestApp.create(20, 4)) {
+            App app = test.app();
+            View left = new View(app).width(10).height(2);
+            Text label = new Text(app, "label");
+            left.add(label);
+            View right = new View(app).width(10).height(2);
+            View row = new View(app).row();
+            row.add(left, right);
+            test.root().add(row);
+            List<String> events = new ArrayList<>();
+            label.onMouse((cx, event) -> events.add("label:" + event.kind()));
+            left.onMouse((cx, event) -> events.add("left:" + event.kind()));
+            right.onMouse((cx, event) -> events.add("right:" + event.kind()));
+            left.onHover((cx, hovered) -> events.add("hover-left:" + hovered));
+            right.onHover((cx, hovered) -> events.add("hover-right:" + hovered));
+            test.mouseMove(1, 0);
+            assertEquals(List.of("hover-left:true", "label:MOVE", "left:MOVE"), events);
+            events.clear();
+            test.mouseDown(1, 0);
+            test.mouseDrag(12, 0);
+            test.mouseUp(12, 0);
+            assertEquals(List.of("label:DOWN", "left:DOWN", "label:DRAG", "left:DRAG", "label:UP", "left:UP",
+                    "hover-left:false", "hover-right:true"), events, "a drag stays with the pressed widget");
+            assertNull(app.mouseCapture());
+            events.clear();
+            label.onMouse((cx, event) -> cx.stopPropagation());
+            test.click(0, 0);
+            assertEquals(List.of("hover-right:false", "hover-left:true", "label:DOWN", "label:UP"), events);
+        }
+    }
+
+    @Test
+    void scrollGoesToTheWidgetUnderThePointer() {
+        try (TestApp test = TestApp.create(10, 3)) {
+            View box = new View(test.app()).height(2);
+            box.add(new Text(test.app(), "scroll me"));
+            test.root().add(box);
+            AtomicInteger delta = new AtomicInteger();
+            box.onMouse((cx, event) -> delta.addAndGet(event.scrollDeltaY()));
+            test.scroll(1, 0, 3);
+            test.scroll(1, 1, -1);
+            assertEquals(2, delta.get());
+        }
+    }
+
+    // ---- timers, ticks, proxy -----------------------------------------------------------------------------------------
+
+    @Test
+    void timersFireAsTheManualClockAdvances() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            App app = test.app();
+            List<String> fired = new ArrayList<>();
+            app.setTimeout(Duration.ofMillis(100), cx -> fired.add("timeout@" + app.nowNs() / 1_000_000));
+            TimerId interval = app.setInterval(Duration.ofMillis(30), cx -> fired.add("tick"));
+            TimerId cancelled = app.setTimeout(Duration.ofMillis(10), cx -> fired.add("never"));
+            assertTrue(app.cancelTimer(cancelled));
+            test.advanceTime(Duration.ofMillis(29));
+            assertTrue(fired.isEmpty());
+            test.advanceTime(Duration.ofMillis(71));
+            assertEquals(List.of("tick", "tick", "tick", "timeout@100"), fired);
+            app.cancelTimer(interval);
+            test.advanceTime(Duration.ofSeconds(1));
+            assertEquals(4, fired.size());
+        }
+    }
+
+    @Test
+    void timerCallbacksCanChangeWidgets() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            Text text = new Text(test.app(), "before");
+            test.root().add(text);
+            test.render();
+            test.app().setTimeout(Duration.ofMillis(5), cx -> {
+                text.text("after");
+                cx.requestRender();
+            });
+            test.advanceTime(Duration.ofMillis(5));
+            assertTrue(test.app().needsRender());
+            assertEquals("after", test.render().row(0).stripTrailing());
+        }
+    }
+
+    @Test
+    void ticksRunBeforeFrames() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            List<Tick> ticks = new ArrayList<>();
+            HandlerId id = test.app().onTick((cx, tick) -> ticks.add(tick));
+            test.render();
+            test.advanceTime(Duration.ofMillis(16));
+            test.render();
+            assertEquals(2, ticks.size());
+            assertEquals(1, ticks.get(0).frame());
+            assertEquals(16.0, ticks.get(1).deltaMs(), 0.001);
+            assertEquals(16.0, ticks.get(1).elapsedMs(), 0.001);
+            assertTrue(test.app().needsRender(), "ticking apps paint continuously");
+            test.app().removeHandler(id);
+            test.render();
+            assertEquals(2, ticks.size());
+        }
+    }
+
+    @Test
+    void proxyPostsFromAnotherThread() throws Exception {
+        try (TestApp test = TestApp.create(20, 2)) {
+            Text status = new Text(test.app(), "waiting");
+            test.root().add(status);
+            Thread worker = Thread.ofPlatform().start(() -> {
+                test.app().proxy().post(() -> status.text("loaded"));
+                test.app().proxy().post(cx -> cx.requestRender());
+            });
+            worker.join(5_000);
+            test.runPending();
+            assertEquals("loaded", test.render().row(0).stripTrailing());
+        }
+    }
+
+    @Test
+    void headlessRunLoopEndsWhenAProxyTaskQuits() throws Exception {
+        App app = App.headless(20, 2);
+        Text text = new Text(app, "running");
+        app.root().add(text);
+        CountDownLatch painted = new CountDownLatch(1);
+        AtomicInteger frames = new AtomicInteger();
+        app.onTick((cx, tick) -> {
+            frames.incrementAndGet();
+            painted.countDown();
+        });
+        Thread driver = Thread.ofPlatform().start(() -> {
+            try {
+                painted.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            app.proxy().post(cx -> cx.quit());
+        });
+        app.run();
+        driver.join(5_000);
+        assertTrue(frames.get() >= 1);
+        assertTrue(app.isClosed());
+        assertFalse(app.proxy().post(() -> { }), "posts after close are dropped");
+    }
+
+    // ---- custom painting ----------------------------------------------------------------------------------------------
+
+    @Test
+    void customWidgetPaintsInLocalCoordinates() {
+        try (TestApp test = TestApp.create(12, 4)) {
+            App app = test.app();
+            List<String> sizes = new ArrayList<>();
+            Custom custom = new Custom(app, painter -> {
+                sizes.add(painter.width() + "x" + painter.height());
+                painter.clear(Color.BLUE);
+                painter.drawText("hey", 1, 1, Color.WHITE);
+                painter.fillRect(0, 0, 1, 1, Color.RED);
+            }).width(5).height(3).margin(io.opentui.layout.Edge.LEFT, 2);
+            test.root().add(custom);
+            Capture capture = test.render();
+            assertEquals(List.of("5x3"), sizes);
+            assertEquals("   hey", capture.row(1).stripTrailing());
+            assertEquals(Color.BLUE, capture.cell(3, 0).bg());
+            assertEquals(Color.RED, capture.cell(2, 0).bg());
+            assertEquals(Color.WHITE, capture.cell(3, 1).fg());
+            assertSame(custom, app.widgetAt(4, 2));
+        }
+    }
+
+    @Test
+    void customWidgetCanMeasureItself() {
+        try (TestApp test = TestApp.create(20, 3)) {
+            Custom custom = new Custom(test.app(), painter -> painter.drawText("#".repeat(painter.width()), 0, 0,
+                    Color.WHITE)).onMeasure((w, wm, h, hm) -> new MeasureCallback.Size(4, 1))
+                    .alignSelf(io.opentui.layout.Align.START);
+            test.root().add(custom);
+            assertEquals("####", test.render().row(0).stripTrailing());
+        }
+    }
+
+    @Test
+    void frameBufferShowsItsCells() {
+        try (TestApp test = TestApp.create(10, 3)) {
+            FrameBuffer buffer = new FrameBuffer(test.app(), 6, 2);
+            buffer.clear(Color.BLACK).drawText("fb", 1, 0, Color.GREEN, Color.BLACK, null).setCell(5, 1, '*',
+                    Color.YELLOW, Color.BLACK);
+            test.root().add(buffer);
+            Capture capture = test.render();
+            assertEquals(" fb", capture.row(0).stripTrailing());
+            assertEquals("     *", capture.row(1).stripTrailing());
+            assertEquals(Color.GREEN, capture.cell(1, 0).fg());
+            assertEquals(6, buffer.buffer().width());
+            buffer.resize(8, 2);
+            test.render();
+            assertEquals(8, buffer.bufferWidth());
+        }
+    }
+
+    @Test
+    void filtersTransformPresentedColors() {
+        try (TestApp test = TestApp.create(4, 1)) {
+            test.root().add(new View(test.app()).width(4).height(1).bg(Color.rgb(200, 0, 0)));
+            Color before = test.render().cell(0, 0).bg();
+            ColorMatrix grayscale = ColorMatrix.grayscale();
+            test.app().addFilter(grayscale);
+            Color after = test.render().cell(0, 0).bg();
+            assertEquals(after.r(), after.g(), "grayscale makes channels equal: " + after);
+            assertTrue(test.app().removeFilter(grayscale));
+            assertEquals(before, test.render().cell(0, 0).bg());
+        }
+    }
+
+    // ---- lifecycle ----------------------------------------------------------------------------------------------------
+
+    @Test
+    void closeIsIdempotentAndDestroysWidgets() {
+        TestApp test = TestApp.create(10, 2);
+        View orphan = new View(test.app());
+        Text attached = new Text(test.app(), "x");
+        test.root().add(attached);
+        test.render();
+        test.close();
+        test.close();
+        assertTrue(test.app().isClosed());
+        assertTrue(orphan.isDestroyed());
+        assertTrue(attached.isDestroyed());
+        assertThrows(IllegalStateException.class, () -> new View(test.app()));
+    }
+
+    @Test
+    void widgetsRejectCycles() {
+        try (TestApp test = TestApp.create(10, 2)) {
+            View parent = new View(test.app());
+            View child = new View(test.app());
+            parent.add(child);
+            assertThrows(IllegalArgumentException.class, () -> child.add(parent));
+            assertThrows(IllegalArgumentException.class, () -> parent.add(parent));
+            View other = new View(test.app());
+            other.add(child);
+            assertSame(other, child.parent());
+            assertTrue(parent.children().isEmpty());
+            Widget<?> again = parent.insert(0, child);
+            assertSame(parent, again);
+            assertEquals(List.of(child), parent.children());
+        }
+    }
+}

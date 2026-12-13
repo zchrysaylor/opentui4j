@@ -1,0 +1,625 @@
+package io.opentui.nativeapi;
+
+import io.opentui.OpenTuiException;
+import io.opentui.layout.LayoutProperty;
+import io.opentui.layout.Length;
+import io.opentui.layout.Rect;
+import io.opentui.style.Color;
+import io.opentui.style.Span;
+import io.opentui.sys.OpenTuiCallbacks;
+import io.opentui.sys.OpenTuiConstants;
+import io.opentui.sys.OpenTuiStructs.OtSceneArrowOptions;
+import io.opentui.sys.OpenTuiStructs.OtSceneBoxDetails;
+import io.opentui.sys.OpenTuiStructs.OtSceneEditorOptions;
+import io.opentui.sys.OpenTuiStructs.OtSceneHooks;
+import io.opentui.sys.OpenTuiStructs.OtSceneLayout;
+import io.opentui.sys.OpenTuiStructs.OtScenePaintOptions;
+import io.opentui.sys.OpenTuiStructs.OtSceneScrollBarOptions;
+import io.opentui.sys.OpenTuiStructs.OtSceneScrollOptions;
+import io.opentui.sys.OpenTuiStructs.OtSceneScrollState;
+import io.opentui.sys.OpenTuiStructs.OtSceneSliderOptions;
+import io.opentui.sys.OpenTuiStructs.OtSceneSliderThumb;
+import io.opentui.sys.OpenTuiStructs.OtSceneStyleValue;
+import io.opentui.sys.OpenTuiStructs.OtSceneTextInfo;
+import io.opentui.sys.OpenTuiStructs.OtSceneTextLine;
+import io.opentui.sys.OpenTuiStructs.OtSceneTextOptions;
+import io.opentui.sys.OpenTuiStructs.OtSceneTextSelectionOptions;
+import io.opentui.sys.OpenTuiSymbols;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * One native scene node. {@link #close()} destroys the native node and detaches its surviving children; tree
+ * relationships control layout and painting, not lifetime.
+ */
+public final class Node extends NativeResource {
+    private final Session session;
+    private final NodeKind kind;
+    private final int num;
+    private long hookGeneration;
+    private Arena measureArena;
+
+    private Node(Session session, MemorySegment handle, NodeKind kind, int num) {
+        super(session.context(), handle);
+        this.session = session;
+        this.kind = kind;
+        this.num = num;
+    }
+
+    /**
+     * Creates a detached node. {@code num} is the node's public number for hit tests, or zero for none. A
+     * {@link NodeKind#ROOT} must exist before other nodes.
+     */
+    public static Node create(Session session, NodeKind kind, int num) {
+        MemorySegment handle = Native.newHandle();
+        OpenTuiException.check("ot_scene_create_node",
+                OpenTuiSymbols.ot_scene_create_node(session.ctx(), session.h(), kind.raw(), num, handle));
+        return new Node(session, handle, kind, num);
+    }
+
+    @Override
+    void destroy(MemorySegment ctx, MemorySegment handle) {
+        Native.cleanup("ot_scene_destroy_node", OpenTuiSymbols.ot_scene_destroy_node(ctx, handle));
+    }
+
+    @Override
+    void released() {
+        closeMeasureArena();
+    }
+
+    public Session session() {
+        return session;
+    }
+
+    public NodeKind kind() {
+        return kind;
+    }
+
+    public int num() {
+        return num;
+    }
+
+    private static MemorySegment opt(NativeResource resource) {
+        return resource == null ? MemorySegment.NULL : resource.h();
+    }
+
+    // ---- tree --------------------------------------------------------------------------------------------------------
+
+    /** Moves this node under {@code parent} at child position {@code index}. */
+    public void insertInto(Node parent, int index) {
+        OpenTuiException.check("ot_scene_move_node", OpenTuiSymbols.ot_scene_move_node(ctx(), h(), parent.h(), index));
+    }
+
+    /** Detaches this node from its parent. */
+    public void detach() {
+        OpenTuiException.check("ot_scene_move_node",
+                OpenTuiSymbols.ot_scene_move_node(ctx(), h(), MemorySegment.NULL, 0));
+    }
+
+    /** Detaches every child, first to last. On error no child is detached. */
+    public void clearChildren() {
+        OpenTuiException.check("ot_scene_clear_children", OpenTuiSymbols.ot_scene_clear_children(ctx(), h()));
+    }
+
+    public void markDirty() {
+        OpenTuiException.check("ot_scene_mark_dirty", OpenTuiSymbols.ot_scene_mark_dirty(ctx(), h()));
+    }
+
+    // ---- layout ------------------------------------------------------------------------------------------------------
+
+    public void setLayout(LayoutProperty property) {
+        LayoutProperty.Encoded p = property.encode();
+        OpenTuiException.check("ot_scene_set_style", OpenTuiSymbols.ot_scene_set_style(ctx(), h(), p.group(),
+                p.kind(), p.edge(), p.unit(), p.value(), p.flags()));
+    }
+
+    /** Applies several layout properties in order. */
+    public void setLayout(LayoutProperty... properties) {
+        for (LayoutProperty property : properties) {
+            setLayout(property);
+        }
+    }
+
+    /** Reads a requested length, such as {@code LayoutProperty.width(Length.UNDEFINED)} for the width. */
+    public Length layoutLength(LayoutProperty property) {
+        LayoutProperty.Encoded p = property.encode();
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment value = OtSceneStyleValue.allocate(arena);
+            OpenTuiException.check("ot_scene_get_style",
+                    OpenTuiSymbols.ot_scene_get_style(ctx(), h(), p.group(), p.kind(), p.edge(), value));
+            return Length.decode(value.get(Native.U32, OtSceneStyleValue.UNIT_OFFSET),
+                    value.get(Native.F32, OtSceneStyleValue.VALUE_OFFSET));
+        }
+    }
+
+    /** Reads stored geometry without running layout. */
+    public Rect layout(Observation observation) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneLayout.allocate(arena);
+            OpenTuiException.check("ot_scene_get_layout",
+                    OpenTuiSymbols.ot_scene_get_layout(ctx(), h(), observation.raw(), raw));
+            return Rect.fromSegment(raw);
+        }
+    }
+
+    public Rect layout() {
+        return layout(Observation.PUBLIC);
+    }
+
+    /**
+     * Measures this leaf with {@code callback} during layout, or restores no measurement with {@code null}. The upcall
+     * stub lives in an arena this node owns until the callback is replaced, cleared, or the node is closed. Leaves
+     * with a measurer cannot have children.
+     */
+    public void setMeasure(MeasureCallback callback) {
+        if (callback == null) {
+            OpenTuiException.check("ot_scene_set_measure",
+                    OpenTuiSymbols.ot_scene_set_measure(ctx(), h(), MemorySegment.NULL));
+            closeMeasureArena();
+            return;
+        }
+        Arena arena = Arena.ofShared();
+        MemorySegment stub;
+        try {
+            stub = OpenTuiCallbacks.sceneMeasureStub((contextId, slot, generation, width, widthMode, height,
+                    heightMode, out) -> {
+                float w = 0;
+                float hgt = 0;
+                try {
+                    MeasureCallback.Size size = callback.measure(width, MeasureCallback.Mode.fromRaw(widthMode),
+                            height, MeasureCallback.Mode.fromRaw(heightMode));
+                    if (size != null) {
+                        w = size.width();
+                        hgt = size.height();
+                    }
+                } catch (Throwable error) {
+                    MeasureSupport.record(error);
+                }
+                out.set(ValueLayout.JAVA_FLOAT_UNALIGNED, 0, w);
+                out.set(ValueLayout.JAVA_FLOAT_UNALIGNED, 4, hgt);
+            }, arena);
+            OpenTuiException.check("ot_scene_set_measure", OpenTuiSymbols.ot_scene_set_measure(ctx(), h(), stub));
+        } catch (RuntimeException | Error error) {
+            arena.close();
+            throw error;
+        }
+        closeMeasureArena();
+        measureArena = arena;
+    }
+
+    /** Whether native code has a measure callback for this node. */
+    public boolean hasMeasure() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = Native.u32Out(arena);
+            OpenTuiException.check("ot_scene_has_measure", OpenTuiSymbols.ot_scene_has_measure(ctx(), h(), out));
+            return Native.u32(out) != 0;
+        }
+    }
+
+    private void closeMeasureArena() {
+        if (measureArena != null) {
+            measureArena.close();
+            measureArena = null;
+        }
+    }
+
+    // ---- paint -------------------------------------------------------------------------------------------------------
+
+    /** Registers frame hooks with an explicit generation, which must be nonzero and increase on every change. */
+    public void setHooks(Hooks hooks, long generation, double initialWidth, double initialHeight) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneHooks.allocate(arena);
+            raw.set(Native.U32, OtSceneHooks.FLAGS_OFFSET, hooks.bits());
+            raw.set(Native.U64, OtSceneHooks.GENERATION_OFFSET, generation);
+            raw.set(Native.F64, OtSceneHooks.INITIAL_WIDTH_OFFSET, initialWidth);
+            raw.set(Native.F64, OtSceneHooks.INITIAL_HEIGHT_OFFSET, initialHeight);
+            OpenTuiException.check("ot_scene_set_hooks", OpenTuiSymbols.ot_scene_set_hooks(ctx(), h(), raw));
+            hookGeneration = Math.max(hookGeneration, generation);
+        }
+    }
+
+    /** Registers frame hooks with the next generation. */
+    public void setHooks(Hooks hooks) {
+        setHooks(hooks, hookGeneration + 1, 0, 0);
+    }
+
+    public void setPaint(Paint paint) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtScenePaintOptions.allocate(arena);
+            raw.set(Native.U32, OtScenePaintOptions.Z_INDEX_OFFSET, paint.zIndex());
+            raw.set(Native.F32, OtScenePaintOptions.OPACITY_OFFSET, paint.opacity());
+            raw.set(Native.F64, OtScenePaintOptions.TRANSLATE_X_OFFSET, paint.translateX());
+            raw.set(Native.F64, OtScenePaintOptions.TRANSLATE_Y_OFFSET, paint.translateY());
+            raw.set(Native.U32, OtScenePaintOptions.BORDER_SIDES_OFFSET, paint.border().bits());
+            raw.set(Native.U32, OtScenePaintOptions.SHOULD_FILL_OFFSET, Native.bool(paint.fill()));
+            Native.color(raw, OtScenePaintOptions.BACKGROUND_OFFSET, paint.background());
+            Native.color(raw, OtScenePaintOptions.BORDER_COLOR_OFFSET, paint.borderColor());
+            raw.set(Native.U32, OtScenePaintOptions.BORDER_STYLE_OFFSET, paint.borderStyle().raw());
+            raw.set(Native.U32, OtScenePaintOptions.FOCUSABLE_OFFSET, Native.bool(paint.focusable()));
+            Native.color(raw, OtScenePaintOptions.FOCUSED_BORDER_COLOR_OFFSET, paint.focusedBorderColor());
+            OpenTuiException.check("ot_scene_set_paint", OpenTuiSymbols.ot_scene_set_paint(ctx(), h(), raw));
+        }
+    }
+
+    public void setBoxDetails(BoxDetails details) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneBoxDetails.allocate(arena);
+            raw.set(Native.U32, OtSceneBoxDetails.TITLE_ALIGNMENT_OFFSET, details.titleAlignment().raw());
+            raw.set(Native.U32, OtSceneBoxDetails.BOTTOM_TITLE_ALIGNMENT_OFFSET, details.bottomTitleAlignment().raw());
+            int flags = 0;
+            if (details.titleColor() != null) {
+                flags |= 1;
+                Native.color(raw, OtSceneBoxDetails.TITLE_COLOR_OFFSET, details.titleColor());
+            }
+            int[] chars = details.borderChars();
+            if (chars != null) {
+                flags |= 2;
+                for (int i = 0; i < 11; i++) {
+                    raw.set(Native.U32, OtSceneBoxDetails.BORDER_CHARACTERS_OFFSET + 4L * i, chars[i]);
+                }
+            }
+            raw.set(Native.U32, OtSceneBoxDetails.FLAGS_OFFSET, flags);
+            byte[] title = Native.utf8(details.title());
+            byte[] bottom = Native.utf8(details.bottomTitle());
+            OpenTuiException.check("ot_scene_set_box_details", OpenTuiSymbols.ot_scene_set_box_details(ctx(), h(), raw,
+                    Native.bytes(arena, title), title.length, Native.bytes(arena, bottom), bottom.length));
+        }
+    }
+
+    /** Stores this node as the scene's focus target, or clears it if it is the target. */
+    public void setFocus(boolean focused) {
+        OpenTuiException.check("ot_scene_set_focus", OpenTuiSymbols.ot_scene_set_focus(ctx(), h(), Native.bool(focused)));
+    }
+
+    /** Shows a buffer's cells at a {@link NodeKind#CUSTOM} node's position each frame, or stops with {@code null}. */
+    public void setSurface(Buffer buffer) {
+        OpenTuiException.check("ot_scene_set_surface", OpenTuiSymbols.ot_scene_set_surface(ctx(), h(), opt(buffer)));
+    }
+
+    /** Paints only the direct children that overlap {@code viewport}; {@code null} disables filtering. */
+    public void setViewport(Node viewport) {
+        OpenTuiException.check("ot_scene_set_viewport", OpenTuiSymbols.ot_scene_set_viewport(ctx(), h(), opt(viewport)));
+    }
+
+    // ---- text --------------------------------------------------------------------------------------------------------
+
+    /** Replaces the text of a text node. */
+    public void setText(String text) {
+        byte[] bytes = Native.utf8(text);
+        try (Arena arena = Arena.ofConfined()) {
+            OpenTuiException.check("ot_scene_set_text",
+                    OpenTuiSymbols.ot_scene_set_text(ctx(), h(), Native.bytes(arena, bytes), bytes.length));
+        }
+    }
+
+    /** Replaces the text with styled spans; links become OSC 8 hyperlinks. */
+    public void setSpans(List<Span> spans) {
+        try (Arena arena = Arena.ofConfined()) {
+            SpanEncoding encoded = SpanEncoding.encode(arena, spans, true);
+            if (encoded.chunkCount == 0) {
+                setText("");
+                return;
+            }
+            OpenTuiException.check("ot_scene_set_styled_text", OpenTuiSymbols.ot_scene_set_styled_text(ctx(), h(),
+                    Native.bytes(arena, encoded.bytes), encoded.bytes.length, encoded.chunks, encoded.chunkCount,
+                    Native.bytes(arena, encoded.urls), encoded.urls.length));
+        }
+    }
+
+    public void setSpans(Span... spans) {
+        setSpans(List.of(spans));
+    }
+
+    /** The text, with line endings normalized to LF. */
+    public String text() {
+        return Native.readString("ot_scene_get_text",
+                (bytes, capacity, length) -> OpenTuiSymbols.ot_scene_get_text(ctx(), h(), bytes, capacity, length));
+    }
+
+    public void setTextOptions(TextOptions options) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneTextOptions.allocate(arena);
+            Native.color(raw, OtSceneTextOptions.FOREGROUND_OFFSET, options.fg());
+            Native.color(raw, OtSceneTextOptions.BACKGROUND_OFFSET, options.bg());
+            raw.set(Native.U32, OtSceneTextOptions.ATTRIBUTES_OFFSET, DrawRecords.attrs(options.attributes()));
+            raw.set(Native.U32, OtSceneTextOptions.WRAP_MODE_OFFSET, options.wrap().raw());
+            raw.set(Native.U32, OtSceneTextOptions.TRUNCATE_OFFSET, Native.bool(options.truncate()));
+            raw.set(Native.U32, OtSceneTextOptions.FIRST_LINE_OFFSET_OFFSET, options.firstLineOffset());
+            raw.set(Native.F64, OtSceneTextOptions.SCROLL_X_OFFSET, options.scrollX());
+            raw.set(Native.F64, OtSceneTextOptions.SCROLL_Y_OFFSET, options.scrollY());
+            raw.set(Native.U32, OtSceneTextOptions.TAB_INDICATOR_OFFSET, options.tabIndicator());
+            if (options.tabColor() != null) {
+                raw.set(Native.U32, OtSceneTextOptions.TAB_COLOR_SET_OFFSET, 1);
+                Native.color(raw, OtSceneTextOptions.TAB_COLOR_OFFSET, options.tabColor());
+            }
+            raw.set(Native.U32, OtSceneTextOptions.TEXT_ALIGN_OFFSET, options.align().raw());
+            OpenTuiException.check("ot_scene_set_text_options", OpenTuiSymbols.ot_scene_set_text_options(ctx(), h(), raw));
+        }
+    }
+
+    public TextInfo textInfo() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneTextInfo.allocate(arena);
+            OpenTuiException.check("ot_scene_get_text_info", OpenTuiSymbols.ot_scene_get_text_info(ctx(), h(), raw));
+            return new TextInfo(raw.get(Native.U32, OtSceneTextInfo.BYTE_COUNT_OFFSET),
+                    raw.get(Native.U32, OtSceneTextInfo.TEXT_LENGTH_OFFSET),
+                    raw.get(Native.U32, OtSceneTextInfo.LINE_COUNT_OFFSET),
+                    raw.get(Native.U32, OtSceneTextInfo.VIRTUAL_LINE_COUNT_OFFSET),
+                    raw.get(Native.U32, OtSceneTextInfo.WIDTH_COLS_MAX_OFFSET));
+        }
+    }
+
+    /** Virtual (wrapped) lines from {@code firstLine}, at most {@code maxLines} of them. */
+    public List<VisualLine> textLines(int firstLine, int maxLines) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment total = Native.u32Out(arena);
+            OpenTuiException.check("ot_scene_get_text_lines",
+                    OpenTuiSymbols.ot_scene_get_text_lines(ctx(), h(), firstLine, MemorySegment.NULL, 0, total));
+            int capacity = Math.min(maxLines, Native.u32(total) - firstLine);
+            if (capacity <= 0) {
+                return List.of();
+            }
+            MemorySegment lines = OtSceneTextLine.allocateArray(arena, capacity);
+            OpenTuiException.check("ot_scene_get_text_lines",
+                    OpenTuiSymbols.ot_scene_get_text_lines(ctx(), h(), firstLine, lines, capacity, total));
+            int filled = Math.min(capacity, Native.u32(total) - firstLine);
+            List<VisualLine> out = new ArrayList<>(Math.max(0, filled));
+            for (int i = 0; i < filled; i++) {
+                out.add(readLine(OtSceneTextLine.slice(lines, i)));
+            }
+            return List.copyOf(out);
+        }
+    }
+
+    static VisualLine readLine(MemorySegment line) {
+        return new VisualLine(line.get(Native.U32, OtSceneTextLine.START_COLS_OFFSET),
+                line.get(Native.U32, OtSceneTextLine.WIDTH_COLS_OFFSET),
+                line.get(Native.U32, OtSceneTextLine.SOURCE_LINE_OFFSET),
+                line.get(Native.U32, OtSceneTextLine.WRAP_INDEX_OFFSET));
+    }
+
+    /**
+     * The byte, in the text last set, where the grapheme the latest finished frame drew at screen cell
+     * {@code (x, y)} starts, or -1.
+     */
+    public int textByteAt(int x, int y) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = Native.u32Out(arena);
+            OpenTuiException.check("ot_scene_get_text_byte_at", OpenTuiSymbols.ot_scene_get_text_byte_at(ctx(), h(), x, y, out));
+            return Native.u32(out); // UINT32_MAX reads as -1
+        }
+    }
+
+    private boolean selection(int operation, int unit, int anchorX, int anchorY, int focusX, int focusY,
+            SelectionColors colors) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneTextSelectionOptions.allocate(arena);
+            raw.set(Native.U32, OtSceneTextSelectionOptions.OPERATION_OFFSET, operation);
+            raw.set(Native.U32, OtSceneTextSelectionOptions.BEHAVIOR_OFFSET, unit);
+            raw.set(Native.U32, OtSceneTextSelectionOptions.ANCHOR_X_OFFSET, anchorX);
+            raw.set(Native.U32, OtSceneTextSelectionOptions.ANCHOR_Y_OFFSET, anchorY);
+            raw.set(Native.U32, OtSceneTextSelectionOptions.FOCUS_X_OFFSET, focusX);
+            raw.set(Native.U32, OtSceneTextSelectionOptions.FOCUS_Y_OFFSET, focusY);
+            int flags = 0;
+            if (colors != null && colors.bg() != null) {
+                flags |= OpenTuiConstants.OT_SCENE_TEXT_SELECTION_BACKGROUND;
+                Native.color(raw, OtSceneTextSelectionOptions.BACKGROUND_OFFSET, colors.bg());
+            }
+            if (colors != null && colors.fg() != null) {
+                flags |= OpenTuiConstants.OT_SCENE_TEXT_SELECTION_FOREGROUND;
+                Native.color(raw, OtSceneTextSelectionOptions.FOREGROUND_OFFSET, colors.fg());
+            }
+            raw.set(Native.U32, OtSceneTextSelectionOptions.FLAGS_OFFSET, flags);
+            MemorySegment changed = Native.u32Out(arena);
+            OpenTuiException.check("ot_scene_set_text_selection",
+                    OpenTuiSymbols.ot_scene_set_text_selection(ctx(), h(), raw, changed));
+            return Native.u32(changed) != 0;
+        }
+    }
+
+    /** Starts a selection between two node-local cells, as a mouse press does. Returns whether it changed. */
+    public boolean setTextSelection(int anchorX, int anchorY, int focusX, int focusY, SelectionUnit unit,
+            SelectionColors colors) {
+        return selection(OpenTuiConstants.OT_SCENE_TEXT_SELECTION_SET, unit.raw(), anchorX, anchorY, focusX, focusY,
+                colors);
+    }
+
+    /** Extends the selection, keeping its anchor, as a mouse drag does. Returns whether it changed. */
+    public boolean updateTextSelection(int anchorX, int anchorY, int focusX, int focusY, SelectionUnit unit,
+            SelectionColors colors) {
+        return selection(OpenTuiConstants.OT_SCENE_TEXT_SELECTION_UPDATE, unit.raw(), anchorX, anchorY, focusX,
+                focusY, colors);
+    }
+
+    public boolean resetTextSelection() {
+        return selection(OpenTuiConstants.OT_SCENE_TEXT_SELECTION_RESET, 0, 0, 0, 0, 0, null);
+    }
+
+    /** Changes only the selection's colors. */
+    public boolean setTextSelectionColors(SelectionColors colors) {
+        return selection(OpenTuiConstants.OT_SCENE_TEXT_SELECTION_COLORS, 0, 0, 0, 0, 0, colors);
+    }
+
+    /** The selected range in display-column offsets, or {@code null}. */
+    public TextRange textSelection() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ValueLayout.JAVA_LONG);
+            OpenTuiException.check("ot_scene_get_text_selection", OpenTuiSymbols.ot_scene_get_text_selection(ctx(), h(), out));
+            long packed = out.get(ValueLayout.JAVA_LONG, 0);
+            return packed == -1L ? null : new TextRange((int) (packed >>> 32), (int) packed);
+        }
+    }
+
+    public boolean hasTextSelection() {
+        return textSelection() != null;
+    }
+
+    public String getSelectedText() {
+        return Native.readString("ot_scene_get_selected_text", (bytes, capacity, length) ->
+                OpenTuiSymbols.ot_scene_get_selected_text(ctx(), h(), bytes, capacity, length));
+    }
+
+    // ---- slider and arrow --------------------------------------------------------------------------------------------
+
+    public void setSlider(SliderOptions options) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneSliderOptions.allocate(arena);
+            raw.set(Native.U32, OtSceneSliderOptions.ORIENTATION_OFFSET, Native.bool(options.vertical()));
+            raw.set(Native.F64, OtSceneSliderOptions.MIN_OFFSET, options.min());
+            raw.set(Native.F64, OtSceneSliderOptions.MAX_OFFSET, options.max());
+            raw.set(Native.F64, OtSceneSliderOptions.VALUE_OFFSET, options.value());
+            raw.set(Native.F64, OtSceneSliderOptions.VIEWPORT_SIZE_OFFSET, options.viewportSize());
+            Native.color(raw, OtSceneSliderOptions.FOREGROUND_OFFSET, options.fg());
+            Native.color(raw, OtSceneSliderOptions.BACKGROUND_OFFSET, options.bg());
+            OpenTuiException.check("ot_scene_set_slider", OpenTuiSymbols.ot_scene_set_slider(ctx(), h(), raw));
+        }
+    }
+
+    public SliderThumb sliderThumb() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneSliderThumb.allocate(arena);
+            OpenTuiException.check("ot_scene_get_slider_thumb", OpenTuiSymbols.ot_scene_get_slider_thumb(ctx(), h(), raw));
+            return new SliderThumb(raw.get(Native.F64, OtSceneSliderThumb.SIZE_OFFSET),
+                    raw.get(Native.F64, OtSceneSliderThumb.START_OFFSET));
+        }
+    }
+
+    /** Configures an arrow node. A non-null {@code glyph} replaces the standard triangle for the direction. */
+    public void setArrow(ArrowOptions options, String glyph) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneArrowOptions.allocate(arena);
+            raw.set(Native.U32, OtSceneArrowOptions.DIRECTION_OFFSET, options.direction().raw());
+            raw.set(Native.U32, OtSceneArrowOptions.ATTRIBUTES_OFFSET, DrawRecords.attrs(options.attributes()));
+            Native.color(raw, OtSceneArrowOptions.FOREGROUND_OFFSET, options.fg());
+            Native.color(raw, OtSceneArrowOptions.BACKGROUND_OFFSET, options.bg());
+            byte[] text = glyph == null ? null : Native.utf8(glyph);
+            OpenTuiException.check("ot_scene_set_arrow", OpenTuiSymbols.ot_scene_set_arrow(ctx(), h(), raw,
+                    text == null ? MemorySegment.NULL : Native.bytes(arena, text), text == null ? 0 : text.length));
+        }
+    }
+
+    // ---- scroll ------------------------------------------------------------------------------------------------------
+
+    public void setScroll(ScrollOptions options) {
+        setScroll(options, null, null);
+    }
+
+    /**
+     * Configures a scroll node with explicit bars: {@code horizontal} is the bottom bar and {@code vertical} the right
+     * one. {@code null} leaves a bar at its zeroed native defaults.
+     */
+    public void setScroll(ScrollOptions options, ScrollBarOptions horizontal, ScrollBarOptions vertical) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneScrollOptions.allocate(arena);
+            raw.set(Native.U32, OtSceneScrollOptions.AXES_OFFSET, options.axes());
+            raw.set(Native.U32, OtSceneScrollOptions.FOLLOW_OFFSET, options.follow());
+            raw.set(Native.U32, OtSceneScrollOptions.CULLING_OFFSET, Native.bool(options.culling()));
+            raw.set(Native.U32, OtSceneScrollOptions.FILLS_OFFSET, options.fills());
+            float[] padding = options.padding();
+            for (int i = 0; i < 4; i++) {
+                raw.set(Native.F32, OtSceneScrollOptions.PADDING_OFFSET + 4L * i, padding[i]);
+            }
+            Native.color(raw, OtSceneScrollOptions.WRAPPER_BACKGROUND_OFFSET, options.wrapperBackground());
+            Native.color(raw, OtSceneScrollOptions.VIEWPORT_BACKGROUND_OFFSET, options.viewportBackground());
+            Native.color(raw, OtSceneScrollOptions.CONTENT_BACKGROUND_OFFSET, options.contentBackground());
+            ScrollBarOptions[] bars = {horizontal, vertical};
+            for (int i = 0; i < 2; i++) {
+                ScrollBarOptions bar = bars[i];
+                if (bar == null) {
+                    continue;
+                }
+                MemorySegment slot = OtSceneScrollOptions.barsAt(raw, i);
+                slot.set(Native.U32, OtSceneScrollBarOptions.POLICY_OFFSET, bar.policy());
+                slot.set(Native.U32, OtSceneScrollBarOptions.PLACEMENT_OFFSET, bar.placement());
+                slot.set(Native.U32, OtSceneScrollBarOptions.THICKNESS_OFFSET, bar.thickness());
+                slot.set(Native.U32, OtSceneScrollBarOptions.GAP_OFFSET, bar.gap());
+                slot.set(Native.U32, OtSceneScrollBarOptions.ARROWS_OFFSET, Native.bool(bar.arrows()));
+                Native.color(slot, OtSceneScrollBarOptions.TRACK_FOREGROUND_OFFSET, bar.thumb());
+                Native.color(slot, OtSceneScrollBarOptions.TRACK_BACKGROUND_OFFSET, bar.track());
+            }
+            OpenTuiException.check("ot_scene_set_scroll", OpenTuiSymbols.ot_scene_set_scroll(ctx(), h(), raw));
+        }
+    }
+
+    /** An explicit scroll; {@code flags} are {@code OT_SCENE_SCROLL_RELATIVE_X/Y} and {@code OT_SCENE_SCROLL_REAPPLY}. */
+    public ScrollState scrollTo(double x, double y, int flags) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneScrollState.allocate(arena);
+            OpenTuiException.check("ot_scene_scroll_to", OpenTuiSymbols.ot_scene_scroll_to(ctx(), h(), x, y, flags, raw));
+            return readScroll(raw);
+        }
+    }
+
+    public ScrollState scrollState() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneScrollState.allocate(arena);
+            OpenTuiException.check("ot_scene_get_scroll", OpenTuiSymbols.ot_scene_get_scroll(ctx(), h(), raw));
+            return readScroll(raw);
+        }
+    }
+
+    private static ScrollState readScroll(MemorySegment raw) {
+        double[] content = new double[4];
+        double[] viewport = new double[4];
+        for (int i = 0; i < 4; i++) {
+            content[i] = raw.get(Native.F64, OtSceneScrollState.CONTENT_OFFSET + 8L * i);
+            viewport[i] = raw.get(Native.F64, OtSceneScrollState.VIEWPORT_OFFSET + 8L * i);
+        }
+        return new ScrollState(raw.get(Native.U32, OtSceneScrollState.STUCK_OFFSET) != 0,
+                raw.get(Native.U32, OtSceneScrollState.CHANGES_OFFSET),
+                raw.get(Native.U64, OtSceneScrollState.GENERATION_OFFSET),
+                raw.get(Native.F64, OtSceneScrollState.OFFSET_OFFSET),
+                raw.get(Native.F64, OtSceneScrollState.OFFSET_OFFSET + 8),
+                raw.get(Native.F64, OtSceneScrollState.MAX_OFFSET),
+                raw.get(Native.F64, OtSceneScrollState.MAX_OFFSET + 8), content, viewport);
+    }
+
+    // ---- bound views -------------------------------------------------------------------------------------------------
+
+    /** Binds an editor view to a {@link NodeKind#EDITOR} node, or unbinds with {@code null}. */
+    public void setEditorView(EditorView view) {
+        OpenTuiException.check("ot_scene_set_editor_view", OpenTuiSymbols.ot_scene_set_editor_view(ctx(), h(), opt(view)));
+    }
+
+    /**
+     * Sets an {@link NodeKind#EDITOR} node's cursor: whether native paint shows it while the node is the scene's focus
+     * target, its shape, blinking, and color. {@code pointer} is the mouse pointer over the node, or {@code null} to
+     * leave it unchanged.
+     */
+    public void setEditorOptions(boolean showCursor, CursorStyle style, boolean blinking, Color color,
+            MousePointer pointer) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment raw = OtSceneEditorOptions.allocate(arena);
+            raw.set(Native.U32, OtSceneEditorOptions.SHOW_CURSOR_OFFSET, Native.bool(showCursor));
+            raw.set(Native.U32, OtSceneEditorOptions.STYLE_OFFSET,
+                    Objects.requireNonNullElse(style, CursorStyle.BLOCK).raw());
+            raw.set(Native.U32, OtSceneEditorOptions.BLINKING_OFFSET, Native.bool(blinking));
+            Native.color(raw, OtSceneEditorOptions.COLOR_OFFSET, Objects.requireNonNullElse(color, Color.DEFAULT_FG));
+            raw.set(Native.U32, OtSceneEditorOptions.MOUSE_POINTER_OFFSET,
+                    pointer == null ? OpenTuiConstants.OT_MOUSE_POINTER_UNCHANGED : pointer.raw());
+            OpenTuiException.check("ot_scene_set_editor_options",
+                    OpenTuiSymbols.ot_scene_set_editor_options(ctx(), h(), raw));
+        }
+    }
+
+    /** Binds a text view to a {@link NodeKind#TEXT_VIEW} node, or unbinds with {@code null}. */
+    public void setTextView(TextView view) {
+        OpenTuiException.check("ot_scene_set_text_view", OpenTuiSymbols.ot_scene_set_text_view(ctx(), h(), opt(view)));
+    }
+
+    /** Shows an image in a {@link NodeKind#IMAGE} node, or clears it with {@code null}. */
+    public void setImage(ImageResource image, ImageDrawOptions options) {
+        ImageDrawOptions resolved = Objects.requireNonNullElse(options, ImageDrawOptions.DEFAULT);
+        OpenTuiException.check("ot_scene_set_image", OpenTuiSymbols.ot_scene_set_image(ctx(), h(), opt(image),
+                resolved.fit().raw(), resolved.protocol().raw(), MemorySegment.NULL));
+    }
+
+    @Override
+    public String toString() {
+        return "Node[" + kind + ", num " + num + (isClosed() ? ", closed" : "") + "]";
+    }
+}
