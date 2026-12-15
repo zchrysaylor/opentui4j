@@ -11,6 +11,7 @@ import io.opentui.sys.OpenTuiStructs.OtSceneCursorState;
 import io.opentui.sys.OpenTuiStructs.OtSceneFrameGeometry;
 import io.opentui.sys.OpenTuiStructs.OtSceneFrameOptions;
 import io.opentui.sys.OpenTuiStructs.OtSceneFrameRequest;
+import io.opentui.sys.OpenTuiStructs.OtSceneLayout;
 import io.opentui.sys.OpenTuiStructs.OtScenePaintSlot;
 import io.opentui.sys.OpenTuiStructs.OtSceneStats;
 import io.opentui.sys.OpenTuiStructs.OtSessionCapabilities;
@@ -34,6 +35,7 @@ import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +54,25 @@ public final class Session extends NativeResource {
     /** The work budget {@link #pump(long)} passes, as the Rust host does. */
     public static final int DEFAULT_PUMP_BUDGET = 64;
 
+    private final Arena sessionArena = Arena.ofConfined();
+    private final MemorySegment draftRequest = OtSceneFrameRequest.allocate(sessionArena);
+    private final MemorySegment outputTicket = OtOutputTicket.allocate(sessionArena);
+    private final SceneStaging staging = new SceneStaging();
+    private final Recorder frameRecorder = Recorder.offHeap(16 * 1024);
+
+    private Arena paintSlotArena;
+    private MemorySegment paintSlotBuf;
+    private int paintSlotCapacity;
+
+    private Arena drainOutputArena;
+    private MemorySegment drainOutputStub;
+    private OutputWriter activeWriter;
+    private Throwable activeWriterError;
+    private byte[] activeWriterScratch = Native.EMPTY;
+
+    private long layoutRevision;
+    private Node[] nodesBySlot = new Node[64];
+
     private Session(Context context, MemorySegment handle) {
         super(context, handle);
     }
@@ -62,20 +83,27 @@ public final class Session extends NativeResource {
 
     public static Session create(Context context, SessionOptions options) {
         Objects.requireNonNull(options, "options");
-        MemorySegment handle = Native.newHandle();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtSessionOptions.allocate(arena);
+        MemorySegment ctx = context.raw();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        MemorySegment handle;
+        try {
+            MemorySegment raw = OtSessionOptions.allocate(scratch);
             raw.set(Native.U32, OtSessionOptions.CHUNK_SIZE_OFFSET, options.chunkSize());
             raw.set(Native.U32, OtSessionOptions.SPAN_CAPACITY_OFFSET, options.spanCapacity());
             raw.set(Native.U64, OtSessionOptions.MAX_BYTES_OFFSET, options.maxBytes());
             raw.set(Native.U32, OtSessionOptions.CONTROL_CAPACITY_OFFSET, options.controlCapacity());
-            OpenTuiException.check("ot_session_create", OpenTuiSymbols.ot_session_create(context.raw(), raw, handle));
+            handle = Native.createHandle(context, "ot_session_create",
+                    out -> OpenTuiSymbols.ot_session_create(ctx, raw, out));
+        } finally {
+            scratch.reset(mark);
         }
         return new Session(context, handle);
     }
 
     @Override
     void destroy(MemorySegment ctx, MemorySegment handle) {
+        staging.clear();
         int status = OpenTuiSymbols.ot_session_destroy(ctx, handle);
         if (status == OpenTuiConstants.OT_CONTEXT_BUSY) {
             // Pending output or an unrestored terminal blocks destruction; cancellation is the fallback.
@@ -84,6 +112,120 @@ public final class Session extends NativeResource {
         } else {
             Native.cleanup("ot_session_destroy", status);
         }
+    }
+
+    @Override
+    void released() {
+        staging.close();
+        frameRecorder.closeNative();
+        if (paintSlotArena != null) {
+            paintSlotArena.close();
+            paintSlotArena = null;
+            paintSlotBuf = null;
+            paintSlotCapacity = 0;
+        }
+        if (drainOutputArena != null) {
+            drainOutputArena.close();
+            drainOutputArena = null;
+            drainOutputStub = null;
+        }
+        Arrays.fill(nodesBySlot, null);
+        sessionArena.close();
+    }
+
+    // ---- staging and layout cache ----------------------------------------------------------------------------------
+
+    SceneStaging staging() {
+        return staging;
+    }
+
+    /** Submits any staged node style/paint updates through {@code ot_scene_flush}. */
+    public void flushStaged() {
+        if (staging.hasPending()) {
+            staging.flush(this);
+        }
+    }
+
+    /**
+     * Current layout revision for observation caching, or {@code -1} while native layout callbacks are active and
+     * geometry is still being computed.
+     */
+    long layoutRevision() {
+        return MeasureSupport.isMeasuring() ? -1L : layoutRevision;
+    }
+
+    void bumpLayoutRevision() {
+        layoutRevision++;
+    }
+
+    void trackNode(Node node) {
+        int slot = node.handleSlot();
+        if (slot < 0) {
+            return;
+        }
+        if (slot >= nodesBySlot.length) {
+            int next = Math.max(slot + 1, nodesBySlot.length * 2);
+            nodesBySlot = Arrays.copyOf(nodesBySlot, next);
+        }
+        nodesBySlot[slot] = node;
+    }
+
+    void untrackNode(Node node) {
+        int slot = node.handleSlot();
+        if (slot >= 0 && slot < nodesBySlot.length && nodesBySlot[slot] == node) {
+            nodesBySlot[slot] = null;
+        }
+    }
+
+    private Node nodeForHandle(NativeHandle handle) {
+        int slot = handle.slot();
+        if (slot < 0 || slot >= nodesBySlot.length) {
+            return null;
+        }
+        Node candidate = nodesBySlot[slot];
+        return candidate != null && candidate.matchesHandle(handle) ? candidate : null;
+    }
+
+    private void seedFrameGeometry(NativeHandle handle, MemorySegment geometry) {
+        int flags = geometry.get(Native.U32, OtSceneFrameGeometry.FLAGS_OFFSET);
+        if (flags == 0) {
+            return;
+        }
+        long rev = layoutRevision();
+        if (rev < 0) {
+            return;
+        }
+        Node target = nodeForHandle(handle);
+        if (target == null) {
+            return;
+        }
+        Rect paint = null;
+        if ((flags & OpenTuiConstants.OT_SCENE_GEOMETRY_PAINT) != 0) {
+            paint = Rect.fromSegment(geometry.asSlice(OtSceneFrameGeometry.PAINT_OFFSET, OtSceneLayout.SIZE));
+            target.seedLayout(Observation.PAINT, rev, paint);
+        }
+        if ((flags & OpenTuiConstants.OT_SCENE_GEOMETRY_PUBLIC) != 0) {
+            Rect publicLayout = readLayoutOrReuse(geometry, OtSceneFrameGeometry.PUBLIC_LAYOUT_OFFSET, paint);
+            target.seedLayout(Observation.PUBLIC, rev, publicLayout);
+        }
+    }
+
+    private static Rect readLayoutOrReuse(MemorySegment segment, long offset, Rect candidate) {
+        MemorySegment slice = segment.asSlice(offset, OtSceneLayout.SIZE);
+        if (candidate != null
+                && Float.floatToRawIntBits(candidate.left()) == Float.floatToRawIntBits(OtSceneLayout.left(slice))
+                && Float.floatToRawIntBits(candidate.top()) == Float.floatToRawIntBits(OtSceneLayout.top(slice))
+                && Float.floatToRawIntBits(candidate.right()) == Float.floatToRawIntBits(OtSceneLayout.right(slice))
+                && Float.floatToRawIntBits(candidate.bottom()) == Float.floatToRawIntBits(OtSceneLayout.bottom(slice))
+                && Float.floatToRawIntBits(candidate.width()) == Float.floatToRawIntBits(OtSceneLayout.width(slice))
+                && Float.floatToRawIntBits(candidate.height()) == Float.floatToRawIntBits(OtSceneLayout.height(slice))
+                && Double.doubleToRawLongBits(candidate.screenX())
+                        == Double.doubleToRawLongBits(OtSceneLayout.screenX(slice))
+                && Double.doubleToRawLongBits(candidate.screenY())
+                        == Double.doubleToRawLongBits(OtSceneLayout.screenY(slice))) {
+            return candidate;
+        }
+        return Rect.fromSegment(slice);
     }
 
     // ---- renderer and terminal -------------------------------------------------------------------------------------
@@ -118,32 +260,46 @@ public final class Session extends NativeResource {
         for (byte[][] entry : entries) {
             encoded.putInt(entry[0].length).putInt(entry[1].length).put(entry[0]).put(entry[1]);
         }
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment options = OtSessionRendererEnvOptions.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment options = OtSessionRendererEnvOptions.allocate(scratch);
             options.set(Native.U32, OtSessionRendererEnvOptions.WIDTH_OFFSET, width);
             options.set(Native.U32, OtSessionRendererEnvOptions.HEIGHT_OFFSET, height);
             options.set(Native.U32, OtSessionRendererEnvOptions.REMOTE_MODE_OFFSET, remote.raw());
             options.set(Native.U32, OtSessionRendererEnvOptions.ENTRY_COUNT_OFFSET, entries.size());
             options.set(Native.U32, OtSessionRendererEnvOptions.BYTE_COUNT_OFFSET, (int) total);
-            MemorySegment bytes = Native.bytes(arena, encoded.array());
+            MemorySegment bytes = Native.bytes(scratch, encoded.array());
             OpenTuiException.check(operation,
-                    OpenTuiSymbols.ot_session_attach_renderer_with_env(ctx(), h(), options, bytes));
+                    OpenTuiSymbols.ot_session_attach_renderer_with_env(ctx, h, options, bytes));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** Requests terminal setup. Pump and deliver output until {@link TerminalState#ACTIVE} before the first frame. */
     public void setupTerminal(TerminalOptions options) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtSessionTerminalOptions.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtSessionTerminalOptions.allocate(scratch);
             raw.set(Native.U32, OtSessionTerminalOptions.FLAGS_OFFSET, options.flags());
             raw.set(Native.U32, OtSessionTerminalOptions.KITTY_KEYBOARD_FLAGS_OFFSET, options.kittyKeyboard().bits());
-            OpenTuiException.check("ot_session_setup_terminal", OpenTuiSymbols.ot_session_setup_terminal(ctx(), h(), raw));
+            OpenTuiException.check("ot_session_setup_terminal",
+                    OpenTuiSymbols.ot_session_setup_terminal(ctx, h, raw));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     public void resize(int width, int height) {
         OpenTuiException.check("ot_session_resize_renderer",
                 OpenTuiSymbols.ot_session_resize_renderer(ctx(), h(), width, height));
+        bumpLayoutRevision();
     }
 
     /** Requests suspension, for example before stopping the process on Ctrl-Z. Pump until suspended. */
@@ -156,13 +312,21 @@ public final class Session extends NativeResource {
         OpenTuiException.check("ot_session_resume", OpenTuiSymbols.ot_session_resume(ctx(), h()));
     }
 
+    /** Starts a Kitty file-transport probe if not already disabled or active, e.g. after resuming. */
+    public void startKittyFileProbe() {
+        OpenTuiException.check("ot_session_start_kitty_file_probe",
+                OpenTuiSymbols.ot_session_start_kitty_file_probe(ctx(), h()));
+    }
+
     /** Stops new writes ({@code ot_session_close}). Keep pumping and delivering until closed to restore the terminal. */
     public void closeSession() {
+        staging.clear();
         OpenTuiException.check("ot_session_close", OpenTuiSymbols.ot_session_close(ctx(), h()));
     }
 
     /** Discards pending output after the transport is gone. Does not restore the terminal. */
     public void cancel() {
+        staging.clear();
         OpenTuiException.check("ot_session_cancel", OpenTuiSymbols.ot_session_cancel(ctx(), h()));
     }
 
@@ -179,38 +343,79 @@ public final class Session extends NativeResource {
     }
 
     public PumpResult pump(long nowNs, int workBudget) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment result = OtSessionPumpResult.allocate(arena);
-            OpenTuiException.check("ot_session_pump", OpenTuiSymbols.ot_session_pump(ctx(), h(), nowNs, workBudget, result));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment result = OtSessionPumpResult.allocate(scratch);
+            OpenTuiException.check("ot_session_pump",
+                    OpenTuiSymbols.ot_session_pump(ctx, h, nowNs, workBudget, result));
             return PumpResult.fromRaw("ot_session_pump", result.get(Native.U32, OtSessionPumpResult.STATUS_OFFSET),
                     result.get(Native.U64, OtSessionPumpResult.DEADLINE_NS_OFFSET));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** Process-exit fallback: one restoration step without cursor-settle waits. */
     public PumpResult pumpExit() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment status = Native.u32Out(arena);
-            OpenTuiException.check("ot_session_pump_exit", OpenTuiSymbols.ot_session_pump_exit(ctx(), h(), status));
-            return PumpResult.fromRaw("ot_session_pump_exit", Native.u32(status), 0);
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        int status = Native.queryU32(context, "ot_session_pump_exit",
+                out -> OpenTuiSymbols.ot_session_pump_exit(ctx, h, out));
+        return PumpResult.fromRaw("ot_session_pump_exit", status, 0);
     }
 
     /** Copies all bytes into the queue, or rejects the whole write. */
     public void write(byte[] bytes) {
-        try (Arena arena = Arena.ofConfined()) {
-            OpenTuiException.check("ot_session_write",
-                    OpenTuiSymbols.ot_session_write(ctx(), h(), Native.bytes(arena, bytes), bytes.length));
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Native.withBytes(context, "ot_session_write", bytes,
+                (segment, length) -> OpenTuiSymbols.ot_session_write(ctx, h, segment, length));
     }
 
     /** The largest ordinary write an empty queue accepts. */
     public long writeLimit() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment out = arena.allocate(ValueLayout.JAVA_LONG);
-            OpenTuiException.check("ot_session_get_write_limit", OpenTuiSymbols.ot_session_get_write_limit(ctx(), h(), out));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment out = scratch.allocate(ValueLayout.JAVA_LONG);
+            OpenTuiException.check("ot_session_get_write_limit",
+                    OpenTuiSymbols.ot_session_get_write_limit(ctx, h, out));
             return out.get(ValueLayout.JAVA_LONG, 0);
+        } finally {
+            scratch.reset(mark);
         }
+    }
+
+    private MemorySegment drainOutputStub() {
+        if (drainOutputStub == null) {
+            drainOutputArena = Arena.ofConfined();
+            drainOutputStub = OpenTuiCallbacks.outputWriteStub((userData, bytes, count) -> {
+                if (activeWriterError != null || activeWriter == null) {
+                    return -1L;
+                }
+                try {
+                    if (activeWriterScratch.length < count) {
+                        activeWriterScratch = new byte[count];
+                    }
+                    if (count > 0) {
+                        MemorySegment.copy(bytes, Native.U8, 0, activeWriterScratch, 0, count);
+                    }
+                    int delivered = activeWriter.write(activeWriterScratch, 0, count);
+                    return Math.max(0, Math.min(delivered, count));
+                } catch (InterruptedIOException backpressure) {
+                    return 0L;
+                } catch (Throwable error) {
+                    activeWriterError = error;
+                    return -1L;
+                }
+            }, drainOutputArena);
+        }
+        return drainOutputStub;
     }
 
     /**
@@ -220,47 +425,39 @@ public final class Session extends NativeResource {
      */
     public int drainOutput(OutputWriter writer, int maxBytes) {
         Objects.requireNonNull(writer, "writer");
-        Throwable[] failure = new Throwable[1];
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        MemorySegment stub = drainOutputStub();
+        OutputWriter previousWriter = activeWriter;
+        Throwable previousError = activeWriterError;
+        activeWriter = writer;
+        activeWriterError = null;
         int status;
         int written;
-        try (Arena arena = Arena.ofConfined()) {
-            byte[][] scratch = {new byte[0]};
-            MemorySegment stub = OpenTuiCallbacks.outputWriteStub((userData, bytes, count) -> {
-                if (failure[0] != null) {
-                    return -1L;
-                }
-                try {
-                    if (scratch[0].length < count) {
-                        scratch[0] = new byte[count];
-                    }
-                    if (count > 0) {
-                        MemorySegment.copy(bytes, Native.U8, 0, scratch[0], 0, count);
-                    }
-                    int delivered = writer.write(scratch[0], 0, count);
-                    return Math.max(0, Math.min(delivered, count));
-                } catch (InterruptedIOException backpressure) {
-                    return 0L;
-                } catch (Throwable error) {
-                    failure[0] = error;
-                    return -1L;
-                }
-            }, arena);
-            MemorySegment out = Native.u32Out(arena);
-            status = OpenTuiSymbols.ot_session_drain_output(ctx(), h(), maxBytes, out, MemorySegment.NULL, stub);
+        Throwable failure;
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment out = Native.u32Out(scratch);
+            status = OpenTuiSymbols.ot_session_drain_output(ctx, h, maxBytes, out, MemorySegment.NULL, stub);
             written = Native.u32(out);
+            failure = activeWriterError;
+        } finally {
+            activeWriter = previousWriter;
+            activeWriterError = previousError;
+            scratch.reset(mark);
         }
-        if (failure[0] != null) {
-            Throwable error = failure[0];
-            if (error instanceof IOException io) {
+        if (failure != null) {
+            if (failure instanceof IOException io) {
                 throw new UncheckedIOException(io);
             }
-            if (error instanceof RuntimeException runtime) {
+            if (failure instanceof RuntimeException runtime) {
                 throw runtime;
             }
-            if (error instanceof Error fatal) {
+            if (failure instanceof Error fatal) {
                 throw fatal;
             }
-            throw new RuntimeException(error);
+            throw new RuntimeException(failure);
         }
         OpenTuiException.check("ot_session_drain_output", status);
         return written;
@@ -281,17 +478,23 @@ public final class Session extends NativeResource {
      * one ticket can be outstanding. Returns {@code null} when nothing is queued.
      */
     public OutputTicket copyOutput(byte[] dest) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment buffer = arena.allocate(Math.max(1, dest.length), 8);
-            MemorySegment ticket = OtOutputTicket.allocate(Arena.ofAuto());
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment buffer = dest.length > 0 ? scratch.allocate(dest.length, 8) : Native.EMPTY_SEGMENT;
+            OtOutputTicket.init(outputTicket);
             OpenTuiException.check("ot_session_read_output",
-                    OpenTuiSymbols.ot_session_read_output(ctx(), h(), buffer, dest.length, ticket));
-            OutputTicket result = new OutputTicket(ticket);
+                    OpenTuiSymbols.ot_session_read_output(ctx, h, buffer, dest.length, outputTicket));
+            OutputTicket result = new OutputTicket(outputTicket);
             if (result.isEmpty()) {
                 return null;
             }
             MemorySegment.copy(buffer, Native.U8, 0, dest, 0, Math.min(result.length(), dest.length));
             return result;
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -313,36 +516,37 @@ public final class Session extends NativeResource {
      * block this call. {@code maxBytes} must be at least four for Windows consoles.
      */
     public int drainStdout(int maxBytes) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment out = Native.u32Out(arena);
-            OpenTuiException.check("ot_session_drain_stdout", OpenTuiSymbols.ot_session_drain_stdout(ctx(), h(), maxBytes, out));
-            return Native.u32(out);
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.queryU32(context, "ot_session_drain_stdout",
+                out -> OpenTuiSymbols.ot_session_drain_stdout(ctx, h, maxBytes, out));
     }
 
     // ---- state queries ---------------------------------------------------------------------------------------------
 
     public SessionState sessionState() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment out = Native.u32Out(arena);
-            OpenTuiException.check("ot_session_get_state", OpenTuiSymbols.ot_session_get_state(ctx(), h(), out));
-            return SessionState.fromRaw(Native.u32(out));
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return SessionState.fromRaw(Native.queryU32(context, "ot_session_get_state",
+                out -> OpenTuiSymbols.ot_session_get_state(ctx, h, out)));
     }
 
     public TerminalState terminalState() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment out = Native.u32Out(arena);
-            OpenTuiException.check("ot_session_get_terminal_state",
-                    OpenTuiSymbols.ot_session_get_terminal_state(ctx(), h(), out));
-            return TerminalState.fromRaw(Native.u32(out));
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return TerminalState.fromRaw(Native.queryU32(context, "ot_session_get_terminal_state",
+                out -> OpenTuiSymbols.ot_session_get_terminal_state(ctx, h, out)));
     }
 
     public Capabilities capabilities() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtSessionCapabilities.allocate(arena);
-            OpenTuiException.check("ot_session_get_capabilities", OpenTuiSymbols.ot_session_get_capabilities(ctx(), h(), raw));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtSessionCapabilities.allocate(scratch);
+            OpenTuiException.check("ot_session_get_capabilities",
+                    OpenTuiSymbols.ot_session_get_capabilities(ctx, h, raw));
             int nameCapacity = (int) (OtSessionCapabilities.TERM_VERSION_OFFSET - OtSessionCapabilities.TERM_NAME_OFFSET);
             int versionCapacity = OtSessionCapabilities.SIZE - (int) OtSessionCapabilities.TERM_VERSION_OFFSET;
             int osc52 = raw.get(Native.U32, OtSessionCapabilities.OSC52_SUPPORT_OFFSET);
@@ -358,14 +562,20 @@ public final class Session extends NativeResource {
                     Native.string(raw, OtSessionCapabilities.TERM_VERSION_OFFSET,
                             Math.min(raw.get(Native.U32, OtSessionCapabilities.TERM_VERSION_LEN_OFFSET), versionCapacity)),
                     raw.get(Native.U32, OtSessionCapabilities.TERM_FROM_XTVERSION_OFFSET) != 0);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     public RendererState rendererState() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtSessionRendererState.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtSessionRendererState.allocate(scratch);
             OpenTuiException.check("ot_session_get_renderer_state",
-                    OpenTuiSymbols.ot_session_get_renderer_state(ctx(), h(), raw));
+                    OpenTuiSymbols.ot_session_get_renderer_state(ctx, h, raw));
             return new RendererState(
                     raw.get(Native.U32, OtSessionRendererState.WIDTH_OFFSET),
                     raw.get(Native.U32, OtSessionRendererState.HEIGHT_OFFSET),
@@ -374,13 +584,19 @@ public final class Session extends NativeResource {
                     raw.get(Native.U32, OtSessionRendererState.IMAGE_UPLOADS_PENDING_OFFSET),
                     raw.get(Native.U32, OtSessionRendererState.DROPPED_FRAMES_OFFSET),
                     raw.get(Native.U32, OtSessionRendererState.DROPPED_FRAME_BYTES_OFFSET));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     public FrameStats stats() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtSceneStats.allocate(arena);
-            OpenTuiException.check("ot_scene_get_stats", OpenTuiSymbols.ot_scene_get_stats(ctx(), h(), raw));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtSceneStats.allocate(scratch);
+            OpenTuiException.check("ot_scene_get_stats", OpenTuiSymbols.ot_scene_get_stats(ctx, h, raw));
             return new FrameStats(
                     raw.get(Native.F64, OtSceneStats.LAST_FRAME_TIME_OFFSET),
                     raw.get(Native.F64, OtSceneStats.AVERAGE_FRAME_TIME_OFFSET),
@@ -393,17 +609,25 @@ public final class Session extends NativeResource {
                     raw.get(Native.U64, OtSceneStats.FRAME_COUNT_OFFSET),
                     raw.get(Native.U32, OtSceneStats.CELLS_UPDATED_OFFSET),
                     raw.get(Native.U32, OtSceneStats.AVERAGE_CELLS_UPDATED_OFFSET));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** The scene's cursor: one-based position and visibility. */
     public CursorPosition cursorState() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtSceneCursorState.allocate(arena);
-            OpenTuiException.check("ot_scene_get_cursor_state", OpenTuiSymbols.ot_scene_get_cursor_state(ctx(), h(), raw));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtSceneCursorState.allocate(scratch);
+            OpenTuiException.check("ot_scene_get_cursor_state", OpenTuiSymbols.ot_scene_get_cursor_state(ctx, h, raw));
             return new CursorPosition(raw.get(Native.U32, OtSceneCursorState.X_OFFSET),
                     raw.get(Native.U32, OtSceneCursorState.Y_OFFSET),
                     raw.get(Native.U32, OtSceneCursorState.VISIBLE_OFFSET) != 0);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -411,12 +635,18 @@ public final class Session extends NativeResource {
 
     /** Sends one {@code ot_session_control} request: an {@code OT_CONTROL_*} kind, its argument, and payload. */
     public void control(int kind, int argument, byte[] payload) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment options = OtSessionControlOptions.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment options = OtSessionControlOptions.allocate(scratch);
             options.set(Native.U32, OtSessionControlOptions.KIND_OFFSET, kind);
             options.set(Native.U32, OtSessionControlOptions.ARGUMENT_OFFSET, argument);
-            OpenTuiException.check("ot_session_control",
-                    OpenTuiSymbols.ot_session_control(ctx(), h(), options, Native.bytes(arena, payload), payload.length));
+            OpenTuiException.check("ot_session_control", OpenTuiSymbols.ot_session_control(ctx, h, options,
+                    Native.bytes(scratch, payload), payload.length));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -431,35 +661,45 @@ public final class Session extends NativeResource {
     }
 
     public void setMouseTracking(MouseTracking mode) {
-        control(OpenTuiConstants.OT_CONTROL_MOUSE, mode.controlArgument(), new byte[0]);
+        control(OpenTuiConstants.OT_CONTROL_MOUSE, mode.controlArgument(), Native.EMPTY);
     }
 
     public void setKittyKeyboard(KittyKeyboard flags) {
-        control(OpenTuiConstants.OT_CONTROL_KITTY_KEYBOARD_FLAGS, flags.bits(), new byte[0]);
+        control(OpenTuiConstants.OT_CONTROL_KITTY_KEYBOARD_FLAGS, flags.bits(), Native.EMPTY);
     }
 
     public void restoreModes() {
-        control(OpenTuiConstants.OT_CONTROL_RESTORE_MODES, 0, new byte[0]);
+        control(OpenTuiConstants.OT_CONTROL_RESTORE_MODES, 0, Native.EMPTY);
     }
 
     public void queryPixelResolution() {
-        control(OpenTuiConstants.OT_CONTROL_QUERY_PIXEL_RESOLUTION, 0, new byte[0]);
+        control(OpenTuiConstants.OT_CONTROL_QUERY_PIXEL_RESOLUTION, 0, Native.EMPTY);
     }
 
     public void queryThemeColors() {
-        control(OpenTuiConstants.OT_CONTROL_QUERY_THEME_COLORS, 0, new byte[0]);
+        control(OpenTuiConstants.OT_CONTROL_QUERY_THEME_COLORS, 0, Native.EMPTY);
     }
 
     public void setCursor(CursorUpdate update) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtSessionCursorUpdate.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment options = OtSessionControlOptions.allocate(scratch);
+            options.set(Native.U32, OtSessionControlOptions.KIND_OFFSET, OpenTuiConstants.OT_CONTROL_CURSOR);
+            options.set(Native.U32, OtSessionControlOptions.ARGUMENT_OFFSET, 0);
+            MemorySegment raw = OtSessionCursorUpdate.allocate(scratch);
             update.encode(raw);
-            control(OpenTuiConstants.OT_CONTROL_CURSOR, 0, Native.toArray(raw, OtSessionCursorUpdate.SIZE));
+            OpenTuiException.check("ot_session_control",
+                    OpenTuiSymbols.ot_session_control(ctx, h, options, raw, OtSessionCursorUpdate.SIZE));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     public void resetBackground() {
-        control(OpenTuiConstants.OT_CONTROL_RESET_BACKGROUND, 0, new byte[0]);
+        control(OpenTuiConstants.OT_CONTROL_RESET_BACKGROUND, 0, Native.EMPTY);
     }
 
     /** A bounded OSC palette query packet. */
@@ -469,6 +709,7 @@ public final class Session extends NativeResource {
 
     /** Sets the {@code OT_SCENE_DEBUG_*} switches. The session needs a root node and no frame in progress. */
     public void setDebugFlags(int flags) {
+        flushStaged();
         OpenTuiException.check("ot_scene_set_debug_flags", OpenTuiSymbols.ot_scene_set_debug_flags(ctx(), h(), flags));
     }
 
@@ -486,25 +727,32 @@ public final class Session extends NativeResource {
 
     /** Writes a clipboard selection through the terminal (OSC 52). Returns {@code false} without support. */
     public boolean setClipboard(ClipboardSelection selection, byte[] text) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment written = Native.u32Out(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.withBytes(context, text, (allocator, bytes, length) -> {
+            MemorySegment written = Native.u32Out(allocator);
             OpenTuiException.check("ot_session_clipboard", OpenTuiSymbols.ot_session_clipboard(
-                    ctx(), h(), selection.raw(), Native.bytes(arena, text), text.length, written));
+                    ctx, h, selection.raw(), bytes, length, written));
             return Native.u32(written) != 0;
-        }
+        });
     }
 
     /** Sends a desktop notification; {@code title} may be {@code null}. Returns {@code false} without support. */
     public boolean notify(String message, String title) {
-        try (Arena arena = Arena.ofConfined()) {
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
             byte[] body = Native.utf8(message);
-            byte[] heading = title == null ? null : Native.utf8(title);
-            MemorySegment written = Native.u32Out(arena);
-            OpenTuiException.check("ot_session_notification", OpenTuiSymbols.ot_session_notification(ctx(), h(),
-                    Native.bytes(arena, body), body.length,
-                    heading == null ? MemorySegment.NULL : Native.bytes(arena, heading),
-                    heading == null ? 0 : heading.length, written));
+            byte[] heading = Native.utf8OrNull(title);
+            MemorySegment written = Native.u32Out(scratch);
+            OpenTuiException.check("ot_session_notification", OpenTuiSymbols.ot_session_notification(ctx, h,
+                    Native.bytes(scratch, body), body.length, Native.bytesOrNull(scratch, heading),
+                    Native.length(heading), written));
             return Native.u32(written) != 0;
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -522,10 +770,16 @@ public final class Session extends NativeResource {
     public void inputFeed(byte[] bytes, int offset, int length, long nowNs, MemorySegment eventsBuf, int maxEvents,
             MemorySegment payloadBuf, int payloadCap, MemorySegment outResult) {
         Objects.checkFromIndexSize(offset, length, bytes.length);
-        try (Arena arena = Arena.ofConfined()) {
-            OpenTuiException.check("ot_session_input_feed", OpenTuiSymbols.ot_session_input_feed(ctx(), h(),
-                    Native.bytes(arena, bytes, offset, length), length, nowNs, eventsBuf, maxEvents, payloadBuf,
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            OpenTuiException.check("ot_session_input_feed", OpenTuiSymbols.ot_session_input_feed(ctx, h,
+                    Native.bytes(scratch, bytes, offset, length), length, nowNs, eventsBuf, maxEvents, payloadBuf,
                     payloadCap, outResult));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -545,16 +799,23 @@ public final class Session extends NativeResource {
 
     /** Paints the scene without host hooks and keeps the result as a {@link Draft}. */
     public Draft paint(Color background, boolean hitGrid, int excludedHit) {
-        MemorySegment request = OtSceneFrameRequest.allocate(Arena.ofAuto());
+        flushStaged();
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        OtSceneFrameRequest.init(draftRequest);
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
         int status;
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment bg = arena.allocate(8, 2);
-            Native.color(bg, 0, background);
-            status = OpenTuiSymbols.ot_scene_paint(ctx(), h(), bg, Native.bool(hitGrid), excludedHit, request);
+        try {
+            status = OpenTuiSymbols.ot_scene_paint(ctx, h, Native.color(scratch, background), Native.bool(hitGrid),
+                    excludedHit, draftRequest);
+        } finally {
+            scratch.reset(mark);
+            bumpLayoutRevision();
         }
         MeasureSupport.rethrowPending();
         OpenTuiException.check("ot_scene_paint", status);
-        return new Draft(this, request);
+        return new Draft(this, draftRequest);
     }
 
     /** Paints with a transparent background, the hit grid on, and nothing excluded. */
@@ -573,8 +834,10 @@ public final class Session extends NativeResource {
         MemorySegment session = h();
         long frameId = -1;
         boolean live = false;
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment rawOptions = OtSceneFrameOptions.allocate(arena);
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment rawOptions = OtSceneFrameOptions.allocate(scratch);
             Native.color(rawOptions, OtSceneFrameOptions.BACKGROUND_OFFSET, options.background());
             rawOptions.set(Native.U32, OtSceneFrameOptions.USE_MOUSE_OFFSET, Native.bool(options.hitGrid()));
             rawOptions.set(Native.U32, OtSceneFrameOptions.EXCLUDED_HIT_NUM_OFFSET, options.excludedHit());
@@ -582,58 +845,57 @@ public final class Session extends NativeResource {
             rawOptions.set(Native.U32, OtSceneFrameOptions.MAX_HOST_REQUESTS_OFFSET, options.maxHostRequests());
             rawOptions.set(Native.U32, OtSceneFrameOptions.PRESERVE_UNWRITTEN_OFFSET,
                     Native.bool(options.preserveUnwritten()));
-            MemorySegment request = OtSceneFrameRequest.allocate(arena);
-            MemorySegment previous = OtSceneFrameRequest.allocate(arena);
-            MemorySegment geometry = OtSceneFrameGeometry.allocate(arena);
+            MemorySegment request = OtSceneFrameRequest.allocate(scratch);
+            MemorySegment previous = OtSceneFrameRequest.allocate(scratch);
+            MemorySegment geometry = OtSceneFrameGeometry.allocate(scratch);
             boolean hasPrevious = false;
-            Recorder recorder = new Recorder();
             boolean recorded = false;
-            MemorySegment recording = MemorySegment.NULL;
             long bound = Integer.toUnsignedLong(options.maxHostRequests()) + 2;
             for (long step = 0; step <= bound; step++) {
+                flushStaged();
                 OtSceneFrameRequest.init(request);
                 OtSceneFrameGeometry.init(geometry);
                 MemorySegment recordingArg = MemorySegment.NULL;
                 int recordingLength = 0;
                 if (recorded) {
-                    byte[] bytes = recorder.toBytes();
-                    if (recording.byteSize() < bytes.length) {
-                        recording = arena.allocate(Math.max(bytes.length, 2L * recording.byteSize()), 8);
-                    }
-                    MemorySegment.copy(bytes, 0, recording, Native.U8, 0, bytes.length);
-                    recordingArg = recording;
-                    recordingLength = bytes.length;
+                    recordingArg = frameRecorder.nativeSegment();
+                    recordingLength = frameRecorder.size();
                 }
-                int status = OpenTuiSymbols.ot_scene_frame_step_with_geometry(ctx, session,
-                        hasPrevious ? previous : MemorySegment.NULL, rawOptions, recordingArg, recordingLength,
-                        request, geometry);
+                int status;
+                try {
+                    status = OpenTuiSymbols.ot_scene_frame_step_with_geometry(ctx, session,
+                            hasPrevious ? previous : MemorySegment.NULL, rawOptions, recordingArg, recordingLength,
+                            request, geometry);
+                } finally {
+                    bumpLayoutRevision();
+                }
                 MeasureSupport.rethrowPending();
                 OpenTuiException.check("ot_scene_frame_step_with_geometry", status);
                 frameId = request.get(Native.U64, OtSceneFrameRequest.FRAME_ID_OFFSET);
                 live = true;
                 recorded = false;
                 int kind = request.get(Native.U32, OtSceneFrameRequest.KIND_OFFSET);
+                if (kind == OpenTuiConstants.OT_SCENE_FRAME_DONE) {
+                    MemorySegment.copy(request, 0, draftRequest, 0, OtSceneFrameRequest.SIZE);
+                    live = false;
+                    return new Draft(this, draftRequest);
+                }
                 NativeHandle node = NativeHandle.read(request, OtSceneFrameRequest.NODE_OFFSET);
+                seedFrameGeometry(node, geometry);
                 int num = request.get(Native.U32, OtSceneFrameRequest.NUM_OFFSET);
                 int width = request.get(Native.U32, OtSceneFrameRequest.WIDTH_OFFSET);
                 int height = request.get(Native.U32, OtSceneFrameRequest.HEIGHT_OFFSET);
                 switch (kind) {
-                    case OpenTuiConstants.OT_SCENE_FRAME_DONE -> {
-                        MemorySegment kept = OtSceneFrameRequest.allocate(Arena.ofAuto());
-                        MemorySegment.copy(request, 0, kept, 0, OtSceneFrameRequest.SIZE);
-                        live = false;
-                        return new Draft(this, kept);
-                    }
                     case OpenTuiConstants.OT_SCENE_FRAME_UPDATE -> handler.accept(new HostRequest.Update(node, num));
                     case OpenTuiConstants.OT_SCENE_FRAME_RESIZE ->
                         handler.accept(new HostRequest.Resize(node, num, width, height));
                     case OpenTuiConstants.OT_SCENE_FRAME_LAYOUT_CHANGED ->
                         handler.accept(new HostRequest.LayoutChanged(width, height));
                     case OpenTuiConstants.OT_SCENE_FRAME_RECORD -> {
-                        List<PaintSlot> slots = readSlots(arena, ctx, session, request);
-                        recorder.reset();
-                        handler.accept(new HostRequest.Record(slots, recorder));
-                        recorded = !recorder.isEmpty();
+                        List<PaintSlot> slots = readSlots(scratch, ctx, session, request);
+                        frameRecorder.reset();
+                        handler.accept(new HostRequest.Record(slots, frameRecorder));
+                        recorded = !frameRecorder.isEmpty();
                     }
                     case OpenTuiConstants.OT_SCENE_FRAME_SCROLL -> handler.accept(new HostRequest.Scroll(node, num));
                     default -> throw OpenTuiException.usage("native scene returned an unknown frame request " + kind);
@@ -643,95 +905,145 @@ public final class Session extends NativeResource {
             }
             throw OpenTuiException.usage("frame attempt exceeded its host request bound");
         } finally {
+            scratch.reset(mark);
             if (live && !context.isClosed()) {
                 // Failed steps already cancel natively, so a stale frame here is expected.
                 OpenTuiSymbols.ot_scene_frame_cancel(ctx, session, frameId);
+                bumpLayoutRevision();
             }
         }
     }
 
-    private static List<PaintSlot> readSlots(Arena arena, MemorySegment ctx, MemorySegment session,
+    private void ensurePaintSlotBuffer(int needed) {
+        if (paintSlotCapacity >= needed) {
+            return;
+        }
+        int nextCap = Math.max(needed, Math.max(16, paintSlotCapacity * 2));
+        Arena nextArena = Arena.ofConfined();
+        MemorySegment nextBuf = OtScenePaintSlot.allocateArray(nextArena, nextCap);
+        if (paintSlotArena != null) {
+            paintSlotArena.close();
+        }
+        paintSlotArena = nextArena;
+        paintSlotBuf = nextBuf;
+        paintSlotCapacity = nextCap;
+    }
+
+    private List<PaintSlot> readSlots(Scratch scratch, MemorySegment ctx, MemorySegment session,
             MemorySegment request) {
-        MemorySegment total = Native.u32Out(arena);
-        OpenTuiException.check("ot_scene_frame_get_paint_slots",
-                OpenTuiSymbols.ot_scene_frame_get_paint_slots(ctx, session, request, MemorySegment.NULL, 0, total));
-        int count = Native.u32(total);
-        if (count == 0) {
-            return List.of();
+        long mark = scratch.mark();
+        try {
+            MemorySegment total = Native.u32Out(scratch);
+            if (paintSlotCapacity == 0) {
+                ensurePaintSlotBuffer(16);
+            }
+            OpenTuiException.check("ot_scene_frame_get_paint_slots", OpenTuiSymbols.ot_scene_frame_get_paint_slots(
+                    ctx, session, request, paintSlotBuf, paintSlotCapacity, total));
+            int count = Native.u32(total);
+            if (count == 0) {
+                return List.of();
+            }
+            if (count > paintSlotCapacity) {
+                ensurePaintSlotBuffer(count);
+                OpenTuiException.check("ot_scene_frame_get_paint_slots", OpenTuiSymbols.ot_scene_frame_get_paint_slots(
+                        ctx, session, request, paintSlotBuf, paintSlotCapacity, total));
+                count = Math.min(paintSlotCapacity, Native.u32(total));
+            }
+            long rev = layoutRevision();
+            List<PaintSlot> slots = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                MemorySegment slot = OtScenePaintSlot.slice(paintSlotBuf, i);
+                NativeHandle nodeHandle = NativeHandle.read(slot, OtScenePaintSlot.NODE_OFFSET);
+                Rect paint = Rect.fromSegment(slot.asSlice(OtScenePaintSlot.PAINT_OFFSET, OtSceneLayout.SIZE));
+                if (rev >= 0) {
+                    Node target = nodeForHandle(nodeHandle);
+                    if (target != null) {
+                        int flags = slot.get(Native.U32, OtScenePaintSlot.FLAGS_OFFSET);
+                        if ((flags & OpenTuiConstants.OT_SCENE_GEOMETRY_PAINT) != 0) {
+                            target.seedLayout(Observation.PAINT, rev, paint);
+                        }
+                        if ((flags & OpenTuiConstants.OT_SCENE_GEOMETRY_PUBLIC) != 0) {
+                            Rect publicLayout = readLayoutOrReuse(slot, OtScenePaintSlot.PUBLIC_LAYOUT_OFFSET, paint);
+                            target.seedLayout(Observation.PUBLIC, rev, publicLayout);
+                        }
+                    }
+                }
+                slots.add(new PaintSlot(i,
+                        nodeHandle,
+                        slot.get(Native.U32, OtScenePaintSlot.NUM_OFFSET),
+                        new Hooks(slot.get(Native.U32, OtScenePaintSlot.HOOKS_OFFSET)),
+                        slot.get(Native.U32, OtScenePaintSlot.CLIP_X_OFFSET),
+                        slot.get(Native.U32, OtScenePaintSlot.CLIP_Y_OFFSET),
+                        slot.get(Native.U32, OtScenePaintSlot.CLIP_WIDTH_OFFSET),
+                        slot.get(Native.U32, OtScenePaintSlot.CLIP_HEIGHT_OFFSET),
+                        slot.get(Native.F32, OtScenePaintSlot.OPACITY_OFFSET),
+                        paint));
+            }
+            return Collections.unmodifiableList(slots);
+        } finally {
+            scratch.reset(mark);
         }
-        MemorySegment raw = OtScenePaintSlot.allocateArray(arena, count);
-        OpenTuiException.check("ot_scene_frame_get_paint_slots",
-                OpenTuiSymbols.ot_scene_frame_get_paint_slots(ctx, session, request, raw, count, total));
-        int filled = Math.min(count, Native.u32(total));
-        List<PaintSlot> slots = new ArrayList<>(filled);
-        for (int i = 0; i < filled; i++) {
-            MemorySegment slot = OtScenePaintSlot.slice(raw, i);
-            slots.add(new PaintSlot(i,
-                    NativeHandle.read(slot, OtScenePaintSlot.NODE_OFFSET),
-                    slot.get(Native.U32, OtScenePaintSlot.NUM_OFFSET),
-                    new Hooks(slot.get(Native.U32, OtScenePaintSlot.HOOKS_OFFSET)),
-                    slot.get(Native.U32, OtScenePaintSlot.CLIP_X_OFFSET),
-                    slot.get(Native.U32, OtScenePaintSlot.CLIP_Y_OFFSET),
-                    slot.get(Native.U32, OtScenePaintSlot.CLIP_WIDTH_OFFSET),
-                    slot.get(Native.U32, OtScenePaintSlot.CLIP_HEIGHT_OFFSET),
-                    slot.get(Native.F32, OtScenePaintSlot.OPACITY_OFFSET),
-                    Rect.fromSegment(slot.asSlice(OtScenePaintSlot.PAINT_OFFSET, 48))));
-        }
-        return Collections.unmodifiableList(slots);
     }
 
     /**
      * Submits immediate drawing without a scene draft. The frame has no scene hits.
      */
     public RenderOutcome render(boolean force) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment outcome = Native.u32Out(arena);
-            OpenTuiException.check("ot_session_render", OpenTuiSymbols.ot_session_render(ctx(), h(), Native.bool(force), outcome));
-            return RenderOutcome.fromRaw(Native.u32(outcome));
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return RenderOutcome.fromRaw(Native.queryU32(context, "ot_session_render",
+                out -> OpenTuiSymbols.ot_session_render(ctx, h, Native.bool(force), out)));
     }
 
     /** Copies the presented cells. Fails while a frame is in progress or its output is pending. */
     public Capture capturePresented() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment snapshot = io.opentui.sys.OpenTuiStructs.OtBufferLeaseSnapshot.allocate(arena);
-            OpenTuiException.check("ot_session_acquire_buffer_lease", OpenTuiSymbols.ot_session_acquire_buffer_lease(
-                    ctx(), h(), OpenTuiConstants.OT_SESSION_BUFFER_CURRENT, snapshot));
-            return Capture.fromLease(ctx(), snapshot);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment snapshot = Native.lease(scratch, "ot_session_acquire_buffer_lease", out ->
+                    OpenTuiSymbols.ot_session_acquire_buffer_lease(ctx, h, OpenTuiConstants.OT_SESSION_BUFFER_CURRENT,
+                            out));
+            return Capture.fromLease(context, ctx, snapshot);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** The public number of the node presented at a cell from the last completed presentation, or 0 for none. */
     public int hitTest(int x, int y) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment num = Native.u32Out(arena);
-            OpenTuiException.check("ot_scene_hit_test", OpenTuiSymbols.ot_scene_hit_test(ctx(), h(), x, y, num));
-            return Native.u32(num);
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.queryU32(context, "ot_scene_hit_test",
+                num -> OpenTuiSymbols.ot_scene_hit_test(ctx, h, x, y, num));
     }
 
     /** As {@link #hitTest(int, int)}, ignoring node {@code excludedNum}. */
     public int hitTestExcluding(int x, int y, int excludedNum) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment num = Native.u32Out(arena);
-            OpenTuiException.check("ot_scene_hit_test_excluding",
-                    OpenTuiSymbols.ot_scene_hit_test_excluding(ctx(), h(), x, y, excludedNum, num));
-            return Native.u32(num);
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.queryU32(context, "ot_scene_hit_test_excluding",
+                num -> OpenTuiSymbols.ot_scene_hit_test_excluding(ctx, h, x, y, excludedNum, num));
     }
 
     /** The hyperlink id stored in a presented cell, or 0; resolve it with {@link Context#linkUrl(int)}. */
     public int linkId(int x, int y) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment link = Native.u32Out(arena);
-            OpenTuiException.check("ot_session_get_link_id", OpenTuiSymbols.ot_session_get_link_id(ctx(), h(), x, y, link));
-            return Native.u32(link);
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.queryU32(context, "ot_session_get_link_id",
+                link -> OpenTuiSymbols.ot_session_get_link_id(ctx, h, x, y, link));
     }
 
     /** Runs layout for the scene under {@code root} without painting. */
     public void measureLayout(Node root) {
-        int status = OpenTuiSymbols.ot_scene_measure_layout(ctx(), h(), root.h());
+        flushStaged();
+        int status;
+        try {
+            status = OpenTuiSymbols.ot_scene_measure_layout(ctx(), h(), root.h());
+        } finally {
+            bumpLayoutRevision();
+        }
         MeasureSupport.rethrowPending();
         OpenTuiException.check("ot_scene_measure_layout", status);
     }
@@ -763,10 +1075,14 @@ public final class Session extends NativeResource {
             }
             request = draft.raw();
         }
-        try (Arena arena = Arena.ofConfined()) {
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
             MemorySegment raw = MemorySegment.NULL;
             if (!snapshots.isEmpty()) {
-                raw = OtSplitSnapshot.allocateArray(arena, snapshots.size());
+                raw = OtSplitSnapshot.allocateArray(scratch, snapshots.size());
                 for (int i = 0; i < snapshots.size(); i++) {
                     SplitSnapshot snapshot = snapshots.get(i);
                     Buffer buffer = snapshot.buffer();
@@ -780,13 +1096,15 @@ public final class Session extends NativeResource {
                             (snapshot.startOnNewLine() ? 1 : 0) | (snapshot.trailingNewline() ? 2 : 0));
                 }
             }
-            MemorySegment outcome = Native.u32Out(arena);
-            OpenTuiException.check(operation, OpenTuiSymbols.ot_session_render_split(ctx(), h(), request, raw,
+            MemorySegment outcome = Native.u32Out(scratch);
+            OpenTuiException.check(operation, OpenTuiSymbols.ot_session_render_split(ctx, h, request, raw,
                     snapshots.size(), pinnedRenderOffset, Native.bool(force), outcome));
             if (draft != null) {
                 draft.consume();
             }
             return RenderOutcome.fromRaw(Native.u32(outcome));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -798,16 +1116,22 @@ public final class Session extends NativeResource {
         if (args.length > 6) {
             throw new OpenTuiException("ot_session_split_control", OpenTuiConstants.OT_INVALID_ARGUMENT);
         }
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment control = OtSplitControl.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment control = OtSplitControl.allocate(scratch);
             control.set(Native.U32, OtSplitControl.COMMAND_OFFSET, command);
             for (int i = 0; i < args.length; i++) {
                 control.set(Native.U32, OtSplitControl.ARGUMENTS_OFFSET + 4L * i, args[i]);
             }
-            MemorySegment offset = Native.u32Out(arena);
+            MemorySegment offset = Native.u32Out(scratch);
             OpenTuiException.check("ot_session_split_control",
-                    OpenTuiSymbols.ot_session_split_control(ctx(), h(), control, offset));
+                    OpenTuiSymbols.ot_session_split_control(ctx, h, control, offset));
             return Native.u32(offset);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -816,11 +1140,12 @@ public final class Session extends NativeResource {
      * ({@code ot_session_set_screen}). The mode packet and the output must fit in 4096 bytes.
      */
     public void setScreen(boolean alternate, int width, int height, byte[] trailingOutput) {
-        byte[] bytes = trailingOutput == null ? new byte[0] : trailingOutput;
-        try (Arena arena = Arena.ofConfined()) {
-            OpenTuiException.check("ot_session_set_screen", OpenTuiSymbols.ot_session_set_screen(ctx(), h(),
-                    Native.bool(alternate), width, height, Native.bytes(arena, bytes), bytes.length));
-        }
+        byte[] bytes = trailingOutput == null ? Native.EMPTY : trailingOutput;
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Native.withBytes(context, "ot_session_set_screen", bytes, (segment, length) ->
+                OpenTuiSymbols.ot_session_set_screen(ctx, h, Native.bool(alternate), width, height, segment, length));
+        bumpLayoutRevision();
     }
 
     /** Copies a parent Session's detected terminal state, such as its width method, into this detached one. */

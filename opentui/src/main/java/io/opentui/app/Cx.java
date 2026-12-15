@@ -33,6 +33,16 @@ public final class Cx {
         return app.isQuitting();
     }
 
+    /** Restores the terminal and stops the process (as Ctrl+Z does) after the current turn. */
+    public void suspend() {
+        app.suspend();
+    }
+
+    /** Restores the terminal, runs {@code task} while another program owns it, then resumes the app. */
+    public void releaseTerminal(Consumer<Cx> task) {
+        app.releaseTerminal(task);
+    }
+
     /** Stops the event from reaching further widgets, the app's handlers, and the default behavior. */
     public void stopPropagation() {
         stopped = true;

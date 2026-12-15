@@ -11,6 +11,9 @@ abstract class NativeResource implements AutoCloseable {
     final Context context;
     final MemorySegment handle;
     private boolean closed;
+    private long closedContextId;
+    private int closedSlot;
+    private int closedGeneration;
 
     NativeResource(Context context, MemorySegment handle) {
         this.context = context;
@@ -35,6 +38,12 @@ abstract class NativeResource implements AutoCloseable {
         return handle;
     }
 
+    /** The owning Context's confined scratch allocator, checking that this object and its Context are open. */
+    final Scratch scratch() {
+        ensureOpen();
+        return context.scratch();
+    }
+
     final void ensureOpen() {
         if (closed) {
             throw OpenTuiException.usage(getClass().getSimpleName() + " is closed");
@@ -44,12 +53,20 @@ abstract class NativeResource implements AutoCloseable {
         }
     }
 
+    /** The handle of an optional resource: a NULL pointer for {@code null}. */
+    static MemorySegment opt(NativeResource resource) {
+        return resource == null ? MemorySegment.NULL : resource.h();
+    }
+
     public final Context context() {
         return context;
     }
 
     /** The copied handle value. */
     public final NativeHandle nativeHandle() {
+        if (closed) {
+            return new NativeHandle(closedContextId, closedSlot, closedGeneration);
+        }
         return NativeHandle.read(handle, 0);
     }
 
@@ -67,6 +84,12 @@ abstract class NativeResource implements AutoCloseable {
         if (closed) {
             return;
         }
+        if (!context.isClosed()) {
+            NativeHandle snap = NativeHandle.read(handle, 0);
+            closedContextId = snap.contextId();
+            closedSlot = snap.slot();
+            closedGeneration = snap.generation();
+        }
         closed = true;
         context.unregister(this);
         try {
@@ -76,7 +99,11 @@ abstract class NativeResource implements AutoCloseable {
         } catch (Throwable error) {
             System.err.println("opentui: native cleanup of " + getClass().getSimpleName() + " failed: " + error);
         } finally {
-            released();
+            try {
+                released();
+            } finally {
+                context.releaseHandle(handle);
+            }
         }
     }
 }

@@ -6,7 +6,6 @@ import io.opentui.parts.PressDetails;
 import io.opentui.parts.RovingCollection;
 import io.opentui.parts.RovingGroupView;
 import io.opentui.parts.Store;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -38,7 +37,7 @@ public class ToggleGroup extends RovingGroupView {
         }
 
         public ToggleGroupStore(List<String> defaultValue, boolean multiple, Orientation orientation) {
-            super(new ToggleGroupState(normalize(defaultValue, multiple), multiple, false, orientation));
+            super(new ToggleGroupState(GroupSupport.normalize(defaultValue, multiple), multiple, false, orientation));
             this.collection = new RovingCollection("ToggleGroup", orientation);
         }
 
@@ -46,13 +45,6 @@ public class ToggleGroup extends RovingGroupView {
             ToggleGroupStore store = new ToggleGroupStore(value, multiple, orientation);
             store.controlled = true;
             return store;
-        }
-
-        private static List<String> normalize(List<String> value, boolean multiple) {
-            if (!multiple && value.size() > 1) {
-                return List.of(value.getFirst());
-            }
-            return value;
         }
 
         public RovingCollection collection() {
@@ -69,16 +61,7 @@ public class ToggleGroup extends RovingGroupView {
             if (s.disabled()) {
                 return;
             }
-            List<String> next;
-            if (s.multiple()) {
-                next = new ArrayList<>(s.value());
-                if (!next.remove(value)) {
-                    next.add(value);
-                }
-            } else {
-                next = s.value().contains(value) ? List.of() : List.of(value);
-            }
-            List<String> copy = List.copyOf(next);
+            List<String> copy = GroupSupport.toggle(s.value(), value, s.multiple());
             if (!controlled) {
                 update(new ToggleGroupState(copy, s.multiple(), s.disabled(), s.orientation()));
             }
@@ -95,12 +78,12 @@ public class ToggleGroup extends RovingGroupView {
             }
             controlled = true;
             ToggleGroupState s = state();
-            update(new ToggleGroupState(normalize(value, s.multiple()), s.multiple(), s.disabled(), s.orientation()));
+            update(new ToggleGroupState(GroupSupport.normalize(value, s.multiple()), s.multiple(), s.disabled(), s.orientation()));
         }
 
         public void setMultiple(boolean multiple) {
             ToggleGroupState s = state();
-            update(new ToggleGroupState(normalize(s.value(), multiple), multiple, s.disabled(), s.orientation()));
+            update(new ToggleGroupState(GroupSupport.normalize(s.value(), multiple), multiple, s.disabled(), s.orientation()));
         }
 
         public void setDisabled(boolean disabled) {
@@ -133,11 +116,7 @@ public class ToggleGroup extends RovingGroupView {
     public ToggleGroup(App app, ToggleGroupStore store) {
         super(app, store.collection());
         this.store = store;
-        if (store.state().orientation() == Orientation.HORIZONTAL) {
-            row();
-        } else {
-            column();
-        }
+        GroupSupport.applyOrientation(this, store.state().orientation(), false);
     }
 
     public ToggleGroupStore store() {

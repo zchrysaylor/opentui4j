@@ -195,16 +195,24 @@ public final class Tween {
         if (localMs >= lengthMs()) {
             return endValue();
         }
-        double cycle = durationMs + loopDelayMs;
-        long index = (long) Math.floor(localMs / cycle);
-        double within = localMs - index * cycle;
+        long index = cycleIndex(localMs);
+        double within = localMs - index * cycleMs();
         double progress = within >= durationMs ? 1.0 : within / durationMs;
         return valueForRun(index, progress);
     }
 
+    /** One run plus the delay after it. */
+    private double cycleMs() {
+        return durationMs + loopDelayMs;
+    }
+
+    /** The zero-based cycle {@code localMs} falls in, counting past the last run. */
+    private long cycleIndex(double localMs) {
+        return (long) Math.floor(localMs / cycleMs());
+    }
+
     private long runAt(double localMs) {
-        double cycle = durationMs + loopDelayMs;
-        long index = (long) Math.floor(localMs / cycle);
+        long index = cycleIndex(localMs);
         return loops == 0 ? index : Math.min(index, loops - 1);
     }
 

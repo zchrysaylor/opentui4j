@@ -8,11 +8,17 @@ import io.opentui.style.Color;
 import io.opentui.style.Sides;
 import io.opentui.style.Style;
 import io.opentui.sys.OpenTuiConstants;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawBox;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawCell;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawClear;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawCompose;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawFill;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawTextRecord;
 import io.opentui.sys.OpenTuiStructs.OtBufferLeaseSnapshot;
 import io.opentui.sys.OpenTuiStructs.OtBufferOptions;
 import io.opentui.sys.OpenTuiSymbols;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SegmentAllocator;
 
 /**
  * An offscreen grid of cells owned by a Context. Draw into it once and show it in any number of frames with
@@ -40,14 +46,20 @@ public final class Buffer extends NativeResource {
     }
 
     private static Buffer create(Context context, int width, int height, WidthMethod widthMethod, int flags) {
-        MemorySegment handle = Native.newHandle();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment options = OtBufferOptions.allocate(arena);
+        MemorySegment ctx = context.raw();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        MemorySegment handle;
+        try {
+            MemorySegment options = OtBufferOptions.allocate(scratch);
             options.set(Native.U32, OtBufferOptions.WIDTH_OFFSET, width);
             options.set(Native.U32, OtBufferOptions.HEIGHT_OFFSET, height);
             options.set(Native.U32, OtBufferOptions.WIDTH_METHOD_OFFSET, widthMethod.raw());
             options.set(Native.U32, OtBufferOptions.FLAGS_OFFSET, flags);
-            OpenTuiException.check("ot_buffer_create", OpenTuiSymbols.ot_buffer_create(context.raw(), options, handle));
+            handle = Native.createHandle(context, "ot_buffer_create",
+                    out -> OpenTuiSymbols.ot_buffer_create(ctx, options, out));
+        } finally {
+            scratch.reset(mark);
         }
         return new Buffer(context, handle, width, height);
     }
@@ -72,30 +84,54 @@ public final class Buffer extends NativeResource {
         this.height = height;
     }
 
-    private void draw(byte[] record, Buffer source, byte[] text, byte[] bottom) {
-        DrawRecords.checkText(text, bottom);
-        try (Arena arena = Arena.ofConfined()) {
-            OpenTuiException.check("ot_buffer_draw", OpenTuiSymbols.ot_buffer_draw(ctx(), h(), MemorySegment.NULL,
-                    Native.bytes(arena, record), source == null ? MemorySegment.NULL : source.h(),
-                    Native.bytes(arena, text), text.length, Native.bytes(arena, bottom), bottom.length));
-        }
-    }
-
-    private static final byte[] NONE = new byte[0];
-
     /** Fills every cell with a space on {@code background}, with no attributes. */
     public void clear(Color background) {
-        draw(DrawRecords.clear(background), null, NONE, NONE);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment record = scratch.allocate(OtBufferDrawClear.SIZE, 8);
+            DrawRecords.writeClear(record, 0, background);
+            OpenTuiException.check("ot_buffer_draw", OpenTuiSymbols.ot_buffer_draw(ctx, h, MemorySegment.NULL, record,
+                    MemorySegment.NULL, Native.EMPTY_SEGMENT, 0, Native.EMPTY_SEGMENT, 0));
+        } finally {
+            scratch.reset(mark);
+        }
     }
 
     /** Fills a rectangle with a background color, keeping its characters. */
     public void fillRect(int x, int y, int width, int height, Color background) {
-        draw(DrawRecords.fill(x, y, width, height, background), null, NONE, NONE);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment record = scratch.allocate(OtBufferDrawFill.SIZE, 8);
+            DrawRecords.writeFill(record, 0, x, y, width, height, background);
+            OpenTuiException.check("ot_buffer_draw", OpenTuiSymbols.ot_buffer_draw(ctx, h, MemorySegment.NULL, record,
+                    MemorySegment.NULL, Native.EMPTY_SEGMENT, 0, Native.EMPTY_SEGMENT, 0));
+        } finally {
+            scratch.reset(mark);
+        }
     }
 
     /** Draws one row of text. {@code null} fg uses the default color; {@code null} bg keeps the cells' background. */
     public void drawText(String text, int x, int y, Color fg, Color bg, Attributes attributes) {
-        draw(DrawRecords.text(x, y, fg, bg, attributes), null, Native.utf8(text), NONE);
+        byte[] utf8 = Native.utf8(text);
+        DrawRecords.checkTextLength(utf8.length, 0);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment record = scratch.allocate(OtBufferDrawTextRecord.SIZE, 8);
+            DrawRecords.writeText(record, 0, x, y, fg, bg, attributes);
+            OpenTuiException.check("ot_buffer_draw", OpenTuiSymbols.ot_buffer_draw(ctx, h, MemorySegment.NULL, record,
+                    MemorySegment.NULL, Native.bytes(scratch, utf8), utf8.length, Native.EMPTY_SEGMENT, 0));
+        } finally {
+            scratch.reset(mark);
+        }
     }
 
     public void drawText(String text, int x, int y, Style style) {
@@ -104,19 +140,54 @@ public final class Buffer extends NativeResource {
 
     /** Draws one single-cell character, replacing the cell. */
     public void setCell(int x, int y, int codePoint, Color fg, Color bg, Attributes attributes) {
-        draw(DrawRecords.cell(x, y, codePoint, fg, bg, attributes, false), null, NONE, NONE);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment record = scratch.allocate(OtBufferDrawCell.SIZE, 8);
+            DrawRecords.writeCell(record, 0, x, y, codePoint, fg, bg, attributes, false);
+            OpenTuiException.check("ot_buffer_draw", OpenTuiSymbols.ot_buffer_draw(ctx, h, MemorySegment.NULL, record,
+                    MemorySegment.NULL, Native.EMPTY_SEGMENT, 0, Native.EMPTY_SEGMENT, 0));
+        } finally {
+            scratch.reset(mark);
+        }
     }
 
     public void drawBox(int x, int y, int width, int height, Sides sides, BorderStyle style, Color borderColor,
             Color background, boolean fill, String title, Alignment titleAlignment) {
-        byte[] record = DrawRecords.box(x, y, width, height, sides, style, null, borderColor, background, fill,
-                titleAlignment, Alignment.LEFT, null);
-        draw(record, null, Native.utf8(title), NONE);
+        byte[] utf8 = Native.utf8(title);
+        DrawRecords.checkTextLength(utf8.length, 0);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment record = scratch.allocate(OtBufferDrawBox.SIZE, 8);
+            DrawRecords.writeBox(record, 0, x, y, width, height, sides, style, borderColor, background, fill,
+                    titleAlignment, Alignment.LEFT, null);
+            OpenTuiException.check("ot_buffer_draw", OpenTuiSymbols.ot_buffer_draw(ctx, h, MemorySegment.NULL, record,
+                    MemorySegment.NULL, Native.bytes(scratch, utf8), utf8.length, Native.EMPTY_SEGMENT, 0));
+        } finally {
+            scratch.reset(mark);
+        }
     }
 
     /** Copies all of {@code source}'s cells into this buffer with their top-left cell at a position. */
     public void compose(Buffer source, int x, int y) {
-        draw(DrawRecords.compose(x, y), source, NONE, NONE);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        MemorySegment src = opt(source);
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment record = scratch.allocate(OtBufferDrawCompose.SIZE, 8);
+            DrawRecords.writeCompose(record, 0, x, y);
+            OpenTuiException.check("ot_buffer_draw", OpenTuiSymbols.ot_buffer_draw(ctx, h, MemorySegment.NULL, record,
+                    src, Native.EMPTY_SEGMENT, 0, Native.EMPTY_SEGMENT, 0));
+        } finally {
+            scratch.reset(mark);
+        }
     }
 
     /** Draws a text view's visible lines at a position. */
@@ -133,11 +204,19 @@ public final class Buffer extends NativeResource {
 
     /** Copies the cells. */
     public Capture capture() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment snapshot = OtBufferLeaseSnapshot.allocate(arena);
-            OpenTuiException.check("ot_buffer_acquire_lease", OpenTuiSymbols.ot_buffer_acquire_lease(ctx(), h(), snapshot));
-            return Capture.fromLease(ctx(), snapshot);
+        MemorySegment ctx = ctx();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            return Capture.fromLease(context, ctx, lease(scratch));
+        } finally {
+            scratch.reset(mark);
         }
+    }
+
+    private MemorySegment lease(SegmentAllocator allocator) {
+        return Native.lease(allocator, "ot_buffer_acquire_lease",
+                snapshot -> OpenTuiSymbols.ot_buffer_acquire_lease(ctx(), h(), snapshot));
     }
 
     /**
@@ -145,9 +224,11 @@ public final class Buffer extends NativeResource {
      * continuation cells of a trailing wide character count: they take terminal columns.
      */
     public int[] rowWidths(int columns) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment snapshot = OtBufferLeaseSnapshot.allocate(arena);
-            OpenTuiException.check("ot_buffer_acquire_lease", OpenTuiSymbols.ot_buffer_acquire_lease(ctx(), h(), snapshot));
+        MemorySegment ctx = ctx();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment snapshot = lease(scratch);
             MemorySegment lease = snapshot.asSlice(OtBufferLeaseSnapshot.LEASE_OFFSET, 16);
             try {
                 int w = snapshot.get(Native.U32, OtBufferLeaseSnapshot.WIDTH_OFFSET);
@@ -165,8 +246,10 @@ public final class Buffer extends NativeResource {
                 }
                 return widths;
             } finally {
-                Native.cleanup("ot_buffer_lease_release", OpenTuiSymbols.ot_buffer_lease_release(ctx(), lease));
+                Native.cleanup("ot_buffer_lease_release", OpenTuiSymbols.ot_buffer_lease_release(ctx, lease));
             }
+        } finally {
+            scratch.reset(mark);
         }
     }
 }

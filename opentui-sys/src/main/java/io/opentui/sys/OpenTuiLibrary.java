@@ -18,16 +18,20 @@ import java.util.Locale;
  * Loads the OpenTUI native shared library ({@code libopentui.dylib}, {@code libopentui.so},
  * or {@code opentui.dll}) via the Java 27 Foreign Function &amp; Memory API.
  *
- * <p>Resolution order:
+ * <p>Resolution order ({@code <platform>} is {@link #detectPlatformDir()}, e.g. {@code darwin-arm64}, and
+ * {@code <library>} is {@link #sharedLibraryFileName()}):
  * <ol>
  *   <li>Explicit path configured via {@link #load(Path)} before first symbol access</li>
  *   <li>System property {@code opentui.lib.path} (direct path to shared library file)</li>
  *   <li>System property {@code opentui.lib.dir} (directory containing the shared library)</li>
  *   <li>Environment variable {@code OPENTUI_LIB_DIR}</li>
- *   <li>Local repository layout {@code native/lib/<platform>-<arch>/<library>}</li>
+ *   <li>The directory of the running executable, then its {@code lib/} subdirectory (for a GraalVM native image or a
+ *       {@code jlink}ed runtime, this is the image or {@code java} launcher's folder)</li>
+ *   <li>{@code ./native/lib/<platform>/<library>}, relative to the working directory</li>
+ *   <li>{@code ../native/lib/<platform>/<library>}, relative to the working directory (a module of this repo)</li>
  *   <li>Classpath resource {@code META-INF/opentui/native/<platform>/<library>} (a platform JAR), extracted once into
  *       {@code ${java.io.tmpdir}/opentui4j-<sha256 prefix>/<platform>/}</li>
- *   <li>System dynamic linker search path ({@code libopentui})</li>
+ *   <li>System dynamic linker search path ({@code <library>})</li>
  * </ol>
  *
  * <p>When a library on disk has an {@code opentui.h} beside it, as release archives do, that header must be
@@ -75,7 +79,7 @@ public final class OpenTuiLibrary {
             }
             List<String> searched = new ArrayList<>();
             String explicitFile = System.getProperty("opentui.lib.path");
-            if (explicitFile != null && !explicitFile.isBlank()) {
+            if (nonBlank(explicitFile)) {
                 Path p = Path.of(explicitFile);
                 searched.add(p.toString());
                 if (Files.isRegularFile(p)) {
@@ -85,11 +89,11 @@ public final class OpenTuiLibrary {
 
             List<Path> candidateDirs = new ArrayList<>();
             String propDir = System.getProperty("opentui.lib.dir");
-            if (propDir != null && !propDir.isBlank()) {
+            if (nonBlank(propDir)) {
                 candidateDirs.add(Path.of(propDir));
             }
             String envDir = System.getenv("OPENTUI_LIB_DIR");
-            if (envDir != null && !envDir.isBlank()) {
+            if (nonBlank(envDir)) {
                 candidateDirs.add(Path.of(envDir));
             }
             ProcessHandle.current().info().command().ifPresent(cmd -> {
@@ -117,10 +121,7 @@ public final class OpenTuiLibrary {
             searched.add("classpath:" + resource);
             Path extracted = extractResource(resource, platformDir, libName);
             if (extracted != null) {
-                SymbolLookup bundled = SymbolLookup.libraryLookup(extracted, Arena.global());
-                cachedLookup = bundled;
-                loadedPath = extracted;
-                return bundled;
+                return bind(extracted);
             }
 
             // Fallback to OS dynamic loader search path
@@ -145,34 +146,35 @@ public final class OpenTuiLibrary {
 
     /** Returns the platform directory name used by OpenTUI native release archives (e.g. {@code darwin-arm64}). */
     public static String detectPlatformDir() {
-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
-        String platform;
-        if (os.contains("mac") || os.contains("darwin")) {
-            platform = "darwin";
-        } else if (os.contains("win")) {
-            platform = "windows";
-        } else {
-            platform = "linux";
-        }
         String cpu = switch (arch) {
             case "aarch64", "arm64" -> "arm64";
             case "x86_64", "amd64" -> "x64";
             default -> arch;
         };
-        return platform + "-" + cpu;
+        return osFamily() + "-" + cpu;
     }
 
     /** Returns the OS-specific shared library filename for OpenTUI. */
     public static String sharedLibraryFileName() {
+        return switch (osFamily()) {
+            case "darwin" -> "libopentui.dylib";
+            case "windows" -> "opentui.dll";
+            default -> "libopentui.so";
+        };
+    }
+
+    /** {@code darwin}, {@code windows}, or {@code linux} (the default for any other OS), from {@code os.name}. */
+    private static String osFamily() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (os.contains("mac") || os.contains("darwin")) {
-            return "libopentui.dylib";
+            return "darwin";
         }
-        if (os.contains("win")) {
-            return "opentui.dll";
-        }
-        return "libopentui.so";
+        return os.contains("win") ? "windows" : "linux";
+    }
+
+    private static boolean nonBlank(String value) {
+        return value != null && !value.isBlank();
     }
 
     private static Path resolveLibraryFile(Path fileOrDir) {
@@ -257,7 +259,7 @@ public final class OpenTuiLibrary {
             Path temp = Files.createTempFile(dir, libName, ".tmp");
             try (InputStream in = loader.getResourceAsStream(resource)) {
                 if (in == null) {
-                    return null;
+                    throw new IOException("resource disappeared from the classpath");
                 }
                 Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
                 Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

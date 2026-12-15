@@ -19,9 +19,6 @@ import io.opentui.widget.View;
  * <p>Press Tab to focus the button, Enter or Space (or click it) to count, and {@code q} or Ctrl+C to quit.
  */
 public final class HelloExample {
-    /** Label of the counter button; also used by smoke tests to find it. */
-    static final String BUTTON_PREFIX = " Pressed ";
-
     private HelloExample() {}
 
     public static void main(String[] args) {
@@ -116,6 +113,6 @@ public final class HelloExample {
     }
 
     static String buttonText(int count) {
-        return BUTTON_PREFIX + count + (count == 1 ? " time " : " times ");
+        return " Pressed " + count + (count == 1 ? " time " : " times ");
     }
 }

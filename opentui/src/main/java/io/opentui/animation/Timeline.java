@@ -145,9 +145,7 @@ public final class Timeline {
         }
         double duration = durationMs();
         double target = timeMs + deltaMs;
-        if (!begun) {
-            begun = true;
-        }
+        begun = true;
         if (target < duration || Double.isInfinite(duration)) {
             advanceTo(target);
             return;
@@ -155,8 +153,7 @@ public final class Timeline {
         // The pass ends in this update.
         advanceTo(duration);
         if (looping && duration > 0.0) {
-            double remaining = target - duration;
-            remaining %= duration;
+            double remaining = (target - duration) % duration;
             resetItems();
             timeMs = 0.0;
             advanceTo(remaining);

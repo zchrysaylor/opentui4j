@@ -20,11 +20,6 @@ public enum BoxSizing {
 
     /** The constant for a native value. */
     public static BoxSizing fromRaw(int raw) {
-        for (BoxSizing value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown BoxSizing " + raw);
+        return LayoutEnums.fromRaw(values(), BoxSizing::raw, raw, "BoxSizing");
     }
 }

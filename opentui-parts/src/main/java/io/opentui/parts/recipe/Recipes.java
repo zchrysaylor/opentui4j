@@ -7,6 +7,7 @@ import io.opentui.layout.Justify;
 import io.opentui.parts.Decimals;
 import io.opentui.parts.Orientation;
 import io.opentui.parts.PressDetails;
+import io.opentui.parts.RovingGroupView;
 import io.opentui.parts.primitive.Accordion;
 import io.opentui.parts.primitive.Button;
 import io.opentui.parts.primitive.Checkbox;
@@ -34,7 +35,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Theme-reactive factories for the registry's Core recipes, built from the primitives. Every recipe applies the
@@ -130,6 +134,65 @@ public final class Recipes {
         addCleanup.accept(theme.subscribe(apply));
     }
 
+    /** Restyles now, on every theme change, and on every state change reported through {@code onStateChange}. */
+    private <S> void bindRestyle(Consumer<Runnable> addCleanup, Consumer<Consumer<S>> onStateChange,
+            Runnable restyle) {
+        bind(addCleanup, tokens -> restyle.run());
+        onStateChange.accept(state -> restyle.run());
+    }
+
+    /** Adapts a value-only callback to a {@code (value, details)} handler; {@code null} stays {@code null}. */
+    private static <T, D> BiConsumer<T, D> valueOnly(Consumer<? super T> callback) {
+        return callback == null ? null : (value, details) -> callback.accept(value);
+    }
+
+    /**
+     * Fills {@code group} with one item per entry, each built by {@code addItem} (which returns its restyle action),
+     * spaces horizontal groups by {@code gap}, and restyles every item on theme changes.
+     */
+    private <G extends RovingGroupView> G group(G group, Orientation orientation, int gap, List<Item> items,
+            Function<Item, Runnable> addItem) {
+        group.gap(orientation == Orientation.HORIZONTAL ? gap : 0);
+        List<Runnable> restyles = new ArrayList<>();
+        for (Item item : items) {
+            restyles.add(addItem.apply(item));
+        }
+        bind(group::addCleanup, tokens -> restyles.forEach(Runnable::run));
+        return group;
+    }
+
+    /**
+     * Builds the {@code <open>mark<close> label} row of a checkbox or radio inside {@code root}; returns the restyle
+     * action.
+     */
+    private Runnable markRow(App app, Widget<?> root, Supplier<? extends View> indicator, String openGlyph,
+            String closeGlyph, String label, Function<Tokens.Glyphs, String> markGlyph, BooleanSupplier disabled,
+            BooleanSupplier focused) {
+        root.row().gap(1).alignSelf(Align.START);
+        View box = new View(app).row();
+        Text open = new Text(app, openGlyph);
+        View cell = new View(app).width(1);
+        View markHolder = indicator.get();
+        Text mark = new Text(app, " ");
+        markHolder.add(mark);
+        cell.add(markHolder);
+        Text close = new Text(app, closeGlyph);
+        box.add(open, cell, close);
+        Text text = new Text(app, label);
+        root.add(box, text);
+        return () -> {
+            Tokens tokens = theme.get();
+            Tokens.Colors c = tokens.colors();
+            boolean isDisabled = disabled.getAsBoolean();
+            boolean isFocused = focused.getAsBoolean();
+            mark.text(markGlyph.apply(tokens.glyphs())).fg(isDisabled ? c.disabledForeground() : c.primary());
+            Color frame = isDisabled ? c.disabledForeground() : isFocused ? c.focus() : c.border();
+            open.fg(frame);
+            close.fg(frame);
+            text.fg(labelColor(c, isDisabled, isFocused));
+        };
+    }
+
     private static Color labelColor(Tokens.Colors c, boolean disabled, boolean focused) {
         return disabled ? c.disabledForeground() : focused ? c.focus() : c.foreground();
     }
@@ -141,8 +204,7 @@ public final class Recipes {
         Button button = new Button(app).onPress(onPress);
         Text text = new Text(app, label);
         button.row().alignSelf(Align.START).add(text);
-        Runnable[] restyle = new Runnable[1];
-        restyle[0] = () -> {
+        Runnable restyle = () -> {
             Tokens tokens = theme.get();
             Tokens.Colors c = tokens.colors();
             Button.ButtonState state = button.state();
@@ -182,8 +244,7 @@ public final class Recipes {
             }
             text.fg(foreground);
         };
-        bind(button::addCleanup, tokens -> restyle[0].run());
-        button.onStateChange(state -> restyle[0].run());
+        bindRestyle(button::addCleanup, button::onStateChange, restyle);
         return button;
     }
 
@@ -195,57 +256,29 @@ public final class Recipes {
 
     /** Builds the {@code [mark] label} row of a checkbox inside {@code root}; returns the restyle action. */
     private Runnable checkboxRow(App app, Checkbox.Root root, String label) {
-        root.row().gap(1).alignSelf(Align.START);
-        View box = new View(app).row();
-        Text open = new Text(app, "[");
-        View cell = new View(app).width(1);
-        Checkbox.Indicator indicator = new Checkbox.Indicator(app, root);
-        Text mark = new Text(app, " ");
-        indicator.add(mark);
-        cell.add(indicator);
-        Text close = new Text(app, "]");
-        box.add(open, cell, close);
-        Text text = new Text(app, label);
-        root.add(box, text);
-        return () -> {
-            Tokens tokens = theme.get();
-            Tokens.Colors c = tokens.colors();
-            Checkbox.CheckboxState state = root.state();
-            mark.text(tokens.glyphs().check()).fg(state.disabled() ? c.disabledForeground() : c.primary());
-            Color frame = state.disabled() ? c.disabledForeground() : state.focused() ? c.focus() : c.border();
-            open.fg(frame);
-            close.fg(frame);
-            text.fg(labelColor(c, state.disabled(), state.focused()));
-        };
+        return markRow(app, root, () -> new Checkbox.Indicator(app, root), "[", "]", label, Tokens.Glyphs::check,
+                () -> root.state().disabled(), () -> root.state().focused());
     }
 
     public Checkbox.Root checkbox(App app, String label, boolean defaultChecked,
             BiConsumer<? super Boolean, ? super PressDetails> onCheckedChange) {
         Checkbox.Root root = new Checkbox.Root(app, new Checkbox.CheckboxStore(defaultChecked));
         root.onCheckedChange(onCheckedChange);
-        Runnable restyle = checkboxRow(app, root, label);
-        bind(root::addCleanup, tokens -> restyle.run());
-        root.onStateChange(state -> restyle.run());
+        bindRestyle(root::addCleanup, root::onStateChange, checkboxRow(app, root, label));
         return root;
     }
 
     public CheckboxGroup checkboxGroup(App app, List<Item> items, List<String> defaultValues, Orientation orientation,
             Consumer<? super List<String>> onValueChange) {
         CheckboxGroup group = new CheckboxGroup(app, defaultValues, orientation);
-        group.gap(orientation == Orientation.HORIZONTAL ? 2 : 0);
-        if (onValueChange != null) {
-            group.onValueChange((value, details) -> onValueChange.accept(value));
-        }
-        List<Runnable> restyles = new ArrayList<>();
-        for (Item item : items) {
+        group.onValueChange(valueOnly(onValueChange));
+        return group(group, orientation, 2, items, item -> {
             Checkbox.Root root = new Checkbox.Root(app, group, item.value(), item.disabled());
             Runnable restyle = checkboxRow(app, root, item.label());
             root.onStateChange(state -> restyle.run());
-            restyles.add(restyle);
             group.add(root);
-        }
-        bind(group::addCleanup, tokens -> restyles.forEach(Runnable::run));
-        return group;
+            return restyle;
+        });
     }
 
     // ---- switch --------------------------------------------------------------------------------------------------
@@ -275,8 +308,7 @@ public final class Recipes {
             thumb.left(state.checked() ? trackWidth - 1 : 0);
             text.fg(labelColor(c, state.disabled(), state.focused()));
         };
-        bind(root::addCleanup, tokens -> restyle.run());
-        root.onStateChange(state -> restyle.run());
+        bindRestyle(root::addCleanup, root::onStateChange, restyle);
         return root;
     }
 
@@ -310,29 +342,21 @@ public final class Recipes {
             BiConsumer<? super Boolean, ? super PressDetails> onPressedChange) {
         Toggle toggle = new Toggle(app, new Toggle.ToggleStore(defaultPressed));
         toggle.onPressedChange(onPressedChange);
-        Runnable restyle = toggleStyle(app, toggle, label);
-        bind(toggle::addCleanup, tokens -> restyle.run());
-        toggle.onStateChange(state -> restyle.run());
+        bindRestyle(toggle::addCleanup, toggle::onStateChange, toggleStyle(app, toggle, label));
         return toggle;
     }
 
     public ToggleGroup toggleGroup(App app, List<Item> items, List<String> defaultValues, boolean multiple,
             Orientation orientation, Consumer<? super List<String>> onValueChange) {
         ToggleGroup group = new ToggleGroup(app, defaultValues, multiple, orientation);
-        group.gap(orientation == Orientation.HORIZONTAL ? 1 : 0);
-        if (onValueChange != null) {
-            group.onValueChange((value, details) -> onValueChange.accept(value));
-        }
-        List<Runnable> restyles = new ArrayList<>();
-        for (Item item : items) {
+        group.onValueChange(valueOnly(onValueChange));
+        return group(group, orientation, 1, items, item -> {
             Toggle toggle = new Toggle(app, group, item.value(), item.disabled());
             Runnable restyle = toggleStyle(app, toggle, item.label());
             toggle.onStateChange(state -> restyle.run());
-            restyles.add(restyle);
             group.add(toggle);
-        }
-        bind(group::addCleanup, tokens -> restyles.forEach(Runnable::run));
-        return group;
+            return restyle;
+        });
     }
 
     // ---- radio group ---------------------------------------------------------------------------------------------
@@ -340,41 +364,15 @@ public final class Recipes {
     public RadioGroup radioGroup(App app, List<Item> items, String defaultValue, Orientation orientation,
             Consumer<? super String> onValueChange) {
         RadioGroup group = new RadioGroup(app, defaultValue, orientation);
-        group.gap(orientation == Orientation.HORIZONTAL ? 2 : 0);
-        if (onValueChange != null) {
-            group.onValueChange((value, details) -> onValueChange.accept(value));
-        }
-        List<Runnable> restyles = new ArrayList<>();
-        for (Item item : items) {
+        group.onValueChange(valueOnly(onValueChange));
+        return group(group, orientation, 2, items, item -> {
             Radio.Root radio = new Radio.Root(app, group, item.value(), item.disabled());
-            radio.row().gap(1).alignSelf(Align.START);
-            View box = new View(app).row();
-            Text open = new Text(app, "(");
-            View cell = new View(app).width(1);
-            Radio.Indicator indicator = new Radio.Indicator(app, radio);
-            Text mark = new Text(app, " ");
-            indicator.add(mark);
-            cell.add(indicator);
-            Text close = new Text(app, ")");
-            box.add(open, cell, close);
-            Text text = new Text(app, item.label());
-            radio.add(box, text);
-            Runnable restyle = () -> {
-                Tokens tokens = theme.get();
-                Tokens.Colors c = tokens.colors();
-                Radio.RadioState state = radio.state();
-                mark.text(tokens.glyphs().radio()).fg(state.disabled() ? c.disabledForeground() : c.primary());
-                Color frame = state.disabled() ? c.disabledForeground() : state.focused() ? c.focus() : c.border();
-                open.fg(frame);
-                close.fg(frame);
-                text.fg(labelColor(c, state.disabled(), state.focused()));
-            };
+            Runnable restyle = markRow(app, radio, () -> new Radio.Indicator(app, radio), "(", ")", item.label(),
+                    Tokens.Glyphs::radio, () -> radio.state().disabled(), () -> radio.state().focused());
             radio.onStateChange(state -> restyle.run());
-            restyles.add(restyle);
             group.add(radio);
-        }
-        bind(group::addCleanup, tokens -> restyles.forEach(Runnable::run));
-        return group;
+            return restyle;
+        });
     }
 
     // ---- disclosure ----------------------------------------------------------------------------------------------
@@ -397,8 +395,7 @@ public final class Recipes {
             text.text(chevron(state.open()) + " " + triggerLabel)
                     .fg(labelColor(c, state.disabled(), trigger.isFocused()));
         };
-        bind(root::addCleanup, tokens -> restyle.run());
-        root.onStateChange(state -> restyle.run());
+        bindRestyle(root::addCleanup, root::onStateChange, restyle);
         trigger.onFocus((cx, focused) -> restyle.run());
         return root;
     }
@@ -477,9 +474,7 @@ public final class Recipes {
             Consumer<? super Double> onValueChange) {
         int trackSize = 20;
         SliderPart.Root root = new SliderPart.Root(app, new SliderPart.SliderStore(min, max, defaultValue, step));
-        if (onValueChange != null) {
-            root.onValueChange((value, details) -> onValueChange.accept(value));
-        }
+        root.onValueChange(valueOnly(onValueChange));
         root.column().alignSelf(Align.START);
         Text labelText = new Text(app, "");
         SliderPart.Track track = new SliderPart.Track(app, root);
@@ -510,8 +505,7 @@ public final class Recipes {
             labelText.text(label + ": " + Decimals.format(state.value()))
                     .fg(labelColor(c, state.disabled(), state.focused()));
         };
-        bind(root::addCleanup, tokens -> restyle.run());
-        root.onStateChange(state -> restyle.run());
+        bindRestyle(root::addCleanup, root::onStateChange, restyle);
         return root;
     }
 
@@ -519,9 +513,7 @@ public final class Recipes {
             double step, Consumer<? super Double> onValueChange) {
         NumberField.Root root = new NumberField.Root(app,
                 new NumberField.NumberFieldStore(defaultValue, min, max, step));
-        if (onValueChange != null) {
-            root.onValueChange((value, details) -> onValueChange.accept(value));
-        }
+        root.onValueChange(valueOnly(onValueChange));
         root.row().gap(1).alignSelf(Align.START);
         NumberField.ScrubArea scrub = new NumberField.ScrubArea(app, root);
         Text labelText = new Text(app, label);
@@ -544,8 +536,7 @@ public final class Recipes {
             input.fg(state.disabled() ? c.disabledForeground() : c.foreground()).textBg(c.surface())
                     .focusedFg(c.foreground()).focusedBg(c.surface()).cursorColor(c.focus());
         };
-        bind(root::addCleanup, tokens -> restyle.run());
-        root.onStateChange(state -> restyle.run());
+        bindRestyle(root::addCleanup, root::onStateChange, restyle);
         return root;
     }
 
@@ -584,23 +575,14 @@ public final class Recipes {
             Tokens.Colors c = tokens.colors();
             triggerText.fg(trigger.isFocused() ? c.primaryForeground() : c.foreground());
             trigger.padding(0, tokens.density().paddingX());
-            if (trigger.isFocused()) {
-                trigger.bg(c.focus());
-            } else {
-                trigger.bg(c.surface());
-            }
+            trigger.bg(trigger.isFocused() ? c.focus() : c.surface());
             backdrop.bg(c.background());
             popup.bg(c.surface()).border(tokens.borderStyle()).borderColor(c.border());
             titleText.fg(c.foreground());
             descriptionText.fg(c.mutedForeground());
             close.padding(0, tokens.density().paddingX());
-            if (close.isFocused()) {
-                close.bg(c.focus());
-                closeText.fg(c.primaryForeground());
-            } else {
-                close.bg(c.primary());
-                closeText.fg(c.primaryForeground());
-            }
+            close.bg(close.isFocused() ? c.focus() : c.primary());
+            closeText.fg(c.primaryForeground());
         };
         bind(root::addCleanup, tokens -> restyle.run());
         portal.addCleanup(theme.subscribe(tokens -> restyle.run()));

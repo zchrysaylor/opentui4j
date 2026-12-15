@@ -1,18 +1,12 @@
 package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
-import io.opentui.app.Cx;
-import io.opentui.input.KeyEvent;
 import io.opentui.parts.Orientation;
 import io.opentui.parts.PartView;
 import io.opentui.parts.PressDetails;
-import io.opentui.parts.Pressable;
 import io.opentui.parts.RovingCollection;
 import io.opentui.parts.RovingGroupView;
-import io.opentui.parts.RovingItemSupport;
-import io.opentui.parts.RovingMember;
 import io.opentui.parts.Store;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -44,17 +38,13 @@ public final class Accordion {
         }
 
         public AccordionStore(List<String> defaultValue, boolean multiple) {
-            super(new AccordionState(normalize(defaultValue, multiple), multiple, false));
+            super(new AccordionState(GroupSupport.normalize(defaultValue, multiple), multiple, false));
         }
 
         public static AccordionStore controlled(List<String> value, boolean multiple) {
             AccordionStore store = new AccordionStore(value, multiple);
             store.controlled = true;
             return store;
-        }
-
-        private static List<String> normalize(List<String> value, boolean multiple) {
-            return !multiple && value.size() > 1 ? List.of(value.getFirst()) : value;
         }
 
         public RovingCollection collection() {
@@ -71,16 +61,7 @@ public final class Accordion {
             if (s.disabled()) {
                 return;
             }
-            List<String> next;
-            if (s.multiple()) {
-                next = new ArrayList<>(s.value());
-                if (!next.remove(value)) {
-                    next.add(value);
-                }
-            } else {
-                next = s.value().contains(value) ? List.of() : List.of(value);
-            }
-            List<String> copy = List.copyOf(next);
+            List<String> copy = GroupSupport.toggle(s.value(), value, s.multiple());
             if (!controlled) {
                 update(new AccordionState(copy, s.multiple(), s.disabled()));
             }
@@ -97,12 +78,12 @@ public final class Accordion {
             }
             controlled = true;
             AccordionState s = state();
-            update(new AccordionState(normalize(value, s.multiple()), s.multiple(), s.disabled()));
+            update(new AccordionState(GroupSupport.normalize(value, s.multiple()), s.multiple(), s.disabled()));
         }
 
         public void setMultiple(boolean multiple) {
             AccordionState s = state();
-            update(new AccordionState(normalize(s.value(), multiple), multiple, s.disabled()));
+            update(new AccordionState(GroupSupport.normalize(s.value(), multiple), multiple, s.disabled()));
         }
 
         public void setDisabled(boolean disabled) {
@@ -217,9 +198,8 @@ public final class Accordion {
     }
 
     /** Toggles its item; a roving member of the accordion's trigger collection. */
-    public static class Trigger extends Pressable<Trigger> implements RovingMember {
+    public static class Trigger extends RovingPressable<Trigger> {
         private final Item item;
-        private final RovingItemSupport roving;
         private boolean focusedState;
 
         public Trigger(App app, Item item) {
@@ -229,14 +209,13 @@ public final class Accordion {
                 throw new IllegalStateException("Accordion.Item may contain only one Trigger");
             }
             item.trigger = this;
-            this.roving = new RovingItemSupport(this, item.root.collection(), item.value, item.disabled,
-                    this::syncPressable);
+            joinRoving(item.root.collection(), item.value, item.disabled, this::syncPressable);
             addCleanup(item.root.store().subscribe(state -> syncPressable()));
             syncPressable();
         }
 
         void ownDisabledChanged() {
-            roving.setDisabled(item.disabled);
+            setRovingDisabled(item.disabled);
             syncPressable();
         }
 
@@ -254,18 +233,8 @@ public final class Accordion {
         }
 
         @Override
-        public RovingCollection.ItemRegistration registration() {
-            return roving.registration();
-        }
-
-        @Override
         protected void handlePress(PressDetails details) {
             item.root.store().requestToggle(item.value, details);
-        }
-
-        @Override
-        protected boolean handleUnclaimedKey(Cx cx, KeyEvent key) {
-            return roving.collection().directionFor(key).map(roving::navigate).orElse(false);
         }
 
         @Override
@@ -274,30 +243,12 @@ public final class Accordion {
         }
 
         @Override
-        protected boolean pressableTabbable() {
-            return roving != null && roving.isTabbable();
-        }
-
-        @Override
-        protected void onFocusRequested() {
-            roving.focusRequested();
-        }
-
-        @Override
-        protected void handleFocusChange(Cx cx, boolean focused) {
-            super.handleFocusChange(cx, focused);
-            roving.focusChanged(focused);
-            focusedState = focused && isFocused();
-        }
-
-        @Override
-        protected void onVisibilityChanged(boolean visible, boolean hadFocus) {
-            roving.visibilityChanged(hadFocus);
+        void onFocusedStateChanged(boolean focused) {
+            focusedState = focused;
         }
 
         @Override
         protected void onDestroy() {
-            roving.destroyed();
             if (item.trigger == this) {
                 item.trigger = null;
             }

@@ -2,7 +2,9 @@ package io.opentui.parts.theme;
 
 import io.opentui.theme.ThemeMode;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -132,7 +134,7 @@ public final class ThemeStore {
 
     /** The registered theme names, in registration order. */
     public Set<String> registeredThemes() {
-        return java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(themes.keySet()));
+        return Collections.unmodifiableSet(new LinkedHashSet<>(themes.keySet()));
     }
 
     /** The definition registered under {@code name}, or {@code null}. */

@@ -3,10 +3,8 @@ package io.opentui.nativeapi;
 import io.opentui.OpenTuiException;
 import io.opentui.post.ColorMatrix;
 import io.opentui.sys.OpenTuiConstants;
-import io.opentui.sys.OpenTuiStructs.OtBufferLeaseSnapshot;
 import io.opentui.sys.OpenTuiStructs.OtSceneFrameRequest;
 import io.opentui.sys.OpenTuiSymbols;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -52,13 +50,11 @@ public final class Draft implements AutoCloseable {
     /** Submits the frame. A returned outcome consumes the draft; an exception keeps it for a retry. */
     public RenderOutcome commit(boolean force) {
         MemorySegment request = live("ot_scene_frame_commit");
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment outcome = Native.u32Out(arena);
-            OpenTuiException.check("ot_scene_frame_commit", OpenTuiSymbols.ot_scene_frame_commit(
-                    session.ctx(), session.h(), request, Native.bool(force), outcome));
-            live = false;
-            return RenderOutcome.fromRaw(Native.u32(outcome));
-        }
+        int outcome = Native.queryU32(session.context(), "ot_scene_frame_commit",
+                out -> OpenTuiSymbols.ot_scene_frame_commit(session.ctx(), session.h(), request, Native.bool(force),
+                        out));
+        live = false;
+        return RenderOutcome.fromRaw(outcome);
     }
 
     /** Marks the draft consumed by a native call that took it, such as {@link Session#renderSplit}. */
@@ -96,12 +92,16 @@ public final class Draft implements AutoCloseable {
     /** Copies the painted cells. Like any access to them, this makes the next frame repaint in full. */
     public Capture capture() {
         MemorySegment request = live("ot_scene_frame_acquire_buffer_lease");
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment snapshot = OtBufferLeaseSnapshot.allocate(arena);
-            OpenTuiException.check("ot_scene_frame_acquire_buffer_lease",
-                    OpenTuiSymbols.ot_scene_frame_acquire_buffer_lease(session.ctx(), session.h(), request,
-                            OpenTuiConstants.OT_SESSION_BUFFER_NEXT, snapshot));
-            return Capture.fromLease(session.ctx(), snapshot);
+        MemorySegment ctx = session.ctx();
+        Scratch scratch = session.context().scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment snapshot = Native.lease(scratch, "ot_scene_frame_acquire_buffer_lease", out ->
+                    OpenTuiSymbols.ot_scene_frame_acquire_buffer_lease(ctx, session.h(), request,
+                            OpenTuiConstants.OT_SESSION_BUFFER_NEXT, out));
+            return Capture.fromLease(session.context(), ctx, snapshot);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -111,20 +111,27 @@ public final class Draft implements AutoCloseable {
      */
     public void colorMatrix(ColorMatrix matrix, float[] mask) {
         MemorySegment request = live("ot_buffer_color_matrix");
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment flat = arena.allocate(64, 4);
+        MemorySegment ctx = session.ctx();
+        Scratch scratch = session.context().scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment flat = scratch.allocate(64, 4);
             matrix.writeTo(flat, 0);
             MemorySegment maskSegment = MemorySegment.NULL;
             int maskCount = 0;
             if (mask != null) {
-                maskSegment = arena.allocate(Math.max(4, 4L * mask.length), 4);
-                MemorySegment.copy(mask, 0, maskSegment, Native.F32, 0, mask.length);
+                maskSegment = mask.length > 0 ? scratch.allocate(4L * mask.length, 4) : Native.EMPTY_SEGMENT;
+                if (mask.length > 0) {
+                    MemorySegment.copy(mask, 0, maskSegment, Native.F32, 0, mask.length);
+                }
                 maskCount = mask.length;
             }
-            MemorySegment strength = arena.allocate(4, 4);
+            MemorySegment strength = scratch.allocate(4, 4);
             strength.set(Native.F32, 0, matrix.strength());
-            OpenTuiException.check("ot_buffer_color_matrix", OpenTuiSymbols.ot_buffer_color_matrix(session.ctx(),
+            OpenTuiException.check("ot_buffer_color_matrix", OpenTuiSymbols.ot_buffer_color_matrix(ctx,
                     session.h(), request, flat, 16, maskSegment, maskCount, strength, matrix.channels().raw()));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -134,10 +141,9 @@ public final class Draft implements AutoCloseable {
      */
     public void drawPacked(byte[] cells, int x, int y, int width, int height) {
         MemorySegment request = live("ot_buffer_draw_packed");
-        try (Arena arena = Arena.ofConfined()) {
-            OpenTuiException.check("ot_buffer_draw_packed", OpenTuiSymbols.ot_buffer_draw_packed(session.ctx(),
-                    session.h(), request, Native.bytes(arena, cells), cells.length, x, y, width, height));
-        }
+        Native.withBytes(session.context(), "ot_buffer_draw_packed", cells, (bytes, length) ->
+                OpenTuiSymbols.ot_buffer_draw_packed(session.ctx(), session.h(), request, bytes, length, x, y, width,
+                        height));
     }
 
     /** Cancels the draft if it is still live. */

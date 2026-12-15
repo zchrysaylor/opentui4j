@@ -20,11 +20,6 @@ public enum LayoutMode {
 
     /** The constant for a native value. */
     public static LayoutMode fromRaw(int raw) {
-        for (LayoutMode value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown LayoutMode " + raw);
+        return LayoutEnums.fromRaw(values(), LayoutMode::raw, raw, "LayoutMode");
     }
 }

@@ -92,15 +92,19 @@ public final class NumberField {
         }
 
         private static NumberFieldState initial(Double value, Double min, Double max, double step, double largeStep) {
-            if (min != null && max != null && min > max) {
-                throw new IllegalArgumentException("NumberField min cannot exceed max");
-            }
+            checkBounds(min, max);
             if (!(step > 0) || !(largeStep > 0) || !Double.isFinite(step) || !Double.isFinite(largeStep)) {
                 throw new IllegalArgumentException("NumberField steps must be positive finite numbers");
             }
             Double clamped = value == null ? null : clamp(value, min, max);
             return new NumberFieldState(clamped, format(clamped), min, max, step, largeStep, false, false, false,
                     false);
+        }
+
+        private static void checkBounds(Double min, Double max) {
+            if (min != null && max != null && min > max) {
+                throw new IllegalArgumentException("NumberField min cannot exceed max");
+            }
         }
 
         private static double clamp(double value, Double min, Double max) {
@@ -136,9 +140,7 @@ public final class NumberField {
         }
 
         public void setBounds(Double min, Double max) {
-            if (min != null && max != null && min > max) {
-                throw new IllegalArgumentException("NumberField min cannot exceed max");
-            }
+            checkBounds(min, max);
             NumberFieldState s = state();
             Double value = s.value() == null ? null : clamp(s.value(), min, max);
             update(new NumberFieldState(value, Objects.equals(value, s.value()) ? s.draft() : format(value), min, max,

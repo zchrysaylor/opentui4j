@@ -3,6 +3,7 @@ package io.opentui.nativeapi;
 import io.opentui.style.Attributes;
 import io.opentui.style.Color;
 import io.opentui.sys.OpenTuiConstants;
+import io.opentui.OpenTuiException;
 import io.opentui.sys.OpenTuiStructs.OtEditorStyle;
 import java.lang.foreign.MemorySegment;
 
@@ -26,6 +27,23 @@ final class EditorStyles {
             Native.color(raw, OtEditorStyle.BACKGROUND_OFFSET, bg);
         }
         raw.set(Native.U32, OtEditorStyle.FLAGS_OFFSET, flags);
+    }
+
+    /**
+     * Encodes default colors and attributes, as {@link #encode} does, and passes them to a buffer's
+     * {@code set_defaults} call, which applies them under {@link #DEFAULTS_MASK}.
+     */
+    static void setDefaults(Context context, String operation, Color fg, Color bg, Attributes attributes,
+            Native.OutCall call) {
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditorStyle.allocate(scratch);
+            encode(raw, fg, bg, attributes);
+            OpenTuiException.check(operation, call.call(raw));
+        } finally {
+            scratch.reset(mark);
+        }
     }
 
     /** A style that supplies exactly its own attributes, as a registered name or a mark's style value. */

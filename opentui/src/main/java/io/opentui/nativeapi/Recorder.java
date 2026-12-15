@@ -9,6 +9,12 @@ import io.opentui.style.Color;
 import io.opentui.style.Sides;
 import io.opentui.style.Style;
 import io.opentui.sys.OpenTuiConstants;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawBox;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawCell;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawClear;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawCompose;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawFill;
+import io.opentui.sys.OpenTuiStructs.OtBufferDrawTextRecord;
 import io.opentui.sys.OpenTuiStructs.OtSceneCell;
 import io.opentui.sys.OpenTuiStructs.OtSceneRecordCells;
 import io.opentui.sys.OpenTuiStructs.OtSceneRecordColorMatrix;
@@ -16,6 +22,7 @@ import io.opentui.sys.OpenTuiStructs.OtSceneRecordDraw;
 import io.opentui.sys.OpenTuiStructs.OtSceneRecordSlot;
 import io.opentui.sys.OpenTuiStructs.OtSceneRecordStack;
 import io.opentui.sys.OpenTuiStructs.OtSceneRecordView;
+import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
 import java.util.Objects;
@@ -25,15 +32,36 @@ import java.util.Objects;
  *
  * <p>Commands draw into the frame when native code paints the slot, inside the slot's clip and opacity. Coordinates
  * are absolute terminal cells. Every record is padded to a multiple of 8 bytes, its header's size filled in.
+ *
+ * <p>When created by {@link Session#frame}, the recorder writes directly into a reusable off-heap segment so native
+ * code reads the recorded stream with zero copies.
  */
 public final class Recorder {
-    private byte[] buffer = new byte[256];
+    private final boolean offHeap;
+    private Arena nativeArena;
+    private byte[] heapBuffer;
+    private MemorySegment storage;
     private int size;
     private int lastSlot = -1;
     private RecordPhase lastPhase;
 
-    /** Creates an empty recorder; {@link Session#frame} hands one to {@link HostRequest.Record}. */
-    public Recorder() {}
+    /** Creates an empty standalone recorder backed by a heap buffer. */
+    public Recorder() {
+        this.offHeap = false;
+        this.heapBuffer = new byte[256];
+        this.storage = MemorySegment.ofArray(heapBuffer);
+    }
+
+    /** Creates a reusable off-heap recorder owned by a {@link Session}; close via {@link #closeNative()}. */
+    static Recorder offHeap(int initialCapacity) {
+        return new Recorder(initialCapacity);
+    }
+
+    private Recorder(int initialCapacity) {
+        this.offHeap = true;
+        this.nativeArena = Arena.ofConfined();
+        this.storage = nativeArena.allocate(Math.max(256, initialCapacity), 8);
+    }
 
     public boolean isEmpty() {
         return size == 0;
@@ -45,7 +73,15 @@ public final class Recorder {
 
     /** A copy of the recorded stream. */
     public byte[] toBytes() {
-        return Arrays.copyOf(buffer, size);
+        if (!offHeap) {
+            return Arrays.copyOf(heapBuffer, size);
+        }
+        return Native.toArray(storage, size);
+    }
+
+    /** The native backing segment (valid only for {@link #offHeap(int)} recorders). */
+    MemorySegment nativeSegment() {
+        return storage;
     }
 
     public void reset() {
@@ -54,48 +90,58 @@ public final class Recorder {
         lastPhase = null;
     }
 
-    /** Appends one record: {@code head} starts with an {@code ot_scene_record_header}, whose size this fills in. */
-    private void push(byte[] head, byte[]... tails) {
-        long length = head.length;
-        for (byte[] tail : tails) {
-            length += tail.length;
+    void closeNative() {
+        if (nativeArena != null) {
+            nativeArena.close();
+            nativeArena = null;
+            storage = MemorySegment.NULL;
         }
-        long padded = (length + 7) & ~7L;
+    }
+
+    private int reserve(int unpaddedLength, int operation) {
+        long padded = (unpaddedLength + 7L) & ~7L;
         if (size + padded > OpenTuiConstants.OT_SCENE_RECORD_BYTES_MAX) {
             throw OpenTuiException.usage("paint recording exceeds OT_SCENE_RECORD_BYTES_MAX");
         }
         int needed = (int) (size + padded);
-        if (needed > buffer.length) {
-            buffer = Arrays.copyOf(buffer, Math.max(needed, buffer.length * 2));
-        }
+        ensureCapacity(needed);
         int start = size;
-        int offset = start;
-        System.arraycopy(head, 0, buffer, offset, head.length);
-        offset += head.length;
-        for (byte[] tail : tails) {
-            System.arraycopy(tail, 0, buffer, offset, tail.length);
-            offset += tail.length;
+        // Zero trailing padding bytes (at most 7 bytes) and write the 8-byte record header.
+        for (int i = start + unpaddedLength; i < needed; i++) {
+            storage.set(Native.U8, i, (byte) 0);
         }
-        Arrays.fill(buffer, offset, needed, (byte) 0);
-        MemorySegment.ofArray(buffer).set(Native.U32, start, (int) padded);
+        storage.set(Native.U32, start, (int) padded);
+        storage.set(Native.U32, start + 4L, operation);
         size = needed;
+        return start;
     }
 
-    private static MemorySegment head(int size, int operation) {
-        MemorySegment record = MemorySegment.ofArray(new byte[size]);
-        record.set(Native.U32, 4, operation);
-        return record;
+    private void ensureCapacity(int needed) {
+        long capacity = storage.byteSize();
+        if (needed <= capacity) {
+            return;
+        }
+        int nextCap = (int) Math.min(OpenTuiConstants.OT_SCENE_RECORD_BYTES_MAX,
+                Math.max((long) needed, capacity * 2L));
+        if (!offHeap) {
+            heapBuffer = Arrays.copyOf(heapBuffer, nextCap);
+            storage = MemorySegment.ofArray(heapBuffer);
+        } else {
+            Arena nextArena = Arena.ofConfined();
+            MemorySegment next = nextArena.allocate(nextCap, 8);
+            if (size > 0) {
+                MemorySegment.copy(storage, 0, next, 0, size);
+            }
+            nativeArena.close();
+            nativeArena = nextArena;
+            storage = next;
+        }
     }
 
-    private static byte[] bytes(MemorySegment record) {
-        return (byte[]) record.heapBase().orElseThrow();
-    }
-
-    private void command(byte[] head, byte[]... tails) {
+    private void requireSlot() {
         if (lastSlot < 0) {
             throw OpenTuiException.usage("paint commands must follow Recorder.begin");
         }
-        push(head, tails);
     }
 
     /** Starts the commands for one phase of one slot. Slots and phases must increase. */
@@ -104,35 +150,46 @@ public final class Recorder {
         if (lastSlot >= 0 && (slotIndex < lastSlot || (slotIndex == lastSlot && phase.compareTo(lastPhase) <= 0))) {
             throw OpenTuiException.usage("paint slots and phases must be recorded in increasing order");
         }
-        MemorySegment record = head(OtSceneRecordSlot.SIZE, OpenTuiConstants.OT_SCENE_RECORD_SLOT);
-        record.set(Native.U32, OtSceneRecordSlot.SLOT_OFFSET, slotIndex);
-        record.set(Native.U32, OtSceneRecordSlot.PHASE_OFFSET, phase.raw());
-        push(bytes(record));
+        int start = reserve(OtSceneRecordSlot.SIZE, OpenTuiConstants.OT_SCENE_RECORD_SLOT);
+        storage.set(Native.U32, start + OtSceneRecordSlot.SLOT_OFFSET, slotIndex);
+        storage.set(Native.U32, start + OtSceneRecordSlot.PHASE_OFFSET, phase.raw());
         lastSlot = slotIndex;
         lastPhase = phase;
     }
 
-    private void draw(byte[] draw, Buffer source, byte[] text, byte[] bottom) {
-        DrawRecords.checkText(text, bottom);
-        MemorySegment head = head(OtSceneRecordDraw.SIZE, OpenTuiConstants.OT_SCENE_RECORD_DRAW);
-        if (source != null) {
-            MemorySegment.copy(source.h(), 0, head, OtSceneRecordDraw.SOURCE_OFFSET, 16);
+    private int beginDrawRecord(int drawStructSize, Buffer source, byte[] text, byte[] bottom) {
+        requireSlot();
+        DrawRecords.checkTextLength(text.length, bottom.length);
+        MemorySegment srcHandle = source == null ? null : source.h();
+        int total = OtSceneRecordDraw.SIZE + drawStructSize + text.length + bottom.length;
+        int start = reserve(total, OpenTuiConstants.OT_SCENE_RECORD_DRAW);
+        if (srcHandle != null) {
+            MemorySegment.copy(srcHandle, 0, storage, start + OtSceneRecordDraw.SOURCE_OFFSET, 16);
+        } else {
+            storage.asSlice(start + OtSceneRecordDraw.SOURCE_OFFSET, 16).fill((byte) 0);
         }
-        head.set(Native.U32, OtSceneRecordDraw.TEXT_LENGTH_OFFSET, text.length);
-        head.set(Native.U32, OtSceneRecordDraw.BOTTOM_LENGTH_OFFSET, bottom.length);
-        command(bytes(head), draw, text, bottom);
+        storage.set(Native.U32, start + OtSceneRecordDraw.TEXT_LENGTH_OFFSET, text.length);
+        storage.set(Native.U32, start + OtSceneRecordDraw.BOTTOM_LENGTH_OFFSET, bottom.length);
+        long textOffset = start + OtSceneRecordDraw.SIZE + (long) drawStructSize;
+        if (text.length > 0) {
+            MemorySegment.copy(text, 0, storage, Native.U8, textOffset, text.length);
+        }
+        if (bottom.length > 0) {
+            MemorySegment.copy(bottom, 0, storage, Native.U8, textOffset + text.length, bottom.length);
+        }
+        return start + OtSceneRecordDraw.SIZE;
     }
-
-    private static final byte[] NONE = new byte[0];
 
     /** Fills every cell of the target with a space on {@code background}. */
     public void clear(Color background) {
-        draw(DrawRecords.clear(background), null, NONE, NONE);
+        int drawBase = beginDrawRecord(OtBufferDrawClear.SIZE, null, Native.EMPTY, Native.EMPTY);
+        DrawRecords.writeClear(storage, drawBase, background);
     }
 
     /** Fills a rectangle with a background color. */
     public void fillRect(int x, int y, int width, int height, Color background) {
-        draw(DrawRecords.fill(x, y, width, height, background), null, NONE, NONE);
+        int drawBase = beginDrawRecord(OtBufferDrawFill.SIZE, null, Native.EMPTY, Native.EMPTY);
+        DrawRecords.writeFill(storage, drawBase, x, y, width, height, background);
     }
 
     /**
@@ -140,7 +197,9 @@ public final class Recorder {
      * background keeps the background already under each glyph.
      */
     public void drawText(String text, int x, int y, Color fg, Color bg, Attributes attributes) {
-        draw(DrawRecords.text(x, y, fg, bg, attributes), null, Native.utf8(text), NONE);
+        byte[] utf8 = Native.utf8(text);
+        int drawBase = beginDrawRecord(OtBufferDrawTextRecord.SIZE, null, utf8, Native.EMPTY);
+        DrawRecords.writeText(storage, drawBase, x, y, fg, bg, attributes);
     }
 
     public void drawText(String text, int x, int y, Style style) {
@@ -149,7 +208,8 @@ public final class Recorder {
 
     /** Draws one single-cell character; {@code blend} composites translucent colors over the existing cell. */
     public void drawCell(int x, int y, int codePoint, Style style, boolean blend) {
-        draw(DrawRecords.cell(x, y, codePoint, style.fg(), style.bg(), style.attributes(), blend), null, NONE, NONE);
+        int drawBase = beginDrawRecord(OtBufferDrawCell.SIZE, null, Native.EMPTY, Native.EMPTY);
+        DrawRecords.writeCell(storage, drawBase, x, y, codePoint, style.fg(), style.bg(), style.attributes(), blend);
     }
 
     public void drawBox(int x, int y, int width, int height, Sides sides, BorderStyle style, Color borderColor,
@@ -161,9 +221,14 @@ public final class Recorder {
     public void drawBox(int x, int y, int width, int height, Sides sides, BorderStyle style, Color borderColor,
             Color background, boolean fill, String title, Alignment titleAlignment, String bottomTitle,
             Alignment bottomTitleAlignment, Color titleColor) {
-        byte[] record = DrawRecords.box(x, y, width, height, sides, style, null, borderColor, background, fill,
+        if (style.chars().length != 11) {
+            throw OpenTuiException.usage("border glyphs are 11 code points, got " + style.chars().length);
+        }
+        byte[] titleBytes = Native.utf8(title);
+        byte[] bottomBytes = Native.utf8(bottomTitle);
+        int drawBase = beginDrawRecord(OtBufferDrawBox.SIZE, null, titleBytes, bottomBytes);
+        DrawRecords.writeBox(storage, drawBase, x, y, width, height, sides, style, borderColor, background, fill,
                 titleAlignment, bottomTitleAlignment, titleColor);
-        draw(record, null, Native.utf8(title), Native.utf8(bottomTitle));
     }
 
     /**
@@ -171,43 +236,45 @@ public final class Recorder {
      * {@code cells} holds at most {@code width * height} cells, row-major.
      */
     public void drawCells(int x, int y, int width, int height, PaintCell[] cells) {
+        requireSlot();
         if (width <= 0) {
             throw OpenTuiException.usage("paint cells need a nonzero row width");
         }
         if ((long) width * Math.max(0, height) < cells.length) {
             throw OpenTuiException.usage("more paint cells than width * height");
         }
-        MemorySegment record = head(OtSceneRecordCells.SIZE, OpenTuiConstants.OT_SCENE_RECORD_CELLS);
-        record.set(Native.U32, OtSceneRecordCells.X_OFFSET, x);
-        record.set(Native.U32, OtSceneRecordCells.Y_OFFSET, y);
-        record.set(Native.U32, OtSceneRecordCells.WIDTH_OFFSET, width);
-        record.set(Native.U32, OtSceneRecordCells.COUNT_OFFSET, cells.length);
-        MemorySegment payload = MemorySegment.ofArray(new byte[cells.length * OtSceneCell.SIZE]);
+        int start = reserve(OtSceneRecordCells.SIZE + cells.length * OtSceneCell.SIZE,
+                OpenTuiConstants.OT_SCENE_RECORD_CELLS);
+        storage.set(Native.U32, start + OtSceneRecordCells.X_OFFSET, x);
+        storage.set(Native.U32, start + OtSceneRecordCells.Y_OFFSET, y);
+        storage.set(Native.U32, start + OtSceneRecordCells.WIDTH_OFFSET, width);
+        storage.set(Native.U32, start + OtSceneRecordCells.COUNT_OFFSET, cells.length);
+        long payloadBase = start + (long) OtSceneRecordCells.SIZE;
         for (int i = 0; i < cells.length; i++) {
-            long base = (long) i * OtSceneCell.SIZE;
+            long base = payloadBase + (long) i * OtSceneCell.SIZE;
             PaintCell cell = cells[i];
-            payload.set(Native.U32, base + OtSceneCell.CHARACTER_OFFSET, cell.codePoint());
-            payload.set(Native.U32, base + OtSceneCell.ATTRIBUTES_OFFSET, cell.attributes().bits());
-            Native.color(payload, base + OtSceneCell.FOREGROUND_OFFSET, cell.fg());
-            Native.color(payload, base + OtSceneCell.BACKGROUND_OFFSET, cell.bg());
+            storage.set(Native.U32, base + OtSceneCell.CHARACTER_OFFSET, cell.codePoint());
+            storage.set(Native.U32, base + OtSceneCell.ATTRIBUTES_OFFSET, cell.attributes().bits());
+            Native.color(storage, base + OtSceneCell.FOREGROUND_OFFSET, cell.fg());
+            Native.color(storage, base + OtSceneCell.BACKGROUND_OFFSET, cell.bg());
         }
-        command(bytes(record), bytes(payload));
     }
 
     /** Copies an offscreen buffer's cells with its top-left cell at a position, read when the frame plays. */
     public void drawBuffer(Buffer source, int x, int y) {
-        draw(DrawRecords.compose(x, y), source, NONE, NONE);
+        int drawBase = beginDrawRecord(OtBufferDrawCompose.SIZE, source, Native.EMPTY, Native.EMPTY);
+        DrawRecords.writeCompose(storage, drawBase, x, y);
     }
 
     private void stack(int operation, int x, int y, int width, int height, float opacity) {
-        MemorySegment record = head(OtSceneRecordStack.SIZE, OpenTuiConstants.OT_SCENE_RECORD_STACK);
-        record.set(Native.U32, OtSceneRecordStack.OPERATION_OFFSET, operation);
-        record.set(Native.U32, OtSceneRecordStack.X_OFFSET, x);
-        record.set(Native.U32, OtSceneRecordStack.Y_OFFSET, y);
-        record.set(Native.U32, OtSceneRecordStack.WIDTH_OFFSET, width);
-        record.set(Native.U32, OtSceneRecordStack.HEIGHT_OFFSET, height);
-        record.set(Native.F32, OtSceneRecordStack.OPACITY_OFFSET, opacity);
-        command(bytes(record));
+        requireSlot();
+        int start = reserve(OtSceneRecordStack.SIZE, OpenTuiConstants.OT_SCENE_RECORD_STACK);
+        storage.set(Native.U32, start + OtSceneRecordStack.OPERATION_OFFSET, operation);
+        storage.set(Native.U32, start + OtSceneRecordStack.X_OFFSET, x);
+        storage.set(Native.U32, start + OtSceneRecordStack.Y_OFFSET, y);
+        storage.set(Native.U32, start + OtSceneRecordStack.WIDTH_OFFSET, width);
+        storage.set(Native.U32, start + OtSceneRecordStack.HEIGHT_OFFSET, height);
+        storage.set(Native.F32, start + OtSceneRecordStack.OPACITY_OFFSET, opacity);
     }
 
     /** Intersects the clip with a rectangle until the matching {@link #popScissor()} or the end of the phase. */
@@ -229,11 +296,11 @@ public final class Recorder {
     }
 
     private void view(int operation, MemorySegment source, int x, int y) {
-        MemorySegment record = head(OtSceneRecordView.SIZE, operation);
-        MemorySegment.copy(source, 0, record, OtSceneRecordView.SOURCE_OFFSET, 16);
-        record.set(Native.U32, OtSceneRecordView.X_OFFSET, x);
-        record.set(Native.U32, OtSceneRecordView.Y_OFFSET, y);
-        command(bytes(record));
+        requireSlot();
+        int start = reserve(OtSceneRecordView.SIZE, operation);
+        MemorySegment.copy(source, 0, storage, start + OtSceneRecordView.SOURCE_OFFSET, 16);
+        storage.set(Native.U32, start + OtSceneRecordView.X_OFFSET, x);
+        storage.set(Native.U32, start + OtSceneRecordView.Y_OFFSET, y);
     }
 
     /** Draws a text view's visible lines with their top-left cell at a position. */
@@ -256,20 +323,17 @@ public final class Recorder {
      * absolute cells; {@code null} transforms every cell of the frame.
      */
     public void colorMatrix(ColorMatrix matrix, float[] mask) {
-        MemorySegment record = head(OtSceneRecordColorMatrix.SIZE, OpenTuiConstants.OT_SCENE_RECORD_COLOR_MATRIX);
-        matrix.writeTo(record, OtSceneRecordColorMatrix.MATRIX_OFFSET);
-        record.set(Native.F32, OtSceneRecordColorMatrix.STRENGTH_OFFSET, matrix.strength());
-        record.set(Native.U32, OtSceneRecordColorMatrix.CHANNEL_OFFSET, matrix.channels().raw());
-        record.set(Native.U32, OtSceneRecordColorMatrix.HAS_MASK_OFFSET, Native.bool(mask != null));
-        record.set(Native.U32, OtSceneRecordColorMatrix.MASK_COUNT_OFFSET, mask == null ? 0 : mask.length);
-        byte[] floats = NONE;
-        if (mask != null) {
-            MemorySegment values = MemorySegment.ofArray(new byte[mask.length * 4]);
-            for (int i = 0; i < mask.length; i++) {
-                values.set(Native.F32, 4L * i, mask[i]);
-            }
-            floats = bytes(values);
+        requireSlot();
+        int maskLen = mask == null ? 0 : mask.length;
+        int start = reserve(OtSceneRecordColorMatrix.SIZE + maskLen * 4,
+                OpenTuiConstants.OT_SCENE_RECORD_COLOR_MATRIX);
+        matrix.writeTo(storage, start + OtSceneRecordColorMatrix.MATRIX_OFFSET);
+        storage.set(Native.F32, start + OtSceneRecordColorMatrix.STRENGTH_OFFSET, matrix.strength());
+        storage.set(Native.U32, start + OtSceneRecordColorMatrix.CHANNEL_OFFSET, matrix.channels().raw());
+        storage.set(Native.U32, start + OtSceneRecordColorMatrix.HAS_MASK_OFFSET, Native.bool(mask != null));
+        storage.set(Native.U32, start + OtSceneRecordColorMatrix.MASK_COUNT_OFFSET, maskLen);
+        if (maskLen > 0) {
+            MemorySegment.copy(mask, 0, storage, Native.F32, start + (long) OtSceneRecordColorMatrix.SIZE, maskLen);
         }
-        command(bytes(record), floats);
     }
 }

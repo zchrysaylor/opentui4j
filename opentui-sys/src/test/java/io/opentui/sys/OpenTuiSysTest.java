@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -132,28 +133,17 @@ class OpenTuiSysTest {
                 assertEquals(OpenTuiConstants.OT_OK, OpenTuiSymbols.ot_context_destroy(ctx));
             }
         }
-        assertTrue(OpenTuiLibrary.loadedPath() != null || true);
     }
 
     @Test
     void bundledHeaderHashMatchesTheClasspathResource() throws Exception {
-        byte[] header;
-        try (InputStream in = getClass().getClassLoader().getResourceAsStream(OpenTuiLibrary.BUNDLED_HEADER)) {
-            assertNotNull(in, "bundled opentui.h");
-            header = in.readAllBytes();
-        }
-        String expected = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(header));
+        String expected = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bundledHeader()));
         assertEquals(expected, OpenTuiLibrary.bundledHeaderSha256());
     }
 
     @Test
     void verifyHeaderAcceptsTheBundledHeaderAndRejectsAnother(@TempDir Path dir) throws Exception {
-        byte[] header;
-        try (InputStream in = getClass().getClassLoader().getResourceAsStream(OpenTuiLibrary.BUNDLED_HEADER)) {
-            assertNotNull(in);
-            header = in.readAllBytes();
-        }
-        Path same = Files.write(dir.resolve("same.h"), header);
+        Path same = Files.write(dir.resolve("same.h"), bundledHeader());
         assertDoesNotThrow(() -> OpenTuiLibrary.verifyHeader(same));
 
         Path other = Files.writeString(dir.resolve("other.h"), "/* a different ABI */\n");
@@ -169,6 +159,13 @@ class OpenTuiSysTest {
         Path loaded = OpenTuiLibrary.loadedPath();
         if (loaded != null && Files.isRegularFile(loaded.resolveSibling("opentui.h"))) {
             assertDoesNotThrow(() -> OpenTuiLibrary.verifyHeader(loaded.resolveSibling("opentui.h")));
+        }
+    }
+
+    private static byte[] bundledHeader() throws IOException {
+        try (InputStream in = OpenTuiSysTest.class.getClassLoader().getResourceAsStream(OpenTuiLibrary.BUNDLED_HEADER)) {
+            assertNotNull(in, "bundled opentui.h");
+            return in.readAllBytes();
         }
     }
 }

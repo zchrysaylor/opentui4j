@@ -16,13 +16,18 @@ import io.opentui.nativeapi.SessionState;
 import io.opentui.nativeapi.TerminalOptions;
 import io.opentui.nativeapi.TerminalState;
 import io.opentui.split.SplitFooter;
+import io.opentui.style.Color;
+import io.opentui.sys.OpenTuiSymbols;
 import io.opentui.term.Terminal;
 import io.opentui.term.TerminalSize;
+import io.opentui.theme.ThemeMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Drives a native {@link Session} on the process's own terminal, as the Rust crate's {@code Host} does: raw mode,
@@ -62,6 +67,7 @@ public final class Host implements AutoCloseable {
     private long capabilityUntilNs;
     private boolean expectingReplies;
     private long bytesDelivered;
+    private ThemeMode detectedThemeMode;
     private boolean closed;
 
     private Host(Terminal terminal, Session session, boolean ownsSession, TerminalSize size, HostOptions options,
@@ -213,7 +219,7 @@ public final class Host implements AutoCloseable {
     /** Resizes the renderer to fit a terminal of {@code size} unless it already has that size. */
     private static void fitRenderer(Session session, TerminalSize size, HostOptions options) {
         // A footer whose height changed since the Session was created keeps that height, as Core's renderer does.
-        var footer = options.splitFooter() == null ? java.util.Optional.<SplitFooter>empty() : SplitFooter.of(session);
+        var footer = options.splitFooter() == null ? Optional.<SplitFooter>empty() : SplitFooter.of(session);
         TerminalSize target = footer.isPresent()
                 ? SplitFooter.rendererSizeFor(size, footer.get().footerHeight())
                 : rendererSize(size, options);
@@ -261,8 +267,8 @@ public final class Host implements AutoCloseable {
     }
 
     /** The split footer, when {@link HostOptions#splitFooter()} is set. */
-    public java.util.Optional<SplitFooter> splitFooter() {
-        return java.util.Optional.ofNullable(split);
+    public Optional<SplitFooter> splitFooter() {
+        return Optional.ofNullable(split);
     }
 
     /** Wakes a {@link #poll(long, List)} in progress, or the next one. Safe from any thread. */
@@ -283,6 +289,13 @@ public final class Host implements AutoCloseable {
     /** Whether the terminal stopped taking output; {@link #poll} also wakes once it takes more. */
     public boolean outputBlocked() {
         return outputBlocked;
+    }
+
+    /** The latest terminal color-scheme mode observed since the last call, or {@code null}. */
+    public ThemeMode takeThemeMode() {
+        ThemeMode mode = detectedThemeMode;
+        detectedThemeMode = null;
+        return mode;
     }
 
     /** Monotonic nanoseconds since the host started, never zero. */
@@ -405,8 +418,7 @@ public final class Host implements AutoCloseable {
         }
 
         void extend() {
-            long now = nowNs();
-            stallUntilNs = now + closeTimeoutNs;
+            stallUntilNs = nowNs() + closeTimeoutNs;
         }
 
         long untilNs() {
@@ -510,6 +522,9 @@ public final class Host implements AutoCloseable {
         if (ready.terminated()) {
             events.add(new Event.Terminate());
         }
+        if (terminal.takeSuspended()) {
+            events.add(new Event.Suspended());
+        }
         if (ready.resized()) {
             checkSize();
         }
@@ -547,12 +562,19 @@ public final class Host implements AutoCloseable {
     }
 
     private void routeReply(byte[] reply) {
-        if (TerminalReply.isColorSchemeNotice(reply)) {
+        Optional<Boolean> schemeLight = TerminalReply.parseColorSchemeNotice(reply);
+        if (schemeLight.isPresent()) {
+            detectedThemeMode = schemeLight.get() ? ThemeMode.LIGHT : ThemeMode.DARK;
             try {
                 session.queryThemeColors();
             } catch (OpenTuiException ignored) {
                 // Without an answer the app keeps its theme colors.
             }
+            return;
+        }
+        Optional<Color> background = TerminalReply.parseBackgroundColor(reply);
+        if (background.isPresent()) {
+            detectedThemeMode = ThemeMode.fromBackground(background.get());
             return;
         }
         if (TerminalReply.isCapabilityResponse(reply) || (expectingReplies && TerminalReply.isCursorReport(reply))) {
@@ -612,6 +634,84 @@ public final class Host implements AutoCloseable {
         size = next;
         forceNextFrame = true;
         events.add(new Event.Resize(renderer.width(), renderer.height()));
+    }
+
+    // ---- suspend & release -------------------------------------------------------------------------------------------
+
+    /**
+     * Restores the terminal, stops the process group (as Ctrl+Z job control does), and sets the terminal up again once
+     * continued with SIGCONT. Appends {@link Event.Resumed} to {@code events} so the app paints a fresh frame.
+     */
+    public void suspend(List<Event> events) {
+        release(events, () -> {
+            Terminal.stopProcess();
+            return null;
+        });
+    }
+
+    /**
+     * Restores the terminal, runs {@code task} while another program owns the terminal (such as an external editor),
+     * and sets the terminal up again when {@code task} returns. Appends {@link Event.Resumed} to {@code events}.
+     */
+    public <T> T release(List<Event> events, Supplier<T> task) {
+        Objects.requireNonNull(events, "events");
+        Objects.requireNonNull(task, "task");
+        if (closed) {
+            return task.get();
+        }
+        long suspended = nowNs();
+        capabilityUntilNs = suspended;
+        expectReplies(suspended);
+        drainSplit();
+        if (split != null) {
+            split.suspended();
+        }
+        session.suspendTerminal();
+        driveUntil(TerminalState.SUSPENDED);
+        try {
+            terminal.leaveRaw();
+        } catch (RuntimeException ignored) {
+            // As Core, restore errors do not block handing over the terminal.
+        }
+        OpenTuiSymbols.ot_terminal_flush_input();
+        T output = null;
+        RuntimeException taskFailure = null;
+        try {
+            output = task.get();
+        } catch (RuntimeException error) {
+            taskFailure = error;
+        }
+        try {
+            terminal.enterRaw();
+            checkSize();
+            applyResize(events);
+            if (split != null) {
+                split.beforeResume();
+            }
+            session.resumeTerminal();
+            driveUntil(TerminalState.ACTIVE);
+            if (split != null) {
+                split.resumed();
+            }
+            session.startKittyFileProbe();
+            if (!inputClosed && terminal.poll(false, 0).stdinReadable()) {
+                readInput(suspended);
+            }
+            parser.resume();
+            route(events);
+            forceNextFrame = true;
+            events.add(new Event.Resumed());
+        } catch (RuntimeException resumeFailure) {
+            if (taskFailure != null) {
+                taskFailure.addSuppressed(resumeFailure);
+                throw taskFailure;
+            }
+            throw resumeFailure;
+        }
+        if (taskFailure != null) {
+            throw taskFailure;
+        }
+        return output;
     }
 
     // ---- shutdown ----------------------------------------------------------------------------------------------------

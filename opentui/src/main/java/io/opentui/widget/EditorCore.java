@@ -9,7 +9,6 @@ import io.opentui.input.KeyEvent;
 import io.opentui.input.Modifiers;
 import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
-import io.opentui.input.MouseEventKind;
 import io.opentui.layout.Rect;
 import io.opentui.nativeapi.CursorStyle;
 import io.opentui.nativeapi.EditBuffer;
@@ -22,6 +21,7 @@ import io.opentui.nativeapi.MousePointer;
 import io.opentui.nativeapi.Node;
 import io.opentui.nativeapi.SelectionColors;
 import io.opentui.nativeapi.SelectionUnit;
+import io.opentui.nativeapi.SessionState;
 import io.opentui.nativeapi.TextRange;
 import io.opentui.nativeapi.WrapMode;
 import io.opentui.style.Color;
@@ -214,10 +214,6 @@ final class EditorCore {
         submitOnEnter = value;
     }
 
-    boolean submitOnEnter() {
-        return submitOnEnter;
-    }
-
     void wrap(WrapMode mode) {
         view.setWrapMode(Objects.requireNonNull(mode, "mode"));
         owner.requestRender();
@@ -277,7 +273,7 @@ final class EditorCore {
     }
 
     private static int length(String text) {
-        return text.codePointCount(0, text.length());
+        return Cells.width(text);
     }
 
     /** Cuts {@code text} so the document stays within the maximum length, with {@code removed} characters replaced. */
@@ -328,10 +324,8 @@ final class EditorCore {
     // ---- movement -----------------------------------------------------------------------------------------------
 
     private void gotoBufferEnd() {
-        EditInfo info = info();
-        buffer.command(EditCommand.GOTO_LINE, Math.max(0, info.lineCount() - 1));
-        EditorPosition end = view.position(OpenTuiConstants.OT_EDITOR_POSITION_EOL);
-        buffer.setCursor(end.logicalRow(), end.logicalCol());
+        buffer.command(EditCommand.GOTO_LINE, Math.max(0, info().lineCount() - 1));
+        lineEnd();
     }
 
     private void lineHome() {
@@ -344,10 +338,13 @@ final class EditorCore {
         buffer.setCursor(end.logicalRow(), end.logicalCol());
     }
 
-    private void wordMove(boolean forward) {
-        EditorPosition word = view.position(forward ? OpenTuiConstants.OT_EDITOR_POSITION_NEXT_WORD
+    private EditorPosition wordPosition(boolean forward) {
+        return view.position(forward ? OpenTuiConstants.OT_EDITOR_POSITION_NEXT_WORD
                 : OpenTuiConstants.OT_EDITOR_POSITION_PREV_WORD);
-        buffer.command(EditCommand.CURSOR_OFFSET, word.offset());
+    }
+
+    private void wordMove(boolean forward) {
+        buffer.command(EditCommand.CURSOR_OFFSET, wordPosition(forward).offset());
     }
 
     private void deleteWord(boolean forward) {
@@ -355,8 +352,7 @@ final class EditorCore {
             return;
         }
         EditInfo info = info();
-        EditorPosition word = view.position(forward ? OpenTuiConstants.OT_EDITOR_POSITION_NEXT_WORD
-                : OpenTuiConstants.OT_EDITOR_POSITION_PREV_WORD);
+        EditorPosition word = wordPosition(forward);
         if (forward && word.offset() > info.cursorOffset()) {
             buffer.deleteRange(info.cursorRow(), info.cursorCol(), word.logicalRow(), word.logicalCol());
         } else if (!forward && word.offset() < info.cursorOffset()) {
@@ -435,7 +431,7 @@ final class EditorCore {
         if (disabled || key.isRelease()) {
             return false;
         }
-        long before = info().contentEpoch();
+        long before = epoch();
         boolean handled = run(cx, key);
         if (handled) {
             changed(cx, before);
@@ -464,95 +460,39 @@ final class EditorCore {
                     return true;
                 }
                 case BACKSPACE -> {
-                    if (!editable()) {
-                        return true;
-                    }
-                    if (ctrl || alt) {
-                        deleteWord(false);
-                    } else if (!deleteSelection()) {
-                        buffer.command(EditCommand.BACKSPACE);
-                    }
-                    return true;
+                    return deleteKey(false, ctrl || alt);
                 }
                 case DELETE -> {
-                    if (!editable()) {
-                        return true;
-                    }
-                    if (ctrl || alt) {
-                        deleteWord(true);
-                    } else if (!deleteSelection()) {
-                        buffer.command(EditCommand.DELETE_FORWARD);
-                    }
-                    return true;
+                    return deleteKey(true, ctrl || alt);
                 }
                 case LEFT -> {
-                    if (ctrl || alt) {
-                        movement(shift, false, () -> wordMove(false));
-                    } else {
-                        movement(shift, false, () -> buffer.command(EditCommand.MOVE_LEFT));
-                    }
+                    movement(shift, false, ctrl || alt ? () -> wordMove(false)
+                            : () -> buffer.command(EditCommand.MOVE_LEFT));
                     return true;
                 }
                 case RIGHT -> {
-                    if (ctrl || alt) {
-                        movement(shift, true, () -> wordMove(true));
-                    } else {
-                        movement(shift, true, () -> buffer.command(EditCommand.MOVE_RIGHT));
-                    }
+                    movement(shift, true, ctrl || alt ? () -> wordMove(true)
+                            : () -> buffer.command(EditCommand.MOVE_RIGHT));
                     return true;
                 }
                 case UP -> {
-                    if (singleLine) {
-                        return false;
-                    }
-                    movement(shift, null, view::moveUp);
-                    return true;
+                    return vertical(shift, 1, true);
                 }
                 case DOWN -> {
-                    if (singleLine) {
-                        return false;
-                    }
-                    movement(shift, null, view::moveDown);
-                    return true;
+                    return vertical(shift, 1, false);
                 }
                 case PAGE_UP -> {
-                    if (singleLine) {
-                        return false;
-                    }
-                    int rows = pageRows();
-                    movement(shift, null, () -> {
-                        for (int i = 0; i < rows; i++) {
-                            view.moveUp();
-                        }
-                    });
-                    return true;
+                    return vertical(shift, singleLine ? 0 : pageRows(), true);
                 }
                 case PAGE_DOWN -> {
-                    if (singleLine) {
-                        return false;
-                    }
-                    int rows = pageRows();
-                    movement(shift, null, () -> {
-                        for (int i = 0; i < rows; i++) {
-                            view.moveDown();
-                        }
-                    });
-                    return true;
+                    return vertical(shift, singleLine ? 0 : pageRows(), false);
                 }
                 case HOME -> {
-                    if (ctrl && !singleLine) {
-                        movement(shift, false, () -> buffer.setCursor(0, 0));
-                    } else {
-                        movement(shift, false, this::lineHome);
-                    }
+                    movement(shift, false, ctrl && !singleLine ? () -> buffer.setCursor(0, 0) : this::lineHome);
                     return true;
                 }
                 case END -> {
-                    if (ctrl && !singleLine) {
-                        movement(shift, true, this::gotoBufferEnd);
-                    } else {
-                        movement(shift, true, this::lineEnd);
-                    }
+                    movement(shift, true, ctrl && !singleLine ? this::gotoBufferEnd : this::lineEnd);
                     return true;
                 }
                 case TAB -> {
@@ -638,8 +578,8 @@ final class EditorCore {
                 }
             }
         }
-        if (code instanceof KeyCode.Char && alt && !ctrl) {
-            int lower = ((KeyCode.Char) code).lowercase();
+        if (code instanceof KeyCode.Char ch && alt && !ctrl) {
+            int lower = ch.lowercase();
             switch (lower) {
                 case 'b' -> {
                     movement(shift, false, () -> wordMove(false));
@@ -670,19 +610,49 @@ final class EditorCore {
         return false;
     }
 
+    /** Backspace or Delete: deletes the selection, else a word with {@code word}, else one character. */
+    private boolean deleteKey(boolean forward, boolean word) {
+        if (!editable()) {
+            return true;
+        }
+        if (word) {
+            deleteWord(forward);
+        } else if (!deleteSelection()) {
+            buffer.command(forward ? EditCommand.DELETE_FORWARD : EditCommand.BACKSPACE);
+        }
+        return true;
+    }
+
+    /** Moves {@code rows} visual rows up or down; a single-line editor leaves the key unused. */
+    private boolean vertical(boolean shift, int rows, boolean up) {
+        if (singleLine) {
+            return false;
+        }
+        movement(shift, null, () -> {
+            for (int i = 0; i < rows; i++) {
+                if (up) {
+                    view.moveUp();
+                } else {
+                    view.moveDown();
+                }
+            }
+        });
+        return true;
+    }
+
     /** Inserts pasted text: escape sequences and control characters other than tab and line breaks are dropped. */
     boolean paste(Cx cx, String raw) {
         if (!editable()) {
             return false;
         }
-        long before = info().contentEpoch();
+        long before = epoch();
         insert(sanitize(raw));
         changed(cx, before);
         owner.requestRender();
         return true;
     }
 
-    static String sanitize(String raw) {
+    private static String sanitize(String raw) {
         String text = raw.replaceAll("\u001b\\[[0-9;?]*[ -/]*[@-~]", "").replaceAll("\u001b\\][^\u0007\u001b]*(\u0007|\u001b\\\\)", "");
         StringBuilder out = new StringBuilder(text.length());
         text.codePoints().forEach(c -> {
@@ -710,6 +680,7 @@ final class EditorCore {
                 if (event.button() != MouseButton.LEFT) {
                     return false;
                 }
+                cx.app().clearSelection();
                 int[] local = local(event);
                 anchor = -1;
                 view.selectLocal(local[0], local[1], local[0], local[1], false, SelectionUnit.CELL, true,
@@ -731,6 +702,12 @@ final class EditorCore {
             case UP -> {
                 boolean was = dragging;
                 dragging = false;
+                if (was) {
+                    String selected = view.selectedText();
+                    if (selected != null && !selected.isEmpty()) {
+                        cx.app().finishSelection(selected);
+                    }
+                }
                 return was;
             }
             default -> {
@@ -762,17 +739,26 @@ final class EditorCore {
 
     /** Runs the change handlers when the content changed since {@code before}, a content epoch. */
     void changed(Cx cx, long before) {
-        if (info().contentEpoch() != before && !changeHandlers.isEmpty()) {
+        if (contentChangedSince(before)) {
             changeHandlers.emit(cx, text());
         }
     }
 
+    private long epoch() {
+        return info().contentEpoch();
+    }
+
+    /** Whether the content changed since {@code before}, a content epoch, and change handlers are listening. */
+    private boolean contentChangedSince(long before) {
+        return epoch() != before && !changeHandlers.isEmpty();
+    }
+
     /** Inserts text for the program and tells the change handlers after the current event, as typing would. */
     void insertNotifying(App app, String text) {
-        long before = info().contentEpoch();
+        long before = epoch();
         insert(text);
         owner.requestRender();
-        if (info().contentEpoch() != before && !changeHandlers.isEmpty()) {
+        if (contentChangedSince(before)) {
             String now = text();
             app.defer(cx -> changeHandlers.emit(cx, now));
         }
@@ -799,7 +785,7 @@ final class EditorCore {
         closed = true;
         changeHandlers.clear();
         submitHandlers.clear();
-        if (!node.isClosed() && node.session().sessionState() == io.opentui.nativeapi.SessionState.OPEN) {
+        if (!node.isClosed() && node.session().sessionState() == SessionState.OPEN) {
             node.setEditorView(null);
         }
         view.close();

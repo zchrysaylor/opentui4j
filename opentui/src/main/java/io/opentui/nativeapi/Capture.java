@@ -5,7 +5,6 @@ import io.opentui.style.Attributes;
 import io.opentui.style.Color;
 import io.opentui.sys.OpenTuiStructs.OtBufferLeaseSnapshot;
 import io.opentui.sys.OpenTuiSymbols;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -56,19 +55,21 @@ public record Capture(int width, int height, List<Cell> cells) {
     }
 
     /** Reads a live lease's cells, then releases the lease. */
-    static Capture fromLease(MemorySegment ctx, MemorySegment snapshot) {
+    static Capture fromLease(Context context, MemorySegment ctx, MemorySegment snapshot) {
         MemorySegment lease = snapshot.asSlice(OtBufferLeaseSnapshot.LEASE_OFFSET, 16);
-        try (Arena arena = Arena.ofConfined()) {
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
             int width = snapshot.get(Native.U32, OtBufferLeaseSnapshot.WIDTH_OFFSET);
             int height = snapshot.get(Native.U32, OtBufferLeaseSnapshot.HEIGHT_OFFSET);
             int count = Math.multiplyExact(width, height);
-            MemorySegment size = Native.u32Out(arena);
+            MemorySegment size = Native.u32Out(scratch);
             OpenTuiException.check("ot_buffer_lease_get_real_char_size",
                     OpenTuiSymbols.ot_buffer_lease_get_real_char_size(ctx, lease, 0, size));
             int byteCount = Native.u32(size);
-            MemorySegment bytes = arena.allocate(Math.max(1, byteCount), 8);
-            MemorySegment lengths = arena.allocate(Math.max(1, count), 8);
-            MemorySegment written = Native.u32Out(arena);
+            MemorySegment bytes = byteCount > 0 ? scratch.allocate(byteCount, 8) : Native.EMPTY_SEGMENT;
+            MemorySegment lengths = count > 0 ? scratch.allocate(count, 8) : Native.EMPTY_SEGMENT;
+            MemorySegment written = Native.u32Out(scratch);
             OpenTuiException.check("ot_buffer_lease_write_resolved_chars",
                     OpenTuiSymbols.ot_buffer_lease_write_resolved_chars(ctx, lease, bytes, byteCount, 0, lengths,
                             count, written));
@@ -93,7 +94,11 @@ public record Capture(int width, int height, List<Cell> cells) {
             }
             return new Capture(width, height, Collections.unmodifiableList(cells));
         } finally {
-            Native.cleanup("ot_buffer_lease_release", OpenTuiSymbols.ot_buffer_lease_release(ctx, lease));
+            try {
+                Native.cleanup("ot_buffer_lease_release", OpenTuiSymbols.ot_buffer_lease_release(ctx, lease));
+            } finally {
+                scratch.reset(mark);
+            }
         }
     }
 }

@@ -3,10 +3,8 @@ package io.opentui.widget;
 import io.opentui.app.App;
 import io.opentui.app.Cx;
 import io.opentui.app.HandlerId;
-import io.opentui.app.Handlers;
 import io.opentui.input.KeyCode;
 import io.opentui.input.KeyEvent;
-import io.opentui.input.Modifiers;
 import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
 import io.opentui.layout.Rect;
@@ -30,10 +28,7 @@ import java.util.function.BiConsumer;
  * and chooses the tab under the pointer.
  */
 public class TabSelect extends Widget<TabSelect> {
-    private final Handlers<Integer> changeHandlers = new Handlers<>();
-    private final Handlers<SelectOption> selectHandlers = new Handlers<>();
-    private List<SelectOption> options = List.of();
-    private int selected;
+    private final OptionList list = new OptionList();
     private int first;
     private int tabWidth = 20;
     private boolean showDescription;
@@ -45,7 +40,7 @@ public class TabSelect extends Widget<TabSelect> {
     private Color selectedBg;
     private Color selectedFg;
     private Color descriptionColor;
-    private Color arrowColor;
+    private final Color arrowColor;
 
     public TabSelect(App app) {
         super(app, NodeKind.CUSTOM);
@@ -65,11 +60,9 @@ public class TabSelect extends Widget<TabSelect> {
     }
 
     public TabSelect options(List<SelectOption> options) {
-        this.options = List.copyOf(options);
-        selected = this.options.isEmpty() ? 0 : Math.clamp(selected, 0, this.options.size() - 1);
+        list.set(options);
         first = 0;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public TabSelect options(String... names) {
@@ -77,14 +70,13 @@ public class TabSelect extends Widget<TabSelect> {
     }
 
     public List<SelectOption> options() {
-        return options;
+        return list.options();
     }
 
     /** Cells per tab; 20 by default. */
     public TabSelect tabWidth(int width) {
         tabWidth = Math.max(1, width);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public int tabWidth() {
@@ -107,8 +99,7 @@ public class TabSelect extends Widget<TabSelect> {
 
     public TabSelect showScrollArrows(boolean show) {
         showArrows = show;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public TabSelect wrapSelection(boolean wrap) {
@@ -117,62 +108,56 @@ public class TabSelect extends Widget<TabSelect> {
     }
 
     public TabSelect selectedIndex(int index) {
-        if (!options.isEmpty()) {
-            selected = Math.clamp(index, 0, options.size() - 1);
+        if (list.select(index)) {
             requestRender();
         }
         return this;
     }
 
     public int selectedIndex() {
-        return options.isEmpty() ? -1 : selected;
+        return list.selectedIndex();
     }
 
     public Optional<SelectOption> selectedOption() {
-        return options.isEmpty() ? Optional.empty() : Optional.of(options.get(selected));
+        return list.selectedOption();
     }
 
     public TabSelect fg(Color color) {
         fg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public TabSelect barBg(Color color) {
         bg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public TabSelect selectedBg(Color color) {
         selectedBg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public TabSelect selectedFg(Color color) {
         selectedFg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public TabSelect descriptionColor(Color color) {
         descriptionColor = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public HandlerId onChange(BiConsumer<Cx, Integer> handler) {
-        return changeHandlers.add(handler);
+        return list.onChange(handler);
     }
 
     public HandlerId onSelect(BiConsumer<Cx, SelectOption> handler) {
-        return selectHandlers.add(handler);
+        return list.onSelect(handler);
     }
 
     @Override
     public boolean removeHandler(HandlerId id) {
-        return changeHandlers.remove(id) | selectHandlers.remove(id) | super.removeHandler(id);
+        return list.removeHandler(id) | super.removeHandler(id);
     }
 
     private int visibleTabs(int width) {
@@ -180,54 +165,42 @@ public class TabSelect extends Widget<TabSelect> {
     }
 
     private void follow(int visible) {
-        if (selected < first) {
-            first = selected;
-        } else if (selected >= first + visible) {
-            first = selected - visible + 1;
-        }
-        first = Math.clamp(first, 0, Math.max(0, options.size() - visible));
+        first = OptionList.follow(list.selected(), first, visible, list.size());
     }
 
     private void moveTo(Cx cx, int index) {
-        if (options.isEmpty()) {
+        if (list.isEmpty()) {
             return;
         }
-        int next = Math.clamp(index, 0, options.size() - 1);
-        if (next == selected) {
+        int next = Math.clamp(index, 0, list.size() - 1);
+        if (next == list.selected()) {
             return;
         }
-        selected = next;
+        list.select(next);
         follow(visibleTabs(Math.max(1, layout().intWidth())));
         requestRender();
-        changeHandlers.emit(cx, selected);
+        list.changed(cx);
     }
 
     private void move(Cx cx, int delta) {
-        int count = options.size();
+        int count = list.size();
         if (count == 0) {
             return;
         }
-        int next = selected + delta;
+        int next = list.selected() + delta;
         moveTo(cx, wrapSelection ? Math.floorMod(next, count) : next);
-    }
-
-    private void choose(Cx cx) {
-        if (!options.isEmpty()) {
-            selectHandlers.emit(cx, options.get(selected));
-        }
     }
 
     @Override
     protected boolean handleKey(Cx cx, KeyEvent key) {
-        if (key.isRelease() || options.isEmpty()
-                || !key.modifiers().withoutLocks().without(Modifiers.SHIFT).isEmpty()) {
+        if (!WidgetKeys.plainKey(key) || list.isEmpty()) {
             return false;
         }
         if (key.code() instanceof KeyCode.Char character) {
             switch (character.codePoint()) {
                 case '[' -> move(cx, -1);
                 case ']' -> move(cx, 1);
-                case ' ' -> choose(cx);
+                case ' ' -> list.choose(cx);
                 default -> {
                     return false;
                 }
@@ -239,8 +212,8 @@ public class TabSelect extends Widget<TabSelect> {
                 case LEFT -> move(cx, -1);
                 case RIGHT -> move(cx, 1);
                 case HOME -> moveTo(cx, 0);
-                case END -> moveTo(cx, options.size() - 1);
-                case ENTER, LINE_FEED -> choose(cx);
+                case END -> moveTo(cx, list.size() - 1);
+                case ENTER, LINE_FEED -> list.choose(cx);
                 default -> {
                     return false;
                 }
@@ -252,7 +225,7 @@ public class TabSelect extends Widget<TabSelect> {
 
     @Override
     protected boolean handleMouse(Cx cx, MouseEvent event) {
-        if (options.isEmpty()) {
+        if (list.isEmpty()) {
             return false;
         }
         switch (event.kind()) {
@@ -263,11 +236,11 @@ public class TabSelect extends Widget<TabSelect> {
                 Rect rect = layout();
                 int column = event.x() - rect.x();
                 int index = first + column / tabWidth;
-                if (column < 0 || index >= options.size() || event.y() - rect.y() > (showUnderline ? 1 : 0)) {
+                if (column < 0 || index >= list.size() || event.y() - rect.y() > (showUnderline ? 1 : 0)) {
                     return false;
                 }
                 moveTo(cx, index);
-                choose(cx);
+                list.choose(cx);
                 return true;
             }
             case SCROLL_UP, SCROLL_LEFT -> {
@@ -293,7 +266,9 @@ public class TabSelect extends Widget<TabSelect> {
         }
         int visible = visibleTabs(width);
         follow(visible);
-        for (int column = 0; first + column < options.size(); column++) {
+        int count = list.size();
+        int selected = list.selected();
+        for (int column = 0; first + column < count; column++) {
             int index = first + column;
             int x = column * tabWidth;
             if (x >= width) {
@@ -305,22 +280,22 @@ public class TabSelect extends Widget<TabSelect> {
             if (isSelected) {
                 painter.fillRect(x, 0, cells, 1, selectedBg);
             }
-            String name = Cells.truncate(options.get(index).name(), Math.max(0, cells - 2));
+            String name = Cells.truncate(list.get(index).name(), Math.max(0, cells - 2));
             painter.drawText(name, x + 1, 0, color, null, isSelected ? Attributes.BOLD : Attributes.NONE);
             if (isSelected && showUnderline && height >= 2) {
                 painter.drawText("▬".repeat(cells), x, 1, color, selectedBg, Attributes.NONE);
             }
         }
         int descriptionRow = showUnderline ? 2 : 1;
-        if (showDescription && height > descriptionRow && !options.isEmpty()) {
-            painter.drawText(Cells.truncate(options.get(selected).description(), Math.max(0, width - 2)), 1,
+        if (showDescription && height > descriptionRow && count > 0) {
+            painter.drawText(Cells.truncate(list.get(selected).description(), Math.max(0, width - 2)), 1,
                     descriptionRow, descriptionColor);
         }
-        if (showArrows && options.size() > visible) {
+        if (showArrows && count > visible) {
             if (first > 0) {
                 painter.drawText("‹", 0, 0, arrowColor);
             }
-            if (first + visible < options.size()) {
+            if (first + visible < count) {
                 painter.drawText("›", width - 1, 0, arrowColor);
             }
         }

@@ -26,21 +26,18 @@ public class Custom extends Widget<Custom> {
     /** Sets the paint callback, replacing the previous one. */
     public Custom onPaint(Consumer<Painter> paint) {
         this.paint = paint;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Measures the widget during layout, or stops measuring with {@code null}. */
     public Custom onMeasure(MeasureCallback measure) {
         node().setMeasure(measure);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Asks for another frame, for example after the state the paint callback draws changed. */
     public Custom redraw() {
-        requestRender();
-        return this;
+        return rendered();
     }
 
     @Override

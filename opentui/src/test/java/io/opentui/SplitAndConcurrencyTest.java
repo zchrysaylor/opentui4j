@@ -160,17 +160,15 @@ class SplitAndConcurrencyTest {
 
         @Test
         void theProxyQueueIsBounded() {
+            // AppProxyCapacityTest covers the queue itself; this checks an app's proxy at full capacity and its loop.
             try (TestApp test = TestApp.create(10, 1)) {
                 AppProxy proxy = test.app().proxy();
-                assertEquals(AppProxy.PROXY_CAPACITY, proxy.capacity());
                 for (int i = 0; i < AppProxy.PROXY_CAPACITY; i++) {
                     assertTrue(proxy.post(() -> { }));
                 }
                 assertFalse(proxy.post(() -> { }), "a full queue rejects");
-                assertEquals(AppProxy.PROXY_CAPACITY, proxy.pendingCount());
                 test.runPending();
                 assertEquals(0, proxy.pendingCount());
-                assertTrue(proxy.post(() -> { }));
             }
         }
 

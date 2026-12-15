@@ -4,7 +4,6 @@ import io.opentui.OpenTuiException;
 import io.opentui.sys.OpenTuiConstants;
 import io.opentui.sys.OpenTuiStructs.OtImageInfo;
 import io.opentui.sys.OpenTuiSymbols;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
 /** A decoded image owned by a Context, for {@link Node#setImage}. */
@@ -15,22 +14,21 @@ public final class ImageResource extends NativeResource {
 
     /** Decodes PNG, JPEG, WebP, or GIF bytes (at most 64 MiB, 16384 pixels per side). */
     public static ImageResource decode(Context context, byte[] bytes) {
-        MemorySegment handle = Native.newHandle();
-        try (Arena arena = Arena.ofConfined()) {
-            OpenTuiException.check("ot_image_decode",
-                    OpenTuiSymbols.ot_image_decode(context.raw(), Native.bytes(arena, bytes), bytes.length, handle));
-        }
+        MemorySegment ctx = context.raw();
+        MemorySegment handle = Native.withBytes(context, bytes, (allocator, segment, length) ->
+                Native.createHandle(context, "ot_image_decode",
+                        out -> OpenTuiSymbols.ot_image_decode(ctx, segment, length, out)));
         return new ImageResource(context, handle);
     }
 
     /** Wraps straight-alpha RGBA8 pixels, {@code width * height * 4} bytes in rows without padding. */
     public static ImageResource fromRgba(Context context, int width, int height, byte[] pixels) {
-        MemorySegment handle = Native.newHandle();
-        try (Arena arena = Arena.ofConfined()) {
-            OpenTuiException.check("ot_image_create_pixels", OpenTuiSymbols.ot_image_create_pixels(context.raw(),
-                    Native.bytes(arena, pixels), pixels.length, width, height, Math.multiplyExact(width, 4),
-                    OpenTuiConstants.OT_IMAGE_RGBA8, OpenTuiConstants.OT_IMAGE_ALPHA_STRAIGHT, handle));
-        }
+        MemorySegment ctx = context.raw();
+        int stride = Math.multiplyExact(width, 4);
+        MemorySegment handle = Native.withBytes(context, pixels, (allocator, segment, length) ->
+                Native.createHandle(context, "ot_image_create_pixels",
+                        out -> OpenTuiSymbols.ot_image_create_pixels(ctx, segment, length, width, height, stride,
+                                OpenTuiConstants.OT_IMAGE_RGBA8, OpenTuiConstants.OT_IMAGE_ALPHA_STRAIGHT, out)));
         return new ImageResource(context, handle);
     }
 
@@ -40,12 +38,18 @@ public final class ImageResource extends NativeResource {
     }
 
     public ImageInfo info() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtImageInfo.allocate(arena);
-            OpenTuiException.check("ot_image_get_info", OpenTuiSymbols.ot_image_get_info(ctx(), h(), raw));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtImageInfo.allocate(scratch);
+            OpenTuiException.check("ot_image_get_info", OpenTuiSymbols.ot_image_get_info(ctx, h, raw));
             return new ImageInfo(raw.get(Native.U32, OtImageInfo.WIDTH_OFFSET),
                     raw.get(Native.U32, OtImageInfo.HEIGHT_OFFSET),
                     raw.get(Native.U32, OtImageInfo.HAS_ALPHA_OFFSET) != 0);
+        } finally {
+            scratch.reset(mark);
         }
     }
 }

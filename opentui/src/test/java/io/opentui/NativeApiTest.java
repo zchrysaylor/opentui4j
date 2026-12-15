@@ -128,6 +128,19 @@ class NativeApiTest {
         }
     }
 
+    /** Creates a root (number 1) and one {@code kind} node under it, numbered {@code num}. */
+    private static Node child(Session session, NodeKind kind, int num) {
+        Node root = Node.create(session, NodeKind.ROOT, 1);
+        Node node = Node.create(session, kind, num);
+        node.insertInto(root, 0);
+        return node;
+    }
+
+    /** Sets a node's layout width and height in cells. */
+    private static void size(Node node, int width, int height) {
+        node.setLayout(LayoutProperty.width(width), LayoutProperty.height(height));
+    }
+
     private static boolean contains(byte[] haystack, String needle) {
         return new String(haystack, StandardCharsets.UTF_8).contains(needle);
     }
@@ -193,7 +206,7 @@ class NativeApiTest {
         Node label = Node.create(session, NodeKind.TEXT, 3);
         panel.insertInto(root, 0);
         label.insertInto(panel, 0);
-        panel.setLayout(LayoutProperty.width(12), LayoutProperty.height(3));
+        size(panel, 12, 3);
         panel.setPaint(Paint.DEFAULT.withBorder(Sides.ALL));
         label.setText("Hello");
         assertEquals("Hello", label.text());
@@ -215,7 +228,7 @@ class NativeApiTest {
         panel.setPaint(Paint.DEFAULT.withBorder(Sides.ALL).withBorderStyle(BorderStyle.ROUNDED).withBackground(navy));
         panel.setBoxDetails(BoxDetails.title("Hi"));
         panel.setLayout(LayoutProperty.padding(Edge.LEFT, 1));
-        Capture capture = session.paint(BLACK, true, 0).capture();
+        Capture capture = capture(session);
         assertTrue(capture.row(0).startsWith("╭") && capture.row(0).contains("Hi"), capture.row(0));
         assertEquals("│ Ready    │", capture.row(1));
         assertTrue(capture.row(2).startsWith("╰"), capture.row(2));
@@ -228,9 +241,7 @@ class NativeApiTest {
     @Test
     void styledSpansCarryColorsAttributesAndLinks() {
         Session session = session(10, 1);
-        Node root = Node.create(session, NodeKind.ROOT, 1);
-        Node text = Node.create(session, NodeKind.TEXT, 2);
-        text.insertInto(root, 0);
+        Node text = child(session, NodeKind.TEXT, 2);
         Color red = Color.rgb(255, 0, 0);
         text.setSpans(Span.of("Open", red).bold(), Span.plain("TUI").underline().link("https://x.test"));
         assertEquals("OpenTUI", text.text());
@@ -253,9 +264,7 @@ class NativeApiTest {
     @Test
     void wideGlyphsTakeTwoCellsInCaptures() {
         Session session = session(20, 2);
-        Node root = Node.create(session, NodeKind.ROOT, 1);
-        Node text = Node.create(session, NodeKind.TEXT, 2);
-        text.insertInto(root, 0);
+        Node text = child(session, NodeKind.TEXT, 2);
         text.setText("héllo\r\nwide 世界 👍");
         assertEquals("héllo\nwide 世界 👍", text.text());
         TextInfo info = text.textInfo();
@@ -274,9 +283,7 @@ class NativeApiTest {
     @Test
     void committedFramesReachTheOutputQueueAndHitTests() {
         Session session = session(8, 1);
-        Node root = Node.create(session, NodeKind.ROOT, 1);
-        Node text = Node.create(session, NodeKind.TEXT, 7);
-        text.insertInto(root, 0);
+        Node text = child(session, NodeKind.TEXT, 7);
         text.setText("owned");
         Draft draft = session.paint(BLACK, true, 0);
         assertEquals(RenderOutcome.PENDING, draft.commit(true));
@@ -297,9 +304,7 @@ class NativeApiTest {
     @Test
     void drainOutputRethrowsWriterFailuresAfterNativeReturns() {
         Session session = session(8, 1);
-        Node root = Node.create(session, NodeKind.ROOT, 1);
-        Node text = Node.create(session, NodeKind.TEXT, 2);
-        text.insertInto(root, 0);
+        Node text = child(session, NodeKind.TEXT, 2);
         text.setText("boom");
         session.paint(BLACK, true, 0).commit(true);
         IllegalStateException failure = assertThrows(IllegalStateException.class,
@@ -397,10 +402,8 @@ class NativeApiTest {
     @Test
     void editorNodesPaintTheirView() {
         Session session = session(20, 3);
-        Node root = Node.create(session, NodeKind.ROOT, 1);
-        Node editor = Node.create(session, NodeKind.EDITOR, 2);
-        editor.insertInto(root, 0);
-        editor.setLayout(LayoutProperty.width(20), LayoutProperty.height(3));
+        Node editor = child(session, NodeKind.EDITOR, 2);
+        size(editor, 20, 3);
         try (EditBuffer buffer = EditBuffer.create(context, WidthMethod.UNICODE);
                 EditorView view = EditorView.create(buffer, 20, 3);
                 SyntaxStyle style = SyntaxStyle.create(context)) {
@@ -412,7 +415,7 @@ class NativeApiTest {
             buffer.setSyntaxStyle(style);
             buffer.addHighlight(0, 3, keyword, 1, 7);
             editor.setEditorView(view);
-            Capture capture = session.paint(BLACK, true, 0).capture();
+            Capture capture = capture(session);
             assertEquals("let x = 1;", capture.row(0).stripTrailing());
             assertEquals("print(x)", capture.row(1).stripTrailing());
             assertEquals(Color.rgb(255, 0, 255), capture.cell(0, 0).fg());
@@ -427,10 +430,8 @@ class NativeApiTest {
     @Test
     void offscreenBuffersDrawAndShowAsSurfaces() {
         Session session = session(10, 2);
-        Node root = Node.create(session, NodeKind.ROOT, 1);
-        Node custom = Node.create(session, NodeKind.CUSTOM, 2);
-        custom.insertInto(root, 0);
-        custom.setLayout(LayoutProperty.width(10), LayoutProperty.height(2));
+        Node custom = child(session, NodeKind.CUSTOM, 2);
+        size(custom, 10, 2);
         try (Buffer buffer = Buffer.create(context, 10, 2, WidthMethod.UNICODE)) {
             buffer.clear(BLACK);
             buffer.drawText("hello", 1, 0, Color.rgb(0, 255, 0), null, Attributes.NONE);
@@ -453,9 +454,7 @@ class NativeApiTest {
     @Test
     void frameHooksRecordCustomPaintIntoTheFrame() {
         Session session = session(12, 2);
-        Node root = Node.create(session, NodeKind.ROOT, 1);
-        Node custom = Node.create(session, NodeKind.CUSTOM, 7);
-        custom.insertInto(root, 0);
+        Node custom = child(session, NodeKind.CUSTOM, 7);
         custom.setLayout(LayoutProperty.flexGrow(1));
         custom.setHooks(Hooks.UPDATE.or(Hooks.RENDER_SELF), 1, 0, 0);
         OpenTuiException unsupported = assertThrows(OpenTuiException.class, () -> session.paint(BLACK, true, 0));
@@ -538,10 +537,8 @@ class NativeApiTest {
     @Test
     void textViewsWrapSharedText() {
         Session session = session(10, 3);
-        Node root = Node.create(session, NodeKind.ROOT, 1);
-        Node node = Node.create(session, NodeKind.TEXT_VIEW, 2);
-        node.insertInto(root, 0);
-        node.setLayout(LayoutProperty.width(10), LayoutProperty.height(3));
+        Node node = child(session, NodeKind.TEXT_VIEW, 2);
+        size(node, 10, 3);
         try (TextBuffer text = TextBuffer.create(context, WidthMethod.UNICODE);
                 TextView view = TextView.create(text)) {
             text.setText("alpha beta gamma");
@@ -549,7 +546,7 @@ class NativeApiTest {
             assertEquals("alpha beta gamma", text.text());
             assertEquals(1, text.info().lineCount());
             node.setTextView(view);
-            Capture capture = session.paint(BLACK, true, 0).capture();
+            Capture capture = capture(session);
             assertEquals("alpha beta\ngamma\n", capture.text());
             node.setTextView(null);
         }
@@ -577,10 +574,8 @@ class NativeApiTest {
     @Test
     void slidersReportTheirThumb() {
         Session session = session(10, 1);
-        Node root = Node.create(session, NodeKind.ROOT, 1);
-        Node slider = Node.create(session, NodeKind.SLIDER, 2);
-        slider.insertInto(root, 0);
-        slider.setLayout(LayoutProperty.width(10), LayoutProperty.height(1));
+        Node slider = child(session, NodeKind.SLIDER, 2);
+        size(slider, 10, 1);
         slider.setSlider(SliderOptions.DEFAULT.withRange(0, 100).withValue(50).withViewportSize(20));
         capture(session);
         SliderThumb thumb = slider.sliderThumb();

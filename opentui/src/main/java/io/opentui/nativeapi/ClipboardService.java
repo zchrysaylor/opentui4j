@@ -4,7 +4,6 @@ import io.opentui.OpenTuiException;
 import io.opentui.sys.OpenTuiConstants;
 import io.opentui.sys.OpenTuiSymbols;
 import java.io.ByteArrayOutputStream;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -91,12 +90,9 @@ public final class ClipboardService implements AutoCloseable {
         }
         byte[] encoded = request.toByteArray();
         MemorySegment handle = Native.newHandle();
-        try (Arena arena = Arena.ofConfined()) {
-            byte status = OpenTuiSymbols.ot_clipboard_read_operation_start(ctx(), Native.bytes(arena, encoded),
-                    encoded.length, (byte) selection.raw(), maxBytes, maxImagePixels, maxConversionBytes,
-                    millis(timeout), handle);
-            return started(status, handle);
-        }
+        return Native.withBytes(context, encoded, (allocator, bytes, length) -> started(
+                OpenTuiSymbols.ot_clipboard_read_operation_start(ctx(), bytes, length, (byte) selection.raw(), maxBytes,
+                        maxImagePixels, maxConversionBytes, millis(timeout), handle), handle));
     }
 
     private static byte[] le(int value) {
@@ -104,13 +100,10 @@ public final class ClipboardService implements AutoCloseable {
     }
 
     public Operation writeText(String text, ClipboardSelection selection, Duration timeout) {
-        byte[] bytes = Native.utf8(text);
         MemorySegment handle = Native.newHandle();
-        try (Arena arena = Arena.ofConfined()) {
-            byte status = OpenTuiSymbols.ot_clipboard_write_operation_start(ctx(), Native.bytes(arena, bytes),
-                    bytes.length, (byte) selection.raw(), millis(timeout), handle);
-            return started(status, handle);
-        }
+        return Native.withBytes(context, Native.utf8(text), (allocator, bytes, length) -> started(
+                OpenTuiSymbols.ot_clipboard_write_operation_start(ctx(), bytes, length, (byte) selection.raw(),
+                        millis(timeout), handle), handle));
     }
 
     public Operation clear(ClipboardSelection selection, Duration timeout) {
@@ -149,11 +142,15 @@ public final class ClipboardService implements AutoCloseable {
         } else if (status == OpenTuiConstants.OT_CLIPBOARD_OPERATION_LIMIT_EXCEEDED) {
             outcome = new ClipboardOutcome.LimitExceeded();
         } else if (status == OpenTuiConstants.OT_CLIPBOARD_OPERATION_FAILED) {
-            try (Arena arena = Arena.ofConfined()) {
-                MemorySegment code = Native.u32Out(arena);
+            Scratch scratch = context.scratch();
+            long mark = scratch.mark();
+            try {
+                MemorySegment code = Native.u32Out(scratch);
                 OpenTuiSymbols.ot_clipboard_operation_result_error_code(ctx, handle, code);
                 byte[] message = copy(handle, Kind.DIAGNOSTIC);
                 outcome = new ClipboardOutcome.Failed(Native.u32(code), message == null ? "" : Native.string(message));
+            } finally {
+                scratch.reset(mark);
             }
         } else {
             outcome = new ClipboardOutcome.Failed(0, "the operation is invalid");
@@ -166,8 +163,10 @@ public final class ClipboardService implements AutoCloseable {
 
     private byte[] copy(MemorySegment handle, Kind kind) {
         MemorySegment ctx = ctx();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment count = Native.u32Out(arena);
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment count = Native.u32Out(scratch);
             byte status = switch (kind) {
                 case MIME -> OpenTuiSymbols.ot_clipboard_operation_result_mime_length(ctx, handle, count);
                 case DATA -> OpenTuiSymbols.ot_clipboard_operation_result_data_length(ctx, handle, count);
@@ -177,13 +176,15 @@ public final class ClipboardService implements AutoCloseable {
                 return null;
             }
             int n = Native.u32(count);
-            MemorySegment bytes = arena.allocate(Math.max(1, n), 8);
+            MemorySegment bytes = n > 0 ? scratch.allocate(n, 8) : Native.EMPTY_SEGMENT;
             status = switch (kind) {
                 case MIME -> OpenTuiSymbols.ot_clipboard_operation_result_mime_copy(ctx, handle, bytes, n);
                 case DATA -> OpenTuiSymbols.ot_clipboard_operation_result_data_copy(ctx, handle, bytes, n);
                 case DIAGNOSTIC -> OpenTuiSymbols.ot_clipboard_operation_result_diagnostic_copy(ctx, handle, bytes, n);
             };
             return Byte.toUnsignedInt(status) == OpenTuiConstants.OT_CLIPBOARD_COPY_OK ? Native.toArray(bytes, n) : null;
+        } finally {
+            scratch.reset(mark);
         }
     }
 

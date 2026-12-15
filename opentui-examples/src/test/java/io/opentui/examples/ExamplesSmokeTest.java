@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import io.opentui.app.App;
+import io.opentui.parts.theme.ThemeModeSetting;
 import io.opentui.parts.theme.ThemeStore;
 import io.opentui.parts.theme.Themes;
 import io.opentui.testing.TestApp;
@@ -15,6 +16,7 @@ import io.opentui.widget.Widget;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 
 /** Mounts each example headlessly, exactly as its {@code main} does, and drives it with synthetic input. */
@@ -34,6 +36,12 @@ class ExamplesSmokeTest {
         return fail("not on screen: " + needle + "\n" + t.screenText());
     }
 
+    /** Clicks the first cell of {@code needle}'s first appearance on screen. */
+    private static void clickText(TestApp t, String needle) {
+        int[] at = locate(t, needle);
+        t.click(at[0], at[1]);
+    }
+
     private static void assertOnScreen(TestApp t, String... needles) {
         String screen = t.screenText();
         for (String needle : needles) {
@@ -49,7 +57,7 @@ class ExamplesSmokeTest {
         return find(app, widget -> id.equals(widget.id()), Widget.class);
     }
 
-    private static <W> W find(App app, java.util.function.Predicate<Widget<?>> match, Class<W> type) {
+    private static <W> W find(App app, Predicate<Widget<?>> match, Class<W> type) {
         Deque<Widget<?>> pending = new ArrayDeque<>(List.of(app.root()));
         while (!pending.isEmpty()) {
             Widget<?> widget = pending.removeFirst();
@@ -201,18 +209,15 @@ class ExamplesSmokeTest {
         try (TestApp t = TestApp.create(WIDTH, HEIGHT)) {
             ThemeStore theme = Themes.createDefaultStore();
             TuiPartsExample.build(t.app(), theme);
-            int[] at = locate(t, "Light mode");
-            t.click(at[0], at[1]);
-            assertEquals(io.opentui.parts.theme.ThemeModeSetting.LIGHT, theme.resolvedMode());
+            clickText(t, "Light mode");
+            assertEquals(ThemeModeSetting.LIGHT, theme.resolvedMode());
             assertOnScreen(t, "light", "Mode: light");
 
-            at = locate(t, "Inputs");
-            t.click(at[0], at[1]);
+            clickText(t, "Inputs");
             assertOnScreen(t, "Volume: 40", "Replicas", "Project name");
             assertFalse(t.screenText().contains("Accept terms"));
 
-            at = locate(t, "Disclosure");
-            t.click(at[0], at[1]);
+            clickText(t, "Disclosure");
             assertOnScreen(t, "What is a collapsible?", "Primitives", "Recipes", "Themes",
                     "Recipes style primitives");
         }

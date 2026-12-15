@@ -38,7 +38,6 @@ final class Posix {
     static final int STDOUT = 1;
     static final int STDERR = 2;
     static final int TCSANOW = 0;
-    static final int F_GETFD = 1;
     static final int F_SETFD = 2;
     static final int F_GETFL = 3;
     static final int F_SETFL = 4;
@@ -57,9 +56,36 @@ final class Posix {
     final long pendin;
     final int oNonblock;
     final int eagain;
+    final int fDupfdCloexec;
+    final int sigstop;
 
     private final StructLayout captureLayout;
     private final long errnoOffset;
+    private final MemorySegment discardCapture;
+
+    /** Reusable native call scratch (errno capture, select/poll arrays, timeval, winsize) owned by an event-loop arena. */
+    final class CallScratch {
+        final MemorySegment capture;
+        final MemorySegment readSet;
+        final MemorySegment writeSet;
+        final MemorySegment timeval;
+        final MemorySegment pollFds;
+        final MemorySegment winsize;
+        final int[] ready3 = new int[3];
+
+        CallScratch(Arena owner) {
+            this.capture = owner.allocate(captureLayout);
+            this.readSet = owner.allocate(FD_SETSIZE / 8, 4);
+            this.writeSet = owner.allocate(FD_SETSIZE / 8, 4);
+            this.timeval = owner.allocate(16, 8);
+            this.pollFds = owner.allocate(8L * 8, 8);
+            this.winsize = owner.allocate(8, 8);
+        }
+    }
+
+    CallScratch newCallScratch(Arena owner) {
+        return new CallScratch(owner);
+    }
 
     private final MethodHandle isatty;
     private final MethodHandle ioctl;
@@ -71,6 +97,8 @@ final class Posix {
     private final MethodHandle read;
     private final MethodHandle write;
     private final MethodHandle pipe;
+    private final MethodHandle dup2;
+    private final MethodHandle kill;
     private final MethodHandle close;
     private final MethodHandle poll;
     private final MethodHandle select;
@@ -121,6 +149,8 @@ final class Posix {
             pendin = 0x20000000L;
             oNonblock = 0x0004;
             eagain = 35;
+            fDupfdCloexec = 67;
+            sigstop = 17;
         } else if (os.contains("linux")) {
             platform = Platform.LINUX;
             tiocgwinsz = 0x5413L;
@@ -132,6 +162,8 @@ final class Posix {
             pendin = 0x4000L;
             oNonblock = 0x800;
             eagain = 11;
+            fDupfdCloexec = 1030;
+            sigstop = 19;
         } else {
             throw new UnsupportedOperationException("unsupported OS: " + os);
         }
@@ -140,6 +172,7 @@ final class Posix {
         SymbolLookup libc = linker.defaultLookup();
         captureLayout = Linker.Option.captureStateLayout();
         errnoOffset = captureLayout.byteOffset(MemoryLayout.PathElement.groupElement("errno"));
+        discardCapture = Arena.global().allocate(captureLayout);
         Linker.Option errno = Linker.Option.captureCallState("errno");
         Linker.Option variadic = Linker.Option.firstVariadicArg(2);
 
@@ -153,6 +186,8 @@ final class Posix {
         read = handle(linker, libc, "read", FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG), errno);
         write = handle(linker, libc, "write", FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG), errno);
         pipe = handle(linker, libc, "pipe", FunctionDescriptor.of(JAVA_INT, ADDRESS), errno);
+        dup2 = handle(linker, libc, "dup2", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT), errno);
+        kill = handle(linker, libc, "kill", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT), errno);
         close = handle(linker, libc, "close", FunctionDescriptor.of(JAVA_INT, JAVA_INT));
         if (platform == Platform.DARWIN) {
             // macOS poll() does not work on terminal devices; select() does.
@@ -189,6 +224,31 @@ final class Posix {
         return new Result(value, value < 0 ? capture.get(JAVA_INT, errnoOffset) : 0);
     }
 
+    /** A downcall that takes the errno capture segment as its first argument. */
+    @FunctionalInterface
+    private interface CaptureCall {
+        long call(MemorySegment capture) throws Throwable;
+    }
+
+    /** Runs {@code call} using a caller-owned reusable {@code capture} segment. */
+    private Result captured(MemorySegment capture, CaptureCall call) {
+        try {
+            return result(call.call(capture), capture);
+        } catch (Throwable error) {
+            throw rethrow(error);
+        }
+    }
+
+    /** Runs {@code call} with a fresh errno capture segment and returns its result with the captured errno. */
+    private Result captured(CaptureCall call) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment capture = capture(arena);
+            return result(call.call(capture), capture);
+        } catch (Throwable error) {
+            throw rethrow(error);
+        }
+    }
+
     static UncheckedIOException error(String call, int errno) {
         return new UncheckedIOException(new IOException(call + " failed (errno " + errno + ")"));
     }
@@ -202,12 +262,7 @@ final class Posix {
     }
 
     Result ioctl(int fd, long request, MemorySegment argument) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment capture = capture(arena);
-            return result((int) ioctl.invokeExact(capture, fd, request, argument), capture);
-        } catch (Throwable error) {
-            throw rethrow(error);
-        }
+        return captured(capture -> (int) ioctl.invokeExact(capture, fd, request, argument));
     }
 
     /** {@code {width, height}} from {@code TIOCGWINSZ}, or null when the descriptor reports no size. */
@@ -225,21 +280,11 @@ final class Posix {
     }
 
     Result tcgetattr(int fd, MemorySegment termios) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment capture = capture(arena);
-            return result((int) tcgetattr.invokeExact(capture, fd, termios), capture);
-        } catch (Throwable error) {
-            throw rethrow(error);
-        }
+        return captured(capture -> (int) tcgetattr.invokeExact(capture, fd, termios));
     }
 
     Result tcsetattr(int fd, int action, MemorySegment termios) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment capture = capture(arena);
-            return result((int) tcsetattr.invokeExact(capture, fd, action, termios), capture);
-        } catch (Throwable error) {
-            throw rethrow(error);
-        }
+        return captured(capture -> (int) tcsetattr.invokeExact(capture, fd, action, termios));
     }
 
     void cfmakeraw(MemorySegment termios) {
@@ -263,56 +308,61 @@ final class Posix {
     }
 
     Result fcntl(int fd, int command) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment capture = capture(arena);
-            return result((int) fcntlGet.invokeExact(capture, fd, command), capture);
-        } catch (Throwable error) {
-            throw rethrow(error);
-        }
+        return captured(capture -> (int) fcntlGet.invokeExact(capture, fd, command));
     }
 
     Result fcntl(int fd, int command, int argument) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment capture = capture(arena);
-            return result((int) fcntlSet.invokeExact(capture, fd, command, argument), capture);
-        } catch (Throwable error) {
-            throw rethrow(error);
-        }
+        return captured(capture -> (int) fcntlSet.invokeExact(capture, fd, command, argument));
     }
 
     Result read(int fd, MemorySegment buffer, long length) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment capture = capture(arena);
-            return result((long) read.invokeExact(capture, fd, buffer, length), capture);
+        return captured(capture -> (long) read.invokeExact(capture, fd, buffer, length));
+    }
+
+    Result read(CallScratch scratch, int fd, MemorySegment buffer, long length) {
+        return captured(scratch.capture, capture -> (long) read.invokeExact(capture, fd, buffer, length));
+    }
+
+    Result write(int fd, MemorySegment buffer, long length) {
+        return captured(capture -> (long) write.invokeExact(capture, fd, buffer, length));
+    }
+
+    Result write(CallScratch scratch, int fd, MemorySegment buffer, long length) {
+        return captured(scratch.capture, capture -> (long) write.invokeExact(capture, fd, buffer, length));
+    }
+
+    /** Best-effort non-allocating write (e.g. wakeup pipe from any thread or signal handler); ignores result and errno. */
+    void writeDiscard(int fd, MemorySegment buffer, long length) {
+        try {
+            long ignored = (long) write.invokeExact(discardCapture, fd, buffer, length);
         } catch (Throwable error) {
             throw rethrow(error);
         }
     }
 
-    Result write(int fd, MemorySegment buffer, long length) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment capture = capture(arena);
-            return result((long) write.invokeExact(capture, fd, buffer, length), capture);
-        } catch (Throwable error) {
-            throw rethrow(error);
-        }
+    Result dup2(int oldFd, int newFd) {
+        return captured(capture -> (int) dup2.invokeExact(capture, oldFd, newFd));
+    }
+
+    Result kill(int pid, int signal) {
+        return captured(capture -> (int) kill.invokeExact(capture, pid, signal));
+    }
+
+    Result setBlocking(int fd) {
+        Result flags = fcntl(fd, F_GETFL);
+        return flags.failed() ? flags : fcntl(fd, F_SETFL, (int) flags.value() & ~oNonblock);
     }
 
     /** A new pipe {@code {read, write}}, both ends non-blocking and close-on-exec. */
     int[] pipe() {
         int[] fds;
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment capture = capture(arena);
             MemorySegment pair = arena.allocate(JAVA_INT, 2);
-            Result result = result((int) pipe.invokeExact(capture, pair), capture);
+            Result result = captured(capture -> (int) pipe.invokeExact(capture, pair));
             if (result.failed()) {
                 throw error("pipe", result.errno());
             }
             fds = new int[] {pair.getAtIndex(JAVA_INT, 0), pair.getAtIndex(JAVA_INT, 1)};
-        } catch (RuntimeException error) {
-            throw error;
-        } catch (Throwable error) {
-            throw rethrow(error);
         }
         for (int fd : fds) {
             Result flags = fcntl(fd, F_GETFL);
@@ -339,20 +389,6 @@ final class Posix {
         }
     }
 
-    /** Sets or clears {@code O_NONBLOCK}; returns the previous flags, or -1 when the descriptor rejects it. */
-    int setNonBlocking(int fd, boolean nonBlocking) {
-        Result flags = fcntl(fd, F_GETFL);
-        if (flags.failed()) {
-            return -1;
-        }
-        int previous = (int) flags.value();
-        int next = nonBlocking ? previous | oNonblock : previous & ~oNonblock;
-        if (next != previous && fcntl(fd, F_SETFL, next).failed()) {
-            return -1;
-        }
-        return previous;
-    }
-
     /**
      * Waits until a descriptor is ready. Each entry of {@code fds} is watched for reading in {@code read} and for
      * writing in {@code write}; a negative descriptor is ignored. Returns the ready events per descriptor as
@@ -361,109 +397,132 @@ final class Posix {
      * @param timeoutMillis negative waits forever
      */
     int[] wait(int[] fds, boolean[] readable, boolean[] writable, long timeoutMillis) {
+        return wait(null, fds, readable, writable, timeoutMillis);
+    }
+
+    int[] wait(CallScratch scratch, int[] fds, boolean[] readable, boolean[] writable, long timeoutMillis) {
         boolean selectable = platform == Platform.DARWIN;
         for (int fd : fds) {
             if (fd >= FD_SETSIZE) {
                 selectable = false;
             }
         }
-        return selectable && select != null
-                ? select(fds, readable, writable, timeoutMillis)
-                : poll(fds, readable, writable, timeoutMillis);
+        return selectable
+                ? select(scratch, fds, readable, writable, timeoutMillis)
+                : poll(scratch, fds, readable, writable, timeoutMillis);
     }
 
-    private int[] poll(int[] fds, boolean[] readable, boolean[] writable, long timeoutMillis) {
-        int[] ready = new int[fds.length];
+    private int[] poll(CallScratch scratch, int[] fds, boolean[] readable, boolean[] writable, long timeoutMillis) {
+        int[] ready = scratch != null && fds.length == 3 ? zeroReady(scratch.ready3) : new int[fds.length];
         if (poll == null) {
             throw new UnsupportedOperationException("poll is not bound on this platform");
         }
+        if (scratch != null && fds.length <= 8) {
+            return pollWith(scratch.pollFds, scratch.capture, ready, fds, readable, writable, timeoutMillis);
+        }
         try (Arena arena = Arena.ofConfined()) {
-            // struct pollfd { int fd; short events; short revents; }
-            MemorySegment array = arena.allocate(8L * fds.length, 8);
-            for (int index = 0; index < fds.length; index++) {
-                short events = (short) ((readable[index] ? POLLIN : 0) | (writable[index] ? POLLOUT : 0));
-                array.set(JAVA_INT, 8L * index, fds[index] >= 0 && events != 0 ? fds[index] : -1);
-                array.set(JAVA_SHORT, 8L * index + 4, events);
-                array.set(JAVA_SHORT, 8L * index + 6, (short) 0);
-            }
-            int timeout = timeoutMillis < 0 ? -1 : (int) Math.min(timeoutMillis, Integer.MAX_VALUE);
-            MemorySegment capture = capture(arena);
-            Result result = result((int) poll.invokeExact(capture, array, (long) fds.length, timeout), capture);
-            if (result.failed()) {
-                if (result.errno() == EINTR) {
-                    return ready;
-                }
-                throw error("poll", result.errno());
-            }
-            for (int index = 0; index < fds.length; index++) {
-                ready[index] = array.get(JAVA_SHORT, 8L * index + 6);
-            }
-            return ready;
-        } catch (RuntimeException error) {
-            throw error;
-        } catch (Throwable error) {
-            throw rethrow(error);
+            return pollWith(arena.allocate(8L * fds.length, 8), capture(arena), ready, fds, readable, writable,
+                    timeoutMillis);
         }
     }
 
-    private int[] select(int[] fds, boolean[] readable, boolean[] writable, long timeoutMillis) {
-        int[] ready = new int[fds.length];
+    private int[] pollWith(MemorySegment array, MemorySegment captureSeg, int[] ready, int[] fds, boolean[] readable,
+            boolean[] writable, long timeoutMillis) {
+        // struct pollfd { int fd; short events; short revents; }
+        for (int index = 0; index < fds.length; index++) {
+            short events = (short) ((readable[index] ? POLLIN : 0) | (writable[index] ? POLLOUT : 0));
+            array.set(JAVA_INT, 8L * index, fds[index] >= 0 && events != 0 ? fds[index] : -1);
+            array.set(JAVA_SHORT, 8L * index + 4, events);
+            array.set(JAVA_SHORT, 8L * index + 6, (short) 0);
+        }
+        int timeout = timeoutMillis < 0 ? -1 : (int) Math.min(timeoutMillis, Integer.MAX_VALUE);
+        Result result = captured(captureSeg, capture -> (int) poll.invokeExact(capture, array, (long) fds.length, timeout));
+        if (result.failed()) {
+            if (result.errno() == EINTR) {
+                return ready;
+            }
+            throw error("poll", result.errno());
+        }
+        for (int index = 0; index < fds.length; index++) {
+            ready[index] = array.get(JAVA_SHORT, 8L * index + 6);
+        }
+        return ready;
+    }
+
+    private int[] select(CallScratch scratch, int[] fds, boolean[] readable, boolean[] writable, long timeoutMillis) {
+        int[] ready = scratch != null && fds.length == 3 ? zeroReady(scratch.ready3) : new int[fds.length];
+        if (scratch != null) {
+            scratch.readSet.fill((byte) 0);
+            scratch.writeSet.fill((byte) 0);
+            return selectWith(scratch.readSet, scratch.writeSet, scratch.timeval, scratch.capture, ready, fds, readable,
+                    writable, timeoutMillis);
+        }
         try (Arena arena = Arena.ofConfined()) {
             // Darwin fd_set: int32_t fds_bits[FD_SETSIZE / 32], 128 bytes; bit fd % 32 of word fd / 32.
-            MemorySegment readSet = arena.allocate(FD_SETSIZE / 8, 4);
-            MemorySegment writeSet = arena.allocate(FD_SETSIZE / 8, 4);
-            int count = 0;
-            for (int index = 0; index < fds.length; index++) {
-                int fd = fds[index];
-                if (fd < 0) {
-                    continue;
-                }
-                if (readable[index]) {
-                    setBit(readSet, fd);
-                }
-                if (writable[index]) {
-                    setBit(writeSet, fd);
-                }
-                if (readable[index] || writable[index]) {
-                    count = Math.max(count, fd + 1);
-                }
-            }
-            MemorySegment time = MemorySegment.NULL;
-            if (timeoutMillis >= 0) {
-                // struct timeval { time_t tv_sec (i64); suseconds_t tv_usec (i32); pad 4; }; macOS rejects timeouts
-                // beyond 10^8 seconds.
-                long millis = Math.min(timeoutMillis, 100_000_000L * 1000L);
-                time = arena.allocate(16, 8);
-                time.set(JAVA_LONG, 0, millis / 1000);
-                time.set(JAVA_INT, 8, (int) (millis % 1000) * 1000);
-            }
-            MemorySegment capture = capture(arena);
-            Result result = result(
-                    (int) select.invokeExact(capture, count, readSet, writeSet, MemorySegment.NULL, time), capture);
-            if (result.failed()) {
-                if (result.errno() == EINTR) {
-                    return ready;
-                }
-                throw error("select", result.errno());
-            }
-            for (int index = 0; index < fds.length; index++) {
-                int fd = fds[index];
-                if (fd < 0) {
-                    continue;
-                }
-                if (readable[index] && isBitSet(readSet, fd)) {
-                    ready[index] |= POLLIN;
-                }
-                if (writable[index] && isBitSet(writeSet, fd)) {
-                    ready[index] |= POLLOUT;
-                }
-            }
-            return ready;
-        } catch (RuntimeException error) {
-            throw error;
-        } catch (Throwable error) {
-            throw rethrow(error);
+            return selectWith(arena.allocate(FD_SETSIZE / 8, 4), arena.allocate(FD_SETSIZE / 8, 4),
+                    arena.allocate(16, 8), capture(arena), ready, fds, readable, writable, timeoutMillis);
         }
+    }
+
+    private int[] selectWith(MemorySegment readSet, MemorySegment writeSet, MemorySegment timeBuf,
+            MemorySegment captureSeg, int[] ready, int[] fds, boolean[] readable, boolean[] writable,
+            long timeoutMillis) {
+        int count = 0;
+        for (int index = 0; index < fds.length; index++) {
+            int fd = fds[index];
+            if (fd < 0) {
+                continue;
+            }
+            if (readable[index]) {
+                setBit(readSet, fd);
+            }
+            if (writable[index]) {
+                setBit(writeSet, fd);
+            }
+            if (readable[index] || writable[index]) {
+                count = Math.max(count, fd + 1);
+            }
+        }
+        MemorySegment time = timeoutMillis >= 0 ? writeTimeval(timeBuf, timeoutMillis) : MemorySegment.NULL;
+        int width = count;
+        Result result = captured(captureSeg,
+                capture -> (int) select.invokeExact(capture, width, readSet, writeSet, MemorySegment.NULL, time));
+        if (result.failed()) {
+            if (result.errno() == EINTR) {
+                return ready;
+            }
+            throw error("select", result.errno());
+        }
+        for (int index = 0; index < fds.length; index++) {
+            int fd = fds[index];
+            if (fd < 0) {
+                continue;
+            }
+            if (readable[index] && isBitSet(readSet, fd)) {
+                ready[index] |= POLLIN;
+            }
+            if (writable[index] && isBitSet(writeSet, fd)) {
+                ready[index] |= POLLOUT;
+            }
+        }
+        return ready;
+    }
+
+    private static int[] zeroReady(int[] ready) {
+        ready[0] = 0;
+        ready[1] = 0;
+        ready[2] = 0;
+        return ready;
+    }
+
+    /** Writes a {@code struct timeval} for {@code timeoutMillis}; macOS rejects timeouts beyond 10^8 seconds. */
+    private static MemorySegment writeTimeval(MemorySegment time, long timeoutMillis) {
+        // struct timeval { time_t tv_sec (i64); suseconds_t tv_usec (i32); pad 4; }
+        long millis = Math.min(timeoutMillis, 100_000_000L * 1000L);
+        time.set(JAVA_LONG, 0, millis / 1000);
+        time.set(JAVA_INT, 8, (int) (millis % 1000) * 1000);
+        time.set(JAVA_INT, 12, 0);
+        return time;
     }
 
     private static void setBit(MemorySegment set, int fd) {

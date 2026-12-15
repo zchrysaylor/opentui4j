@@ -27,11 +27,6 @@ public enum Align {
 
     /** The constant for a native value. */
     public static Align fromRaw(int raw) {
-        for (Align value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown Align " + raw);
+        return LayoutEnums.fromRaw(values(), Align::raw, raw, "Align");
     }
 }

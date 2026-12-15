@@ -21,11 +21,6 @@ public enum Gutter {
 
     /** The constant for a native value. */
     public static Gutter fromRaw(int raw) {
-        for (Gutter value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown Gutter " + raw);
+        return LayoutEnums.fromRaw(values(), Gutter::raw, raw, "Gutter");
     }
 }

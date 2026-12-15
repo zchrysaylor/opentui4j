@@ -3,27 +3,21 @@ package io.opentui.term;
 /** The POSIX signals a {@link Terminal} watches. */
 public enum SignalKind {
     /** The window changed size. */
-    WINCH("WINCH"),
+    WINCH,
     /** Interrupt, usually Ctrl+C outside raw mode. */
-    INT("INT"),
+    INT,
     /** Termination request. */
-    TERM("TERM"),
+    TERM,
     /** The controlling terminal hung up. */
-    HUP("HUP"),
+    HUP,
     /** Stop request from the terminal, usually Ctrl+Z outside raw mode. */
-    TSTP("TSTP"),
+    TSTP,
     /** The process continued after a stop. */
-    CONT("CONT");
-
-    private final String signalName;
-
-    SignalKind(String signalName) {
-        this.signalName = signalName;
-    }
+    CONT;
 
     /** The name without the {@code SIG} prefix, as {@code sun.misc.Signal} takes it. */
     public String signalName() {
-        return signalName;
+        return name();
     }
 
     /** Whether the signal asks the program to end. */

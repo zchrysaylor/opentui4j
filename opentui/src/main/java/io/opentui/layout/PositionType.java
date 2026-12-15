@@ -21,11 +21,6 @@ public enum PositionType {
 
     /** The constant for a native value. */
     public static PositionType fromRaw(int raw) {
-        for (PositionType value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown PositionType " + raw);
+        return LayoutEnums.fromRaw(values(), PositionType::raw, raw, "PositionType");
     }
 }

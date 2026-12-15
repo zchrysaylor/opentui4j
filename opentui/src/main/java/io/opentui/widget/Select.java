@@ -3,7 +3,6 @@ package io.opentui.widget;
 import io.opentui.app.App;
 import io.opentui.app.Cx;
 import io.opentui.app.HandlerId;
-import io.opentui.app.Handlers;
 import io.opentui.input.KeyCode;
 import io.opentui.input.KeyEvent;
 import io.opentui.input.MouseButton;
@@ -29,10 +28,7 @@ import java.util.function.BiConsumer;
  * or Space choose. A click selects and chooses the option under the pointer; the wheel moves the selection.
  */
 public class Select extends Widget<Select> {
-    private final Handlers<Integer> changeHandlers = new Handlers<>();
-    private final Handlers<SelectOption> selectHandlers = new Handlers<>();
-    private List<SelectOption> options = List.of();
-    private int selected;
+    private final OptionList list = new OptionList();
     private int offset;
     private boolean showDescription = true;
     private boolean showScrollIndicator = true;
@@ -46,7 +42,7 @@ public class Select extends Widget<Select> {
     private Color selectedFg;
     private Color descriptionColor;
     private Color selectedDescriptionColor;
-    private Color indicatorColor;
+    private final Color indicatorColor;
     /** Rows the last paint showed, for paging before the first frame. */
     private int paintedHeight;
 
@@ -66,11 +62,9 @@ public class Select extends Widget<Select> {
     // ---- options ------------------------------------------------------------------------------------------------
 
     public Select options(List<SelectOption> options) {
-        this.options = List.copyOf(options);
-        selected = options.isEmpty() ? 0 : Math.clamp(selected, 0, this.options.size() - 1);
+        list.set(options);
         offset = 0;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Options with these names and no descriptions. */
@@ -79,13 +73,12 @@ public class Select extends Widget<Select> {
     }
 
     public List<SelectOption> options() {
-        return options;
+        return list.options();
     }
 
     public Select showDescription(boolean show) {
         showDescription = show;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public boolean isShowDescription() {
@@ -94,15 +87,13 @@ public class Select extends Widget<Select> {
 
     public Select showScrollIndicator(boolean show) {
         showScrollIndicator = show;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Whether a {@code ▶} marks the selected option. On by default. */
     public Select showSelectionIndicator(boolean show) {
         showIndicator = show;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Whether moving past either end wraps to the other. */
@@ -114,87 +105,78 @@ public class Select extends Widget<Select> {
     /** Blank rows between options. */
     public Select itemSpacing(int rows) {
         itemSpacing = Math.max(0, rows);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Selects an option without calling the change handlers. */
     public Select selectedIndex(int index) {
-        if (!options.isEmpty()) {
-            selected = Math.clamp(index, 0, options.size() - 1);
+        if (list.select(index)) {
             requestRender();
         }
         return this;
     }
 
     public int selectedIndex() {
-        return options.isEmpty() ? -1 : selected;
+        return list.selectedIndex();
     }
 
     public Optional<SelectOption> selectedOption() {
-        return options.isEmpty() ? Optional.empty() : Optional.of(options.get(selected));
+        return list.selectedOption();
     }
 
     // ---- colors -------------------------------------------------------------------------------------------------
 
     public Select fg(Color color) {
         fg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** The list background; transparent by default. */
     public Select listBg(Color color) {
         bg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Select focusedBg(Color color) {
         focusedBg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Select selectedBg(Color color) {
         selectedBg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Select selectedFg(Color color) {
         selectedFg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Select descriptionColor(Color color) {
         descriptionColor = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Select selectedDescriptionColor(Color color) {
         selectedDescriptionColor = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     // ---- callbacks ----------------------------------------------------------------------------------------------
 
     /** Called with the new index when the selection moves. */
     public HandlerId onChange(BiConsumer<Cx, Integer> handler) {
-        return changeHandlers.add(handler);
+        return list.onChange(handler);
     }
 
     /** Called with the option chosen with Enter, Space, or a click. */
     public HandlerId onSelect(BiConsumer<Cx, SelectOption> handler) {
-        return selectHandlers.add(handler);
+        return list.onSelect(handler);
     }
 
     @Override
     public boolean removeHandler(HandlerId id) {
-        return changeHandlers.remove(id) | selectHandlers.remove(id) | super.removeHandler(id);
+        return list.removeHandler(id) | super.removeHandler(id);
     }
 
     // ---- behavior -----------------------------------------------------------------------------------------------
@@ -214,21 +196,15 @@ public class Select extends Widget<Select> {
 
     /** Keeps the selection in view. */
     private void follow(int visible) {
-        int count = options.size();
-        if (selected < offset) {
-            offset = selected;
-        } else if (selected >= offset + visible) {
-            offset = selected - visible + 1;
-        }
-        offset = Math.clamp(offset, 0, Math.max(0, count - visible));
+        offset = OptionList.follow(list.selected(), offset, visible, list.size());
     }
 
     private void move(Cx cx, int delta, boolean wrap) {
-        int count = options.size();
+        int count = list.size();
         if (count == 0) {
             return;
         }
-        int next = selected + delta;
+        int next = list.selected() + delta;
         if (wrap && wrapSelection) {
             next = Math.floorMod(next, count);
         } else {
@@ -238,27 +214,19 @@ public class Select extends Widget<Select> {
     }
 
     private void moveTo(Cx cx, int index) {
-        if (options.isEmpty() || index == selected) {
+        // Checked before clamping, unlike TabSelect: an out-of-range index that clamps to the selection still notifies.
+        if (list.isEmpty() || index == list.selected()) {
             return;
         }
-        selected = Math.clamp(index, 0, options.size() - 1);
+        list.select(index);
         follow(visibleItems());
         requestRender();
-        changeHandlers.emit(cx, selected);
-    }
-
-    private void choose(Cx cx) {
-        if (!options.isEmpty()) {
-            selectHandlers.emit(cx, options.get(selected));
-        }
+        list.changed(cx);
     }
 
     @Override
     protected boolean handleKey(Cx cx, KeyEvent key) {
-        if (key.isRelease() || options.isEmpty()) {
-            return false;
-        }
-        if (!key.modifiers().withoutLocks().without(io.opentui.input.Modifiers.SHIFT).isEmpty()) {
+        if (!WidgetKeys.plainKey(key) || list.isEmpty()) {
             return false;
         }
         KeyCode code = key.code();
@@ -266,7 +234,7 @@ public class Select extends Widget<Select> {
             switch (character.codePoint()) {
                 case 'k' -> move(cx, -1, true);
                 case 'j' -> move(cx, 1, true);
-                case ' ' -> choose(cx);
+                case ' ' -> list.choose(cx);
                 default -> {
                     return false;
                 }
@@ -280,8 +248,8 @@ public class Select extends Widget<Select> {
                 case PAGE_UP -> move(cx, -visibleItems(), false);
                 case PAGE_DOWN -> move(cx, visibleItems(), false);
                 case HOME -> moveTo(cx, 0);
-                case END -> moveTo(cx, options.size() - 1);
-                case ENTER, LINE_FEED -> choose(cx);
+                case END -> moveTo(cx, list.size() - 1);
+                case ENTER, LINE_FEED -> list.choose(cx);
                 default -> {
                     return false;
                 }
@@ -293,7 +261,7 @@ public class Select extends Widget<Select> {
 
     @Override
     protected boolean handleMouse(Cx cx, MouseEvent event) {
-        if (options.isEmpty()) {
+        if (list.isEmpty()) {
             return false;
         }
         switch (event.kind()) {
@@ -304,11 +272,11 @@ public class Select extends Widget<Select> {
                 Rect rect = layout();
                 int row = event.y() - rect.y();
                 int index = offset + row / linesPerItem();
-                if (row < 0 || index >= options.size()) {
+                if (row < 0 || index >= list.size()) {
                     return false;
                 }
                 moveTo(cx, index);
-                choose(cx);
+                list.choose(cx);
                 return true;
             }
             case SCROLL_UP -> {
@@ -338,13 +306,14 @@ public class Select extends Widget<Select> {
         int lines = linesPerItem();
         int visible = Math.max(1, height / lines);
         follow(visible);
-        int count = options.size();
+        int count = list.size();
+        int selected = list.selected();
         int indicatorWidth = showIndicator ? 2 : 0;
         boolean scrollbar = showScrollIndicator && count > visible;
         int textWidth = Math.max(0, width - 1 - (scrollbar ? 1 : 0));
         for (int row = 0; row < visible && offset + row < count; row++) {
             int index = offset + row;
-            SelectOption option = options.get(index);
+            SelectOption option = list.get(index);
             int y = row * lines;
             boolean isSelected = index == selected;
             if (isSelected) {

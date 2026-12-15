@@ -37,10 +37,8 @@ public class RadioGroup extends RovingGroupView {
         public RadioGroupStore(String defaultValue, Orientation orientation) {
             super(new RadioGroupState(defaultValue, false, orientation));
             this.collection = new RovingCollection("RadioGroup", orientation);
-            collection.setPreferredTabStop(enabled -> enabled.stream()
-                    .filter(item -> item.value().equals(state().value())).findFirst().orElse(null));
             // The checked item is the preferred tab stop, so a selection change moves it.
-            subscribe(state -> collection.refresh());
+            GroupSupport.preferValue(collection, this, RadioGroupState::value);
         }
 
         public static RadioGroupStore controlled(String value, Orientation orientation) {
@@ -113,11 +111,7 @@ public class RadioGroup extends RovingGroupView {
     public RadioGroup(App app, RadioGroupStore store) {
         super(app, store.collection());
         this.store = store;
-        if (store.state().orientation() == Orientation.HORIZONTAL) {
-            row();
-        } else {
-            column();
-        }
+        GroupSupport.applyOrientation(this, store.state().orientation(), false);
     }
 
     public RadioGroupStore store() {

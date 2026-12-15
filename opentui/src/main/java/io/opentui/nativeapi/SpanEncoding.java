@@ -4,40 +4,78 @@ import io.opentui.style.Span;
 import io.opentui.style.Style;
 import io.opentui.sys.OpenTuiConstants;
 import io.opentui.sys.OpenTuiStructs.OtStyledTextChunk;
-import java.io.ByteArrayOutputStream;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
-import java.util.ArrayList;
+import java.lang.foreign.SegmentAllocator;
 import java.util.List;
 
-/** Styled spans encoded as text bytes, {@code ot_styled_text_chunk} records, and a URL pool. */
+/** Styled spans encoded directly into native segments for text bytes, {@code ot_styled_text_chunk}s, and URL bytes. */
 final class SpanEncoding {
-    final byte[] bytes;
+    final MemorySegment bytes;
+    final int byteLength;
     final MemorySegment chunks;
     final int chunkCount;
-    final byte[] urls;
+    final MemorySegment urls;
+    final int urlLength;
 
-    private SpanEncoding(byte[] bytes, MemorySegment chunks, int chunkCount, byte[] urls) {
+    private SpanEncoding(MemorySegment bytes, int byteLength, MemorySegment chunks, int chunkCount,
+            MemorySegment urls, int urlLength) {
         this.bytes = bytes;
+        this.byteLength = byteLength;
         this.chunks = chunks;
         this.chunkCount = chunkCount;
         this.urls = urls;
+        this.urlLength = urlLength;
     }
 
-    static SpanEncoding encode(Arena arena, List<Span> spans, boolean links) {
-        ByteArrayOutputStream text = new ByteArrayOutputStream();
-        ByteArrayOutputStream urls = new ByteArrayOutputStream();
-        List<Span> kept = new ArrayList<>();
-        for (Span span : spans) {
-            // Native code requires a positive byte count for every chunk.
-            if (!span.text().isEmpty()) {
-                kept.add(span);
-            }
+    static SpanEncoding encode(SegmentAllocator allocator, List<Span> spans, boolean links) {
+        int n = spans.size();
+        if (n == 0) {
+            return new SpanEncoding(Native.EMPTY_SEGMENT, 0, OtStyledTextChunk.allocateArray(allocator, 1), 0,
+                    Native.EMPTY_SEGMENT, 0);
         }
-        MemorySegment chunks = OtStyledTextChunk.allocateArray(arena, Math.max(1, kept.size()));
-        for (int i = 0; i < kept.size(); i++) {
-            Span span = kept.get(i);
+        Span[] keptSpans = new Span[n];
+        byte[][] keptText = new byte[n][];
+        byte[][] keptUrls = null;
+        int keptCount = 0;
+        int totalTextBytes = 0;
+        int totalUrlBytes = 0;
+
+        for (int i = 0; i < n; i++) {
+            Span span = spans.get(i);
+            // Native code requires a positive byte count for every chunk.
+            if (span.text().isEmpty()) {
+                continue;
+            }
             byte[] content = Native.utf8(span.text());
+            keptSpans[keptCount] = span;
+            keptText[keptCount] = content;
+            totalTextBytes += content.length;
+            if (links) {
+                String url = span.style().link();
+                if (url != null && !url.isEmpty()) {
+                    if (keptUrls == null) {
+                        keptUrls = new byte[n][];
+                    }
+                    byte[] encodedUrl = Native.utf8(url);
+                    keptUrls[keptCount] = encodedUrl;
+                    totalUrlBytes += encodedUrl.length;
+                }
+            }
+            keptCount++;
+        }
+
+        MemorySegment chunks = OtStyledTextChunk.allocateArray(allocator, Math.max(1, keptCount));
+        if (keptCount == 0) {
+            return new SpanEncoding(Native.EMPTY_SEGMENT, 0, chunks, 0, Native.EMPTY_SEGMENT, 0);
+        }
+        MemorySegment textSeg = totalTextBytes > 0 ? allocator.allocate(totalTextBytes, 8) : Native.EMPTY_SEGMENT;
+        MemorySegment urlSeg = totalUrlBytes > 0 ? allocator.allocate(totalUrlBytes, 8) : Native.EMPTY_SEGMENT;
+        int textPos = 0;
+        int urlPos = 0;
+
+        for (int i = 0; i < keptCount; i++) {
+            Span span = keptSpans[i];
+            byte[] content = keptText[i];
             MemorySegment chunk = OtStyledTextChunk.slice(chunks, i);
             Style style = span.style();
             int flags = 0;
@@ -51,17 +89,18 @@ final class SpanEncoding {
                 flags |= OpenTuiConstants.OT_SCENE_TEXT_BACKGROUND;
                 Native.color(chunk, OtStyledTextChunk.BACKGROUND_OFFSET, style.bg());
             }
-            String url = style.link();
-            if (links && url != null && !url.isEmpty()) {
-                byte[] encoded = Native.utf8(url);
+            if (keptUrls != null && keptUrls[i] != null) {
+                byte[] encodedUrl = keptUrls[i];
                 flags |= OpenTuiConstants.OT_SCENE_TEXT_LINK;
-                chunk.set(Native.U32, OtStyledTextChunk.LINK_OFFSET_OFFSET, urls.size());
-                chunk.set(Native.U32, OtStyledTextChunk.LINK_BYTE_COUNT_OFFSET, encoded.length);
-                urls.writeBytes(encoded);
+                chunk.set(Native.U32, OtStyledTextChunk.LINK_OFFSET_OFFSET, urlPos);
+                chunk.set(Native.U32, OtStyledTextChunk.LINK_BYTE_COUNT_OFFSET, encodedUrl.length);
+                MemorySegment.copy(encodedUrl, 0, urlSeg, Native.U8, urlPos, encodedUrl.length);
+                urlPos += encodedUrl.length;
             }
             chunk.set(Native.U32, OtStyledTextChunk.FLAGS_OFFSET, flags);
-            text.writeBytes(content);
+            MemorySegment.copy(content, 0, textSeg, Native.U8, textPos, content.length);
+            textPos += content.length;
         }
-        return new SpanEncoding(text.toByteArray(), chunks, kept.size(), urls.toByteArray());
+        return new SpanEncoding(textSeg, totalTextBytes, chunks, keptCount, urlSeg, totalUrlBytes);
     }
 }

@@ -22,11 +22,6 @@ public enum FlexDirection {
 
     /** The constant for a native value. */
     public static FlexDirection fromRaw(int raw) {
-        for (FlexDirection value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown FlexDirection " + raw);
+        return LayoutEnums.fromRaw(values(), FlexDirection::raw, raw, "FlexDirection");
     }
 }

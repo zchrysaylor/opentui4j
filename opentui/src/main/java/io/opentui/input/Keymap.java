@@ -75,16 +75,8 @@ public final class Keymap<A> {
         if (key.isRelease()) {
             return Optional.empty();
         }
-        A exact = entries.get(Shortcut.of(key));
-        if (exact != null) {
-            return Optional.of(exact);
-        }
-        for (Map.Entry<Shortcut, A> entry : entries.entrySet()) {
-            if (entry.getKey().matches(key)) {
-                return Optional.of(entry.getValue());
-            }
-        }
-        return Optional.empty();
+        // Shortcut.matches is equality of normalized shortcuts, so the map lookup is the whole match.
+        return Optional.ofNullable(entries.get(Shortcut.of(key)));
     }
 
     /** The action bound to exactly this shortcut. */

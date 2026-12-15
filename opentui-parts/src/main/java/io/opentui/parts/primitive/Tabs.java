@@ -1,16 +1,11 @@
 package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
-import io.opentui.app.Cx;
-import io.opentui.input.KeyEvent;
 import io.opentui.parts.Orientation;
 import io.opentui.parts.PartView;
 import io.opentui.parts.PressDetails;
-import io.opentui.parts.Pressable;
 import io.opentui.parts.RovingCollection;
 import io.opentui.parts.RovingGroupView;
-import io.opentui.parts.RovingItemSupport;
-import io.opentui.parts.RovingMember;
 import io.opentui.parts.Store;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -66,9 +61,7 @@ public final class Tabs {
         public TabsStore(String defaultValue, ActivationMode activationMode, Orientation orientation) {
             super(new TabsState(defaultValue, activationMode, orientation, false));
             collection = new RovingCollection("Tabs", orientation);
-            collection.setPreferredTabStop(enabled -> enabled.stream()
-                    .filter(item -> item.value().equals(state().value())).findFirst().orElse(null));
-            subscribe(state -> collection.refresh());
+            GroupSupport.preferValue(collection, this, TabsState::value);
         }
 
         public static TabsStore controlled(String value, ActivationMode activationMode, Orientation orientation) {
@@ -154,11 +147,7 @@ public final class Tabs {
         public Root(App app, TabsStore store) {
             super(app, store.collection());
             this.store = store;
-            if (store.state().orientation() == Orientation.VERTICAL) {
-                row();
-            } else {
-                column();
-            }
+            GroupSupport.applyOrientation(this, store.state().orientation(), true);
         }
 
         public TabsStore store() {
@@ -201,11 +190,7 @@ public final class Tabs {
         public List(App app, Root root) {
             super(app);
             this.root = Objects.requireNonNull(root, "root");
-            if (root.state().orientation() == Orientation.VERTICAL) {
-                column();
-            } else {
-                row();
-            }
+            GroupSupport.applyOrientation(this, root.state().orientation(), false);
         }
 
         public Root root() {
@@ -214,10 +199,9 @@ public final class Tabs {
     }
 
     /** One tab: selects its value on press, and in automatic mode when navigated to. */
-    public static class Tab extends Pressable<Tab> implements RovingMember {
+    public static class Tab extends RovingPressable<Tab> {
         private final Root root;
         private final String value;
-        private final RovingItemSupport roving;
         private final TabStore tabStore;
         private boolean ownDisabled;
         private boolean focusedState;
@@ -232,7 +216,7 @@ public final class Tabs {
             this.value = Objects.requireNonNull(value, "value");
             this.ownDisabled = disabled;
             this.tabStore = new TabStore(new TabState(false, disabled, false, false));
-            this.roving = new RovingItemSupport(this, root.collection(), value, disabled, this::publish);
+            joinRoving(root.collection(), value, disabled, this::publish);
             if (!disabled) {
                 root.store().initialize(value);
             }
@@ -241,12 +225,9 @@ public final class Tabs {
         }
 
         private void publish() {
-            if (tabStore == null) {
-                return;
-            }
             boolean disabled = ownDisabled || root.store().state().disabled();
             TabState next = new TabState(root.store().isSelected(value), disabled, !disabled && focusedState,
-                    roving != null && roving.isTabbable());
+                    rovingTabbable());
             tabStore.set(next);
             syncPressable();
         }
@@ -269,7 +250,7 @@ public final class Tabs {
 
         public Tab disabled(boolean disabled) {
             ownDisabled = disabled;
-            roving.setDisabled(disabled);
+            setRovingDisabled(disabled);
             publish();
             return this;
         }
@@ -280,24 +261,15 @@ public final class Tabs {
         }
 
         @Override
-        public RovingCollection.ItemRegistration registration() {
-            return roving.registration();
-        }
-
-        @Override
         protected void handlePress(PressDetails details) {
             root.store().requestValue(value, details);
         }
 
         @Override
-        protected boolean handleUnclaimedKey(Cx cx, KeyEvent key) {
-            return roving.collection().directionFor(key).map(direction -> {
-                var target = roving.collection().navigate(roving.registration(), direction);
-                if (root.store().state().activationMode() == ActivationMode.AUTOMATIC) {
-                    target.ifPresent(item -> root.store().requestValue(item.value(), PressDetails.KEYBOARD));
-                }
-                return target.isPresent();
-            }).orElse(false);
+        void onNavigated(RovingCollection.ItemRegistration target) {
+            if (root.store().state().activationMode() == ActivationMode.AUTOMATIC) {
+                root.store().requestValue(target.value(), PressDetails.KEYBOARD);
+            }
         }
 
         @Override
@@ -306,32 +278,9 @@ public final class Tabs {
         }
 
         @Override
-        protected boolean pressableTabbable() {
-            return roving != null && roving.isTabbable();
-        }
-
-        @Override
-        protected void onFocusRequested() {
-            roving.focusRequested();
-        }
-
-        @Override
-        protected void handleFocusChange(Cx cx, boolean focused) {
-            super.handleFocusChange(cx, focused);
-            roving.focusChanged(focused);
-            focusedState = focused && isFocused();
+        void onFocusedStateChanged(boolean focused) {
+            focusedState = focused;
             publish();
-        }
-
-        @Override
-        protected void onVisibilityChanged(boolean visible, boolean hadFocus) {
-            roving.visibilityChanged(hadFocus);
-        }
-
-        @Override
-        protected void onDestroy() {
-            roving.destroyed();
-            super.onDestroy();
         }
     }
 

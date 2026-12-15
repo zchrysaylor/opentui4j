@@ -50,54 +50,53 @@ function safeIdent(name) {
   return JAVA_KEYWORDS.has(name) ? `${name}_` : name;
 }
 
-function abiTypeToJava(t) {
-  switch (t) {
-    case "ptr":
-    case "buffer":
-      return "MemorySegment";
-    case "u8":
-      return "byte";
-    case "u16":
-      return "short";
-    case "i32":
-    case "u32":
-      return "int";
-    case "i64":
-    case "u64":
-      return "long";
-    case "f32":
-      return "float";
-    case "f64":
-      return "double";
-    case "void":
-      return "void";
-    default:
-      throw new Error(`Unsupported ABI type: ${t}`);
+/**
+ * One table for every ABI scalar type: its Java type, FFM layout for downcalls/upcalls, GraalVM foreign
+ * canonical name, and (for struct fields) the unaligned accessor constant and element stride in bytes.
+ */
+const POINTER = { java: "MemorySegment", layout: "ValueLayout.ADDRESS", foreign: "void*" };
+const ABI_TYPES = {
+  ptr: POINTER,
+  buffer: POINTER,
+  void: { java: "void", layout: null, foreign: "void" },
+  u8: { java: "byte", layout: "ValueLayout.JAVA_BYTE", foreign: "jbyte", accessor: "U8", stride: 1 },
+  u16: { java: "short", layout: "ValueLayout.JAVA_SHORT", foreign: "jshort", accessor: "U16", stride: 2 },
+  i32: { java: "int", layout: "ValueLayout.JAVA_INT", foreign: "jint", accessor: "I32", stride: 4 },
+  u32: { java: "int", layout: "ValueLayout.JAVA_INT", foreign: "jint", accessor: "I32", stride: 4 },
+  i64: { java: "long", layout: "ValueLayout.JAVA_LONG", foreign: "jlong", accessor: "I64", stride: 8 },
+  u64: { java: "long", layout: "ValueLayout.JAVA_LONG", foreign: "jlong", accessor: "I64", stride: 8 },
+  f32: { java: "float", layout: "ValueLayout.JAVA_FLOAT", foreign: "jfloat", accessor: "F32", stride: 4 },
+  f64: { java: "double", layout: "ValueLayout.JAVA_DOUBLE", foreign: "jdouble", accessor: "F64", stride: 8 },
+};
+
+function abiType(t) {
+  const entry = ABI_TYPES[t];
+  if (!entry) {
+    throw new Error(`Unsupported ABI type: ${t}`);
   }
+  return entry;
 }
 
-function abiTypeToLayout(t) {
-  switch (t) {
-    case "ptr":
-    case "buffer":
-      return "ValueLayout.ADDRESS";
-    case "u8":
-      return "ValueLayout.JAVA_BYTE";
-    case "u16":
-      return "ValueLayout.JAVA_SHORT";
-    case "i32":
-    case "u32":
-      return "ValueLayout.JAVA_INT";
-    case "i64":
-    case "u64":
-      return "ValueLayout.JAVA_LONG";
-    case "f32":
-      return "ValueLayout.JAVA_FLOAT";
-    case "f64":
-      return "ValueLayout.JAVA_DOUBLE";
-    default:
-      throw new Error(`Unsupported ABI layout type: ${t}`);
+/** The Java {@code FunctionDescriptor} expression for a downcall or callback signature. */
+function descriptor(sig) {
+  const args = sig.args.map((a) => abiType(a).layout);
+  return sig.returns === "void"
+    ? `FunctionDescriptor.ofVoid(${args.join(", ")})`
+    : `FunctionDescriptor.of(${[abiType(sig.returns).layout, ...args].join(", ")})`;
+}
+
+/** Distinct GraalVM foreign signatures, in first-seen order. */
+function uniqueSigs(sigs) {
+  const unique = new Map();
+  for (const sig of sigs) {
+    const returnType = abiType(sig.returns).foreign;
+    const parameterTypes = sig.args.map((a) => abiType(a).foreign);
+    const key = `${returnType}(${parameterTypes.join(",")})`;
+    if (!unique.has(key)) {
+      unique.set(key, { returnType, parameterTypes });
+    }
   }
+  return [...unique.values()];
 }
 
 // ---------------------------------------------------------------------------
@@ -179,39 +178,22 @@ function abiTypeToLayout(t) {
     }
     lines.push("");
 
-    lines.push(`        public static MemorySegment init(MemorySegment seg) {`);
-    lines.push(`            seg.fill((byte) 0);`);
-    if (hasStructSize) {
-      lines.push(`            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);`);
-    }
-    if (hasAbiVersion) {
-      lines.push(`            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);`);
-    }
-    lines.push(`            return seg;`);
-    lines.push(`        }`);
-    lines.push("");
-
-    lines.push(`        public static MemorySegment allocate(SegmentAllocator allocator) {`);
-    lines.push(`            return init(allocator.allocate(SIZE, ALIGNMENT));`);
-    lines.push(`        }`);
-    lines.push("");
-
-    lines.push(`        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {`);
-    lines.push(`            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);`);
-    if (hasStructSize || hasAbiVersion) {
-      lines.push(`            for (long i = 0; i < count; i++) {`);
-      lines.push(`                init(slice(array, i));`);
-      lines.push(`            }`);
-    } else {
-      lines.push(`            array.fill((byte) 0);`);
-    }
-    lines.push(`            return array;`);
-    lines.push(`        }`);
-    lines.push("");
-
-    lines.push(`        public static MemorySegment slice(MemorySegment array, long index) {`);
-    lines.push(`            return array.asSlice(index * SIZE, SIZE);`);
-    lines.push(`        }`);
+    const header = [
+      ...(hasStructSize ? ["seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);"] : []),
+      ...(hasAbiVersion ? ["seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);"] : []),
+    ];
+    lines.push(
+      header.length === 0
+        ? `        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }`
+        : `        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); ${header.join(" ")} return seg; }`
+    );
+    lines.push(`        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }`);
+    lines.push(
+      header.length === 0
+        ? `        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }`
+        : `        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }`
+    );
+    lines.push(`        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }`);
     lines.push("");
 
     for (const [fieldName, info] of Object.entries(layout.fields)) {
@@ -219,33 +201,23 @@ function abiTypeToLayout(t) {
       const offsetConst = fieldName.toUpperCase() + "_OFFSET";
       const t = info.type;
 
-      if (t === "u8") {
-        lines.push(`        public static byte ${methodBase}(MemorySegment seg) { return seg.get(U8, ${offsetConst}); }`);
-        lines.push(`        public static void ${methodBase}(MemorySegment seg, byte v) { seg.set(U8, ${offsetConst}, v); }`);
-      } else if (t === "u16") {
-        lines.push(`        public static short ${methodBase}(MemorySegment seg) { return seg.get(U16, ${offsetConst}); }`);
-        lines.push(`        public static void ${methodBase}(MemorySegment seg, short v) { seg.set(U16, ${offsetConst}, v); }`);
-      } else if (t === "i32" || t === "u32") {
-        lines.push(`        public static int ${methodBase}(MemorySegment seg) { return seg.get(I32, ${offsetConst}); }`);
-        lines.push(`        public static void ${methodBase}(MemorySegment seg, int v) { seg.set(I32, ${offsetConst}, v); }`);
-      } else if (t === "i64" || t === "u64") {
-        lines.push(`        public static long ${methodBase}(MemorySegment seg) { return seg.get(I64, ${offsetConst}); }`);
-        lines.push(`        public static void ${methodBase}(MemorySegment seg, long v) { seg.set(I64, ${offsetConst}, v); }`);
-      } else if (t === "f32") {
-        lines.push(`        public static float ${methodBase}(MemorySegment seg) { return seg.get(F32, ${offsetConst}); }`);
-        lines.push(`        public static void ${methodBase}(MemorySegment seg, float v) { seg.set(F32, ${offsetConst}, v); }`);
-      } else if (t === "f64") {
-        lines.push(`        public static double ${methodBase}(MemorySegment seg) { return seg.get(F64, ${offsetConst}); }`);
-        lines.push(`        public static void ${methodBase}(MemorySegment seg, double v) { seg.set(F64, ${offsetConst}, v); }`);
-      } else if (t.startsWith("[")) {
-        const match = /^\[(\d+)\](.+)$/.exec(t);
-        const count = Number(match[1]);
-        const elemType = match[2];
+      const arrayMatch = /^\[(\d+)\](.+)$/.exec(t);
+      const scalar = ABI_TYPES[t];
+      if (scalar?.accessor) {
+        const { java, accessor } = scalar;
+        lines.push(`        public static ${java} ${methodBase}(MemorySegment seg) { return seg.get(${accessor}, ${offsetConst}); }`);
+        lines.push(`        public static void ${methodBase}(MemorySegment seg, ${java} v) { seg.set(${accessor}, ${offsetConst}, v); }`);
+      } else if (arrayMatch) {
+        const count = Number(arrayMatch[1]);
+        const elemType = arrayMatch[2];
+        const elem = ABI_TYPES[elemType];
         lines.push(`        public static MemorySegment ${methodBase}(MemorySegment seg) { return seg.asSlice(${offsetConst}, ${info.size}L); }`);
-        if (elemType === "u16") {
-          lines.push(`        public static short ${methodBase}At(MemorySegment seg, int i) { return seg.get(U16, ${offsetConst} + (long) i * 2L); }`);
-          lines.push(`        public static void ${methodBase}At(MemorySegment seg, int i, short v) { seg.set(U16, ${offsetConst} + (long) i * 2L, v); }`);
-          if (count === 4) {
+        if (elem?.accessor) {
+          const { java, accessor, stride } = elem;
+          const at = stride === 1 ? `${offsetConst} + i` : `${offsetConst} + (long) i * ${stride}L`;
+          lines.push(`        public static ${java} ${methodBase}At(MemorySegment seg, int i) { return seg.get(${accessor}, ${at}); }`);
+          lines.push(`        public static void ${methodBase}At(MemorySegment seg, int i, ${java} v) { seg.set(${accessor}, ${at}, v); }`);
+          if (elemType === "u16" && count === 4) {
             lines.push(`        public static void ${methodBase}(MemorySegment seg, short w0, short w1, short w2, short w3) {`);
             lines.push(`            seg.set(U16, ${offsetConst}, w0);`);
             lines.push(`            seg.set(U16, ${offsetConst} + 2L, w1);`);
@@ -253,18 +225,6 @@ function abiTypeToLayout(t) {
             lines.push(`            seg.set(U16, ${offsetConst} + 6L, w3);`);
             lines.push(`        }`);
           }
-        } else if (elemType === "u32") {
-          lines.push(`        public static int ${methodBase}At(MemorySegment seg, int i) { return seg.get(I32, ${offsetConst} + (long) i * 4L); }`);
-          lines.push(`        public static void ${methodBase}At(MemorySegment seg, int i, int v) { seg.set(I32, ${offsetConst} + (long) i * 4L, v); }`);
-        } else if (elemType === "f32") {
-          lines.push(`        public static float ${methodBase}At(MemorySegment seg, int i) { return seg.get(F32, ${offsetConst} + (long) i * 4L); }`);
-          lines.push(`        public static void ${methodBase}At(MemorySegment seg, int i, float v) { seg.set(F32, ${offsetConst} + (long) i * 4L, v); }`);
-        } else if (elemType === "f64") {
-          lines.push(`        public static double ${methodBase}At(MemorySegment seg, int i) { return seg.get(F64, ${offsetConst} + (long) i * 8L); }`);
-          lines.push(`        public static void ${methodBase}At(MemorySegment seg, int i, double v) { seg.set(F64, ${offsetConst} + (long) i * 8L, v); }`);
-        } else if (elemType === "u8") {
-          lines.push(`        public static byte ${methodBase}At(MemorySegment seg, int i) { return seg.get(U8, ${offsetConst} + i); }`);
-          lines.push(`        public static void ${methodBase}At(MemorySegment seg, int i, byte v) { seg.set(U8, ${offsetConst} + i, v); }`);
         } else {
           const elemClass = toPascalCase(elemType);
           lines.push(`        public static MemorySegment ${methodBase}At(MemorySegment seg, int i) { return seg.asSlice(${offsetConst} + (long) i * ${elemClass}.SIZE, ${elemClass}.SIZE); }`);
@@ -299,7 +259,7 @@ function abiTypeToLayout(t) {
     "import java.lang.invoke.MethodHandle;",
     "",
     "/**",
-    " * Raw Java 27 FFM downcall bindings for all 293 C ABI functions in {@code opentui.h}.",
+    ` * Raw Java 27 FFM downcall bindings for all ${Object.keys(abi.nativeSymbols).length} C ABI functions in {@code opentui.h}.`,
     " */",
     "public final class OpenTuiSymbols {",
     "    private static final Linker LINKER = Linker.nativeLinker();",
@@ -313,41 +273,76 @@ function abiTypeToLayout(t) {
     "        return LINKER.downcallHandle(addr, descriptor);",
     "    }",
     "",
+    "    private static RuntimeException rethrow(Throwable t) {",
+    "        if (t instanceof RuntimeException re) return re;",
+    "        if (t instanceof Error e) throw e;",
+    "        return new RuntimeException(t);",
+    "    }",
+    "",
   ];
 
-  // Emit lazy Holder-backed or static MethodHandles and static wrapper methods
-  // Using a nested static Holder ensures class loading OpenTuiSymbols doesn't fail before library path is configured.
-  lines.push("    private static final class Handles {");
-  for (const [symName, sig] of Object.entries(abi.nativeSymbols)) {
-    const retLayout = sig.returns === "void" ? null : abiTypeToLayout(sig.returns);
-    const argLayouts = sig.args.map(abiTypeToLayout);
-    const desc =
-      retLayout === null
-        ? `FunctionDescriptor.ofVoid(${argLayouts.join(", ")})`
-        : argLayouts.length === 0
-          ? `FunctionDescriptor.of(${retLayout})`
-          : `FunctionDescriptor.of(${retLayout}, ${argLayouts.join(", ")})`;
-    lines.push(`        static final MethodHandle ${symName} = downcall("${symName}", ${desc});`);
+  // Group symbols into lazy Initialization-on-Demand Holder classes by subsystem so apps only bind the FFM downcall
+  // stubs they actually call (cutting JVM cold-start latency sharply while keeping MethodHandle constants JIT-inlined
+  // and GraalVM Native Image runtime-initialization metadata exact).
+  function holderClassFor(symName) {
+    if (symName.startsWith("ot_context_")) return "ContextHandles";
+    if (symName.startsWith("ot_scene_")) {
+      if (symName.includes("text")) return "SceneTextHandles";
+      if (symName.includes("scroll")) return "SceneScrollHandles";
+      if (/(slider|arrow|editor|image|crop|video)/.test(symName)) return "SceneWidgetHandles";
+      return "SceneHandles";
+    }
+    if (symName.startsWith("ot_session_")) {
+      if (/(split|set_screen|sync_detached)/.test(symName)) return "SessionSplitHandles";
+      if (/(image|kitty)/.test(symName)) return "SessionImageHandles";
+      return "SessionHandles";
+    }
+    if (symName.startsWith("ot_buffer_")) return "BufferHandles";
+    if (symName.startsWith("ot_text_buffer_")) return "TextBufferHandles";
+    if (symName.startsWith("ot_edit_")) return "EditBufferHandles";
+    if (symName.startsWith("ot_editor_")) return "EditorViewHandles";
+    if (symName.startsWith("ot_syntax_")) return "SyntaxHandles";
+    if (symName.startsWith("ot_markdown_")) return "MarkdownHandles";
+    if (symName.startsWith("ot_image_")) return "ImageHandles";
+    if (symName.startsWith("ot_video_")) return "VideoHandles";
+    if (symName.startsWith("ot_audio_")) return "AudioHandles";
+    if (symName.startsWith("ot_embedded_")) return "EmbeddedHandles";
+    if (symName.startsWith("ot_clipboard_")) return "ClipboardHandles";
+    if (symName.startsWith("ot_unicode_")) return "UnicodeHandles";
+    if (symName.startsWith("ot_terminal_")) return "TerminalHandles";
+    return "OtherHandles";
   }
-  lines.push("    }");
-  lines.push("");
+
+  const holderGroups = new Map();
+  for (const [symName, sig] of Object.entries(abi.nativeSymbols)) {
+    const holder = holderClassFor(symName);
+    let group = holderGroups.get(holder);
+    if (!group) {
+      group = [];
+      holderGroups.set(holder, group);
+    }
+    group.push([symName, sig]);
+  }
+  const holderNames = [...holderGroups.keys()];
+
+  for (const [holder, entries] of holderGroups.entries()) {
+    lines.push(`    private static final class ${holder} {`);
+    for (const [symName, sig] of entries) {
+      lines.push(`        static final MethodHandle ${symName} = downcall("${symName}", ${descriptor(sig)});`);
+    }
+    lines.push("    }");
+    lines.push("");
+  }
 
   for (const [symName, sig] of Object.entries(abi.nativeSymbols)) {
-    const javaRet = abiTypeToJava(sig.returns);
-    const params = sig.args.map((a, i) => `${abiTypeToJava(a)} a${i}`).join(", ");
+    const holder = holderClassFor(symName);
+    const javaRet = abiType(sig.returns).java;
+    const params = sig.args.map((a, i) => `${abiType(a).java} a${i}`).join(", ");
     const argNames = sig.args.map((_, i) => `a${i}`).join(", ");
+    const call = `${holder}.${symName}.invokeExact(${argNames});`;
+    const body = javaRet === "void" ? call : `return (${javaRet}) ${call}`;
     lines.push(`    public static ${javaRet} ${symName}(${params}) {`);
-    lines.push("        try {");
-    if (javaRet === "void") {
-      lines.push(`            Handles.${symName}.invokeExact(${argNames});`);
-    } else {
-      lines.push(`            return (${javaRet}) Handles.${symName}.invokeExact(${argNames});`);
-    }
-    lines.push("        } catch (Throwable t) {");
-    lines.push("            if (t instanceof RuntimeException re) throw re;");
-    lines.push("            if (t instanceof Error e) throw e;");
-    lines.push("            throw new RuntimeException(t);");
-    lines.push("        }");
+    lines.push(`        try { ${body} } catch (Throwable t) { throw rethrow(t); }`);
     lines.push("    }");
     lines.push("");
   }
@@ -357,97 +352,60 @@ function abiTypeToLayout(t) {
   lines.push("    public static final class CallbackDescriptors {");
   lines.push("        private CallbackDescriptors() {}");
   for (const [cbName, sig] of Object.entries(abi.nativeCallbacks)) {
-    const retLayout = sig.returns === "void" ? null : abiTypeToLayout(sig.returns);
-    const argLayouts = sig.args.map(abiTypeToLayout);
-    const desc =
-      retLayout === null
-        ? `FunctionDescriptor.ofVoid(${argLayouts.join(", ")})`
-        : `FunctionDescriptor.of(${retLayout}, ${argLayouts.join(", ")})`;
-    lines.push(`        public static final FunctionDescriptor ${cbName.toUpperCase()} = ${desc};`);
+    lines.push(`        public static final FunctionDescriptor ${cbName.toUpperCase()} = ${descriptor(sig)};`);
   }
   lines.push("    }");
 
   lines.push("}", "");
   writeFileSync(resolve(outDir, "OpenTuiSymbols.java"), lines.join("\n"));
+
+  // Expose holder class names to the GraalVM Native Image metadata block below.
+  globalThis.__opentuiHolderClasses = holderNames.map((h) => `io.opentui.sys.OpenTuiSymbols$${h}`);
 }
 
 // ---------------------------------------------------------------------------
 // 4. GraalVM Native Image reachability-metadata.json & native-image.properties
 // ---------------------------------------------------------------------------
 {
-  function abiTypeToForeignCanonical(t) {
-    switch (t) {
-      case "ptr":
-      case "buffer":
-        return "void*";
-      case "u8":
-        return "jbyte";
-      case "u16":
-        return "jshort";
-      case "i32":
-      case "u32":
-        return "jint";
-      case "i64":
-      case "u64":
-        return "jlong";
-      case "f32":
-        return "jfloat";
-      case "f64":
-        return "jdouble";
-      case "void":
-        return "void";
-      default:
-        throw new Error(`Unsupported ABI type for GraalVM foreign metadata: ${t}`);
-    }
-  }
-
-  const downcallMap = new Map();
-  for (const sig of Object.values(abi.nativeSymbols)) {
-    const returnType = abiTypeToForeignCanonical(sig.returns);
-    const parameterTypes = sig.args.map(abiTypeToForeignCanonical);
-    const key = `${returnType}(${parameterTypes.join(",")})`;
-    if (!downcallMap.has(key)) {
-      downcallMap.set(key, { returnType, parameterTypes });
-    }
-  }
-
-  const upcallMap = new Map();
-  for (const sig of Object.values(abi.nativeCallbacks)) {
-    const returnType = abiTypeToForeignCanonical(sig.returns);
-    const parameterTypes = sig.args.map(abiTypeToForeignCanonical);
-    const key = `${returnType}(${parameterTypes.join(",")})`;
-    if (!upcallMap.has(key)) {
-      upcallMap.set(key, { returnType, parameterTypes });
-    }
-  }
-
   const niDir = resolve(
     rootDir,
     "opentui-sys/src/main/resources/META-INF/native-image/io.opentui/opentui-sys"
   );
   mkdirSync(niDir, { recursive: true });
 
-  const metadata = {
-    foreign: {
-      downcalls: [...downcallMap.values()],
-      upcalls: [...upcallMap.values()],
-    },
-    resources: [
-      { glob: "META-INF/opentui/opentui.h" },
-      { glob: "META-INF/opentui/native/**" },
-    ],
-  };
+  // One signature object per line keeps the file reviewable; JSON.parse sees the same document as before.
+  const signatures = (sigs) => uniqueSigs(sigs).map((sig) => `      ${JSON.stringify(sig)}`).join(",\n");
+  const metadata = [
+    "{",
+    '  "foreign": {',
+    '    "downcalls": [',
+    signatures(Object.values(abi.nativeSymbols)),
+    "    ],",
+    '    "upcalls": [',
+    signatures(Object.values(abi.nativeCallbacks)),
+    "    ]",
+    "  },",
+    '  "resources": [',
+    '    { "glob": "META-INF/opentui/opentui.h" },',
+    '    { "glob": "META-INF/opentui/native/**" }',
+    "  ]",
+    "}",
+    "",
+  ].join("\n");
 
-  writeFileSync(
-    resolve(niDir, "reachability-metadata.json"),
-    JSON.stringify(metadata, null, 2) + "\n"
-  );
+  writeFileSync(resolve(niDir, "reachability-metadata.json"), metadata);
+
+  const runtimeInitClasses = [
+    "io.opentui.sys.OpenTuiLibrary",
+    ...globalThis.__opentuiHolderClasses,
+    "io.opentui.sys.OpenTuiCallbacks",
+  ].join(",");
 
   writeFileSync(
     resolve(niDir, "native-image.properties"),
     [
       "# Generated by scripts/generate-abi.mjs. Do not edit manually.",
-      "Args = -H:+UnlockExperimentalVMOptions -H:+ForeignAPISupport --enable-native-access=ALL-UNNAMED --initialize-at-run-time=io.opentui.sys.OpenTuiLibrary,io.opentui.sys.OpenTuiSymbols$Handles,io.opentui.sys.OpenTuiCallbacks",
+      `Args = -H:+UnlockExperimentalVMOptions -H:+ForeignAPISupport --enable-native-access=ALL-UNNAMED --initialize-at-run-time=${runtimeInitClasses}`,
       "",
     ].join("\n")
   );

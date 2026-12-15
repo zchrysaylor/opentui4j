@@ -58,7 +58,6 @@
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-resources-plugin</artifactId>
-                        <version>3.3.1</version>
                         <executions>
                             <execution>
                                 <id>bundle-opentui-native</id>
@@ -98,9 +97,6 @@
                             <imageName>${native.imageName}</imageName>
                             <mainClass>${example.main}</mainClass>
                             <fallback>false</fallback>
-                            <buildArgs>
-                                <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
-                            </buildArgs>
                         </configuration>
                     </plugin>
                 </plugins>

@@ -59,7 +59,8 @@ public record KeyEvent(KeyCode code, KeyEventKind kind, Modifiers modifiers, Str
         return new KeyEvent(parsed.code(), modifiers);
     }
 
-    private static String defaultText(KeyCode code, Modifiers modifiers) {
+    /** The text a key inserts: a character's own text unless Ctrl, Alt, Super, or Meta is held. */
+    static String defaultText(KeyCode code, Modifiers modifiers) {
         if (code instanceof KeyCode.Char character
                 && !modifiers.hasCtrl() && !modifiers.hasAlt() && !modifiers.hasSuper() && !modifiers.hasMeta()) {
             return character.asString();

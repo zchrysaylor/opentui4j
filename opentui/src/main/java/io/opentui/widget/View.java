@@ -30,8 +30,7 @@ public class View extends Widget<View> {
     private View details(BoxDetails value) {
         details = value;
         node().setBoxDetails(details);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public BoxDetails boxDetails() {

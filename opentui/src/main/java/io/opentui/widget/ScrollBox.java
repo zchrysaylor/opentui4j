@@ -16,6 +16,7 @@ import io.opentui.nativeapi.ScrollState;
 import io.opentui.style.Color;
 import io.opentui.sys.OpenTuiConstants;
 import io.opentui.theme.Theme;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 
@@ -54,7 +55,6 @@ public class ScrollBox extends Widget<ScrollBox> {
     private Color viewportBg = Color.TRANSPARENT;
     private double reportedX;
     private double reportedY;
-    private boolean contentAdded;
 
     public ScrollBox(App app) {
         super(app, NodeKind.BOX);
@@ -65,7 +65,6 @@ public class ScrollBox extends Widget<ScrollBox> {
         applyScroll();
         content = new View(app).column().shrink(0);
         super.insert(0, content);
-        contentAdded = true;
         applyContentSize();
         addHooks(Hooks.SCROLL);
     }
@@ -89,9 +88,6 @@ public class ScrollBox extends Widget<ScrollBox> {
     }
 
     private void applyContentSize() {
-        if (content == null) {
-            return;
-        }
         // On an axis that does not scroll the content fills the viewport; on one that does it grows with its children.
         content.width(scrollX ? Length.AUTO : Length.percent(100));
         content.height(Length.AUTO);
@@ -106,18 +102,12 @@ public class ScrollBox extends Widget<ScrollBox> {
 
     @Override
     public ScrollBox add(Widget<?> child) {
-        if (!contentAdded) {
-            return super.add(child);
-        }
         content.add(child);
         return this;
     }
 
     @Override
     public ScrollBox insert(int index, Widget<?> child) {
-        if (!contentAdded) {
-            return super.insert(index, child);
-        }
         content.insert(index, child);
         return this;
     }
@@ -181,7 +171,7 @@ public class ScrollBox extends Widget<ScrollBox> {
 
     /** {@code "top"}, {@code "bottom"}, {@code "left"}, or {@code "right"}. */
     public ScrollBox stickyStart(String edge) {
-        return stickyStart(StickyEdge.valueOf(edge.trim().toUpperCase(java.util.Locale.ROOT)));
+        return stickyStart(StickyEdge.valueOf(edge.trim().toUpperCase(Locale.ROOT)));
     }
 
     public StickyEdge stickyEdge() {
@@ -333,7 +323,7 @@ public class ScrollBox extends Widget<ScrollBox> {
 
     @Override
     protected boolean handleKey(Cx cx, KeyEvent key) {
-        if (key.isRelease() || !key.modifiers().withoutLocks().without(io.opentui.input.Modifiers.SHIFT).isEmpty()) {
+        if (!WidgetKeys.plainKey(key)) {
             return false;
         }
         int page = Math.max(1, viewportHeight() / 2);

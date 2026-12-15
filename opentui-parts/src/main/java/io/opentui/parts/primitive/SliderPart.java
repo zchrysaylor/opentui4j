@@ -49,6 +49,21 @@ public final class SliderPart {
         SliderState withFlags(boolean d, boolean r, boolean f, boolean g) {
             return new SliderState(value, min, max, step, largeStep, orientation, d, r, f, g);
         }
+
+        /** New bounds with the value re-clamped; ends any drag. */
+        private SliderState withBounds(double lo, double hi) {
+            return new SliderState(Math.clamp(value, lo, hi), lo, hi, step, largeStep, orientation, disabled, readOnly,
+                    focused, false);
+        }
+
+        private SliderState withSteps(double s, double large) {
+            return new SliderState(value, min, max, s, large, orientation, disabled, readOnly, focused, dragging);
+        }
+
+        /** A new orientation; ends any drag. */
+        private SliderState withOrientation(Orientation o) {
+            return new SliderState(value, min, max, step, largeStep, o, disabled, readOnly, focused, false);
+        }
     }
 
     /** What produced one value request. */
@@ -136,45 +151,41 @@ public final class SliderPart {
             checkBounds(min, max);
             SliderState s = state();
             cancelPointer();
-            update(new SliderState(Math.clamp(s.value(), min, max), min, max, s.step(), s.largeStep(),
-                    s.orientation(), s.disabled(), s.readOnly(), s.focused(), false));
+            update(s.withBounds(min, max));
         }
 
         public void setStep(double step) {
             checkStep("step", step);
             SliderState s = state();
-            update(new SliderState(s.value(), s.min(), s.max(), step, s.largeStep(), s.orientation(), s.disabled(),
-                    s.readOnly(), s.focused(), s.dragging()));
+            update(s.withSteps(step, s.largeStep()));
         }
 
         public void setLargeStep(double largeStep) {
             checkStep("largeStep", largeStep);
             SliderState s = state();
-            update(new SliderState(s.value(), s.min(), s.max(), s.step(), largeStep, s.orientation(), s.disabled(),
-                    s.readOnly(), s.focused(), s.dragging()));
+            update(s.withSteps(s.step(), largeStep));
         }
 
         public void setOrientation(Orientation orientation) {
             SliderState s = state();
             cancelPointer();
-            update(new SliderState(s.value(), s.min(), s.max(), s.step(), s.largeStep(), orientation, s.disabled(),
-                    s.readOnly(), s.focused(), false));
+            update(s.withOrientation(orientation));
         }
 
         public void setDisabled(boolean disabled) {
-            SliderState s = state();
             if (disabled) {
                 cancelPointer();
             }
-            update(state().withFlags(disabled, s.readOnly(), !disabled && s.focused(), state().dragging()));
+            SliderState s = state();
+            update(s.withFlags(disabled, s.readOnly(), !disabled && s.focused(), s.dragging()));
         }
 
         public void setReadOnly(boolean readOnly) {
-            SliderState s = state();
             if (readOnly) {
                 cancelPointer();
             }
-            update(state().withFlags(s.disabled(), readOnly, s.focused(), state().dragging()));
+            SliderState s = state();
+            update(s.withFlags(s.disabled(), readOnly, s.focused(), s.dragging()));
         }
 
         public void setFocused(boolean focused) {
@@ -511,11 +522,11 @@ public final class SliderPart {
         }
     }
 
-    /** The filled part of the track; passive, positioned by a recipe. */
-    public static class Range extends PartView {
+    /** A passive part that re-renders on every slider state change. */
+    abstract static class Passive extends PartView {
         private final SliderStore store;
 
-        public Range(App app, Root root) {
+        Passive(App app, Root root) {
             super(app);
             this.store = root.store();
             addCleanup(store.subscribe(state -> requestRender()));
@@ -526,18 +537,17 @@ public final class SliderPart {
         }
     }
 
-    /** The value marker; passive, positioned by a recipe. */
-    public static class Thumb extends PartView {
-        private final SliderStore store;
-
-        public Thumb(App app, Root root) {
-            super(app);
-            this.store = root.store();
-            addCleanup(store.subscribe(state -> requestRender()));
+    /** The filled part of the track; passive, positioned by a recipe. */
+    public static class Range extends Passive {
+        public Range(App app, Root root) {
+            super(app, root);
         }
+    }
 
-        public SliderState state() {
-            return store.state();
+    /** The value marker; passive, positioned by a recipe. */
+    public static class Thumb extends Passive {
+        public Thumb(App app, Root root) {
+            super(app, root);
         }
     }
 }

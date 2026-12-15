@@ -11,13 +11,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.opentui.animation.Easing;
 import io.opentui.animation.Timeline;
 import io.opentui.animation.Tween;
+import io.opentui.layout.Align;
+import io.opentui.layout.BoxSizing;
+import io.opentui.layout.Direction;
 import io.opentui.layout.Display;
 import io.opentui.layout.Edge;
 import io.opentui.layout.FlexDirection;
 import io.opentui.layout.Gutter;
+import io.opentui.layout.Justify;
+import io.opentui.layout.LayoutMode;
 import io.opentui.layout.LayoutProperty;
 import io.opentui.layout.Length;
+import io.opentui.layout.Overflow;
+import io.opentui.layout.PositionType;
 import io.opentui.layout.Rect;
+import io.opentui.layout.Wrap;
 import io.opentui.post.Channels;
 import io.opentui.post.ColorMatrix;
 import io.opentui.style.Attributes;
@@ -32,10 +40,13 @@ import io.opentui.theme.Theme;
 import io.opentui.theme.ThemeMode;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntFunction;
+import java.util.function.ToIntFunction;
 import org.junit.jupiter.api.Test;
 
 class CoreTypesTest {
@@ -58,24 +69,42 @@ class CoreTypesTest {
     }
 
     @Test
-    void everyStatusConstantIsMapped() throws IllegalAccessException {
-        for (Field field : OpenTuiConstants.class.getFields()) {
-            String name = field.getName();
-            if (!Modifier.isStatic(field.getModifiers()) || field.getType() != int.class) {
+    void everyStatusConstantIsMapped() throws ReflectiveOperationException {
+        for (Status status : Status.values()) {
+            if (status == Status.UNKNOWN) {
                 continue;
             }
-            String bare = name.substring(3);
-            boolean isStatus = false;
-            for (Status status : Status.values()) {
-                if (status.name().equals(bare)) {
-                    isStatus = true;
-                    assertEquals(field.getInt(null), status.code(), name);
-                }
-            }
-            if (isStatus) {
-                assertEquals(bare, Status.fromCode(field.getInt(null)).name());
-            }
+            Field field = OpenTuiConstants.class.getField("OT_" + status.name());
+            assertTrue(Modifier.isStatic(field.getModifiers()) && field.getType() == int.class, field.getName());
+            assertEquals(field.getInt(null), status.code(), field.getName());
+            assertSame(status, Status.fromCode(field.getInt(null)));
         }
+    }
+
+    @Test
+    void layoutEnumsRoundTripThroughRaw() {
+        assertRawRoundTrip(Align.values(), Align::raw, Align::fromRaw, "Align");
+        assertRawRoundTrip(BoxSizing.values(), BoxSizing::raw, BoxSizing::fromRaw, "BoxSizing");
+        assertRawRoundTrip(Direction.values(), Direction::raw, Direction::fromRaw, "Direction");
+        assertRawRoundTrip(Display.values(), Display::raw, Display::fromRaw, "Display");
+        assertRawRoundTrip(Edge.values(), Edge::raw, Edge::fromRaw, "Edge");
+        assertRawRoundTrip(FlexDirection.values(), FlexDirection::raw, FlexDirection::fromRaw, "FlexDirection");
+        assertRawRoundTrip(Gutter.values(), Gutter::raw, Gutter::fromRaw, "Gutter");
+        assertRawRoundTrip(Justify.values(), Justify::raw, Justify::fromRaw, "Justify");
+        assertRawRoundTrip(LayoutMode.values(), LayoutMode::raw, LayoutMode::fromRaw, "LayoutMode");
+        assertRawRoundTrip(Overflow.values(), Overflow::raw, Overflow::fromRaw, "Overflow");
+        assertRawRoundTrip(PositionType.values(), PositionType::raw, PositionType::fromRaw, "PositionType");
+        assertRawRoundTrip(Wrap.values(), Wrap::raw, Wrap::fromRaw, "Wrap");
+    }
+
+    private static <E extends Enum<E>> void assertRawRoundTrip(E[] values, ToIntFunction<E> raw,
+            IntFunction<E> fromRaw, String name) {
+        for (E value : values) {
+            assertSame(value, fromRaw.apply(raw.applyAsInt(value)), name);
+        }
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> fromRaw.apply(Integer.MIN_VALUE));
+        assertEquals("unknown " + name + " " + Integer.MIN_VALUE, error.getMessage());
     }
 
     @Test
@@ -128,7 +157,7 @@ class CoreTypesTest {
             Color color = Color.indexed(42).withAlpha(128);
             color.writeTo(seg, 3);
             assertEquals(color, Color.readFrom(seg, 3));
-            assertEquals(color.word1(), seg.get(java.lang.foreign.ValueLayout.JAVA_SHORT_UNALIGNED, 5));
+            assertEquals(color.word1(), seg.get(ValueLayout.JAVA_SHORT_UNALIGNED, 5));
         }
     }
 
@@ -480,8 +509,8 @@ class CoreTypesTest {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment seg = arena.allocate(64);
             ColorMatrix.SEPIA.writeTo(seg, 0);
-            assertEquals(0.393f, seg.get(java.lang.foreign.ValueLayout.JAVA_FLOAT, 0));
-            assertEquals(1f, seg.get(java.lang.foreign.ValueLayout.JAVA_FLOAT, 60));
+            assertEquals(0.393f, seg.get(ValueLayout.JAVA_FLOAT, 0));
+            assertEquals(1f, seg.get(ValueLayout.JAVA_FLOAT, 60));
         }
         assertThrows(IllegalArgumentException.class, () -> ColorMatrix.of(1f, 2f));
     }

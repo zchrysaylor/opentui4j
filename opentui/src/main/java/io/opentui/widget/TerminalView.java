@@ -94,9 +94,7 @@ public class TerminalView extends Widget<TerminalView> {
         int c = Math.max(1, cols);
         int r = Math.max(1, rows);
         terminal.resize(c, r);
-        if (buffer.width() != c || buffer.height() != r) {
-            buffer.resize(c, r);
-        }
+        FrameBuffer.resizeIfNeeded(buffer, c, r);
         width(c);
         height(r);
         compose();
@@ -159,9 +157,8 @@ public class TerminalView extends Widget<TerminalView> {
 
     @Override
     protected void handleResize(Cx cx, int width, int height) {
-        if (autoResize && width > 0 && height > 0 && (buffer.width() != width || buffer.height() != height)) {
+        if (autoResize && width > 0 && height > 0 && FrameBuffer.resizeIfNeeded(buffer, width, height)) {
             terminal.resize(width, height);
-            buffer.resize(width, height);
             compose();
         }
     }

@@ -32,24 +32,10 @@ public final class OpenTuiStructs {
         public static final long SLOT_OFFSET = 8L;
         public static final long GENERATION_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static long contextId(MemorySegment seg) { return seg.get(I64, CONTEXT_ID_OFFSET); }
         public static void contextId(MemorySegment seg, long v) { seg.set(I64, CONTEXT_ID_OFFSET, v); }
@@ -77,28 +63,10 @@ public final class OpenTuiStructs {
         public static final long FOREGROUND_OFFSET = 48L;
         public static final long BACKGROUND_OFFSET = 56L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -148,28 +116,10 @@ public final class OpenTuiStructs {
         public static final long SIZE_OFFSET = 8L;
         public static final long START_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -195,28 +145,10 @@ public final class OpenTuiStructs {
         public static final long FOREGROUND_OFFSET = 16L;
         public static final long BACKGROUND_OFFSET = 24L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -268,28 +200,10 @@ public final class OpenTuiStructs {
         public static final long TAB_COLOR_OFFSET = 64L;
         public static final long TEXT_ALIGN_OFFSET = 72L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -362,28 +276,10 @@ public final class OpenTuiStructs {
         public static final long BACKGROUND_OFFSET = 40L;
         public static final long FOREGROUND_OFFSET = 48L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -443,28 +339,10 @@ public final class OpenTuiStructs {
         public static final long LINK_OFFSET_OFFSET = 40L;
         public static final long LINK_BYTE_COUNT_OFFSET = 44L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -518,28 +396,10 @@ public final class OpenTuiStructs {
         public static final long WIDTH_COLS_MAX_OFFSET = 24L;
         public static final long RESERVED_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -571,24 +431,10 @@ public final class OpenTuiStructs {
         public static final long SOURCE_LINE_OFFSET = 8L;
         public static final long WRAP_INDEX_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int startCols(MemorySegment seg) { return seg.get(I32, START_COLS_OFFSET); }
         public static void startCols(MemorySegment seg, int v) { seg.set(I32, START_COLS_OFFSET, v); }
@@ -622,28 +468,10 @@ public final class OpenTuiStructs {
         public static final long FOCUSED_BORDER_COLOR_OFFSET = 64L;
         public static final long RESERVED_OFFSET = 72L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -712,28 +540,10 @@ public final class OpenTuiStructs {
         public static final long TITLE_COLOR_OFFSET = 24L;
         public static final long BORDER_CHARACTERS_OFFSET = 32L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -773,28 +583,10 @@ public final class OpenTuiStructs {
         public static final long UNIT_OFFSET = 8L;
         public static final long VALUE_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -824,28 +616,10 @@ public final class OpenTuiStructs {
         public static final long SCREEN_X_OFFSET = 32L;
         public static final long SCREEN_Y_OFFSET = 40L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -910,28 +684,10 @@ public final class OpenTuiStructs {
         public static final long LAYOUT_ROUNDS_OFFSET = 216L;
         public static final long DAMAGE_ROWS_OFFSET = 220L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1021,28 +777,10 @@ public final class OpenTuiStructs {
         public static final long B_OFFSET = 40L;
         public static final long A_OFFSET = 44L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1085,28 +823,10 @@ public final class OpenTuiStructs {
         public static final long INITIAL_WIDTH_OFFSET = 24L;
         public static final long INITIAL_HEIGHT_OFFSET = 32L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1140,28 +860,10 @@ public final class OpenTuiStructs {
         public static final long MAX_HOST_REQUESTS_OFFSET = 28L;
         public static final long PRESERVE_UNWRITTEN_OFFSET = 32L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1210,28 +912,10 @@ public final class OpenTuiStructs {
         public static final long HEIGHT_OFFSET = 100L;
         public static final long RESERVED_OFFSET = 104L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1275,28 +959,10 @@ public final class OpenTuiStructs {
         public static final long PAINT_OFFSET = 16L;
         public static final long PUBLIC_LAYOUT_OFFSET = 64L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1330,24 +996,10 @@ public final class OpenTuiStructs {
         public static final long PAINT_OFFSET = 56L;
         public static final long PUBLIC_LAYOUT_OFFSET = 104L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment node(MemorySegment seg) { return seg.asSlice(NODE_OFFSET, 16L); }
         public static long hookGeneration(MemorySegment seg) { return seg.get(I64, HOOK_GENERATION_OFFSET); }
@@ -1383,24 +1035,10 @@ public final class OpenTuiStructs {
         public static final long FIELDS_OFFSET = 16L;
         public static final long SIZE_BYTES_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment node(MemorySegment seg) { return seg.asSlice(NODE_OFFSET, 16L); }
         public static int fields(MemorySegment seg) { return seg.get(I32, FIELDS_OFFSET); }
@@ -1424,24 +1062,10 @@ public final class OpenTuiStructs {
         public static final long VALUE_OFFSET = 8L;
         public static final long RESERVED_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static byte group(MemorySegment seg) { return seg.get(U8, GROUP_OFFSET); }
         public static void group(MemorySegment seg, byte v) { seg.set(U8, GROUP_OFFSET, v); }
@@ -1475,24 +1099,10 @@ public final class OpenTuiStructs {
         public static final long TRACK_FOREGROUND_OFFSET = 24L;
         public static final long TRACK_BACKGROUND_OFFSET = 32L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int policy(MemorySegment seg) { return seg.get(I32, POLICY_OFFSET); }
         public static void policy(MemorySegment seg, int v) { seg.set(I32, POLICY_OFFSET, v); }
@@ -1545,28 +1155,10 @@ public final class OpenTuiStructs {
         public static final long CONTENT_BACKGROUND_OFFSET = 56L;
         public static final long BARS_OFFSET = 64L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1629,24 +1221,10 @@ public final class OpenTuiStructs {
         public static final long THUMB_START_OFFSET = 104L;
         public static final long THUMB_SIZE_OFFSET = 112L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int visible(MemorySegment seg) { return seg.get(I32, VISIBLE_OFFSET); }
         public static void visible(MemorySegment seg, int v) { seg.set(I32, VISIBLE_OFFSET, v); }
@@ -1685,28 +1263,10 @@ public final class OpenTuiStructs {
         public static final long VIEWPORT_OFFSET = 88L;
         public static final long BARS_OFFSET = 120L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1749,28 +1309,10 @@ public final class OpenTuiStructs {
         public static final long CONTROL_CAPACITY_OFFSET = 24L;
         public static final long RESERVED_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1800,24 +1342,10 @@ public final class OpenTuiStructs {
         public static final long BYTE_COUNT_OFFSET = 24L;
         public static final long RESERVED_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment session(MemorySegment seg) { return seg.asSlice(SESSION_OFFSET, 16L); }
         public static long requestId(MemorySegment seg) { return seg.get(I64, REQUEST_ID_OFFSET); }
@@ -1842,28 +1370,10 @@ public final class OpenTuiStructs {
         public static final long REMOTE_OFFSET = 16L;
         public static final long RESERVED_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1895,28 +1405,10 @@ public final class OpenTuiStructs {
         public static final long BYTE_COUNT_OFFSET = 24L;
         public static final long RESERVED_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -1947,24 +1439,10 @@ public final class OpenTuiStructs {
         public static final long ROW_COLUMNS_OFFSET = 16L;
         public static final long FLAGS_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment buffer(MemorySegment seg) { return seg.asSlice(BUFFER_OFFSET, 16L); }
         public static int rowColumns(MemorySegment seg) { return seg.get(I32, ROW_COLUMNS_OFFSET); }
@@ -1985,28 +1463,10 @@ public final class OpenTuiStructs {
         public static final long COMMAND_OFFSET = 8L;
         public static final long ARGUMENTS_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2036,28 +1496,10 @@ public final class OpenTuiStructs {
         public static final long DROPPED_FRAMES_OFFSET = 32L;
         public static final long DROPPED_FRAME_BYTES_OFFSET = 36L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2093,28 +1535,10 @@ public final class OpenTuiStructs {
         public static final long WIDTH_METHOD_OFFSET = 16L;
         public static final long FLAGS_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2140,24 +1564,10 @@ public final class OpenTuiStructs {
         public static final long WIDTH_OFFSET = 0L;
         public static final long CHARACTER_OFFSET = 4L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int width(MemorySegment seg) { return seg.get(I32, WIDTH_OFFSET); }
         public static void width(MemorySegment seg, int v) { seg.set(I32, WIDTH_OFFSET, v); }
@@ -2179,28 +1589,10 @@ public final class OpenTuiStructs {
         public static final long MAX_SCROLLBACK_OFFSET = 16L;
         public static final long RESERVED_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2238,28 +1630,10 @@ public final class OpenTuiStructs {
         public static final long COLOR_B_OFFSET = 48L;
         public static final long RESERVED_OFFSET = 52L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2305,28 +1679,10 @@ public final class OpenTuiStructs {
         public static final long VISIBLE_OFFSET = 16L;
         public static final long RESERVED_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2358,28 +1714,10 @@ public final class OpenTuiStructs {
         public static final long UNSHIFTED_CODEPOINT_OFFSET = 24L;
         public static final long RESERVED_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2415,28 +1753,10 @@ public final class OpenTuiStructs {
         public static final long X_OFFSET = 24L;
         public static final long Y_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2468,28 +1788,10 @@ public final class OpenTuiStructs {
         public static final long WIDTH_METHOD_OFFSET = 8L;
         public static final long FLAGS_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2520,28 +1822,10 @@ public final class OpenTuiStructs {
         public static final long CAN_REDO_OFFSET = 40L;
         public static final long TAB_WIDTH_OFFSET = 44L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2584,28 +1868,10 @@ public final class OpenTuiStructs {
         public static final long MOUSE_POINTER_OFFSET = 32L;
         public static final long RESERVED2_OFFSET = 36L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2648,28 +1914,10 @@ public final class OpenTuiStructs {
         public static final long COL_OFFSET = 16L;
         public static final long OFFSET_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2699,28 +1947,10 @@ public final class OpenTuiStructs {
         public static final long FOREGROUND_OFFSET = 16L;
         public static final long BACKGROUND_OFFSET = 24L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2763,24 +1993,10 @@ public final class OpenTuiStructs {
         public static final long PRIORITY_OFFSET = 12L;
         public static final long REF_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int start(MemorySegment seg) { return seg.get(I32, START_OFFSET); }
         public static void start(MemorySegment seg, int v) { seg.set(I32, START_OFFSET, v); }
@@ -2805,24 +2021,10 @@ public final class OpenTuiStructs {
         public static final long END_BYTE_OFFSET = 4L;
         public static final long GROUP_SET_OFFSET = 8L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int startByte(MemorySegment seg) { return seg.get(I32, START_BYTE_OFFSET); }
         public static void startByte(MemorySegment seg, int v) { seg.set(I32, START_BYTE_OFFSET, v); }
@@ -2852,28 +2054,10 @@ public final class OpenTuiStructs {
         public static final long START_BYTE_OFFSET = 68L;
         public static final long END_BYTE_OFFSET = 72L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2916,28 +2100,10 @@ public final class OpenTuiStructs {
         public static final long RESERVED_OFFSET = 36L;
         public static final long HOOK_FILTER_OFFSET = 40L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -2968,24 +2134,10 @@ public final class OpenTuiStructs {
         public static final long COMMITTED_TOP_LEVEL_COUNT_OFFSET = 4L;
         public static final long REMOVED_FROM_INDEX_OFFSET = 8L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int changedBlockCount(MemorySegment seg) { return seg.get(I32, CHANGED_BLOCK_COUNT_OFFSET); }
         public static void changedBlockCount(MemorySegment seg, int v) { seg.set(I32, CHANGED_BLOCK_COUNT_OFFSET, v); }
@@ -3012,24 +2164,10 @@ public final class OpenTuiStructs {
         public static final long INFO_END_BYTE_OFFSET = 24L;
         public static final long NUMBER_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int index(MemorySegment seg) { return seg.get(I32, INDEX_OFFSET); }
         public static void index(MemorySegment seg, int v) { seg.set(I32, INDEX_OFFSET, v); }
@@ -3065,28 +2203,10 @@ public final class OpenTuiStructs {
         public static final long WIDTH_OFFSET = 16L;
         public static final long HEIGHT_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3126,28 +2246,10 @@ public final class OpenTuiStructs {
         public static final long FOREGROUND_OFFSET = 56L;
         public static final long BACKGROUND_OFFSET = 64L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3213,28 +2315,10 @@ public final class OpenTuiStructs {
         public static final long SELECTION_END_OFFSET = 24L;
         public static final long SELECTION_OCCUPANCY_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3269,28 +2353,10 @@ public final class OpenTuiStructs {
         public static final long LOGICAL_COL_OFFSET = 20L;
         public static final long OFFSET_OFFSET = 24L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3320,28 +2386,10 @@ public final class OpenTuiStructs {
         public static final long LINE_COUNT_OFFSET = 8L;
         public static final long WIDTH_COLS_MAX_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3369,24 +2417,10 @@ public final class OpenTuiStructs {
         public static final long ORIENTATION_OFFSET = 24L;
         public static final long HAS_ALPHA_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int width(MemorySegment seg) { return seg.get(I32, WIDTH_OFFSET); }
         public static void width(MemorySegment seg, int v) { seg.set(I32, WIDTH_OFFSET, v); }
@@ -3417,24 +2451,10 @@ public final class OpenTuiStructs {
         public static final long PIXELS_OFFSET = 16L;
         public static final long BYTE_COUNT_OFFSET = 24L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment lease(MemorySegment seg) { return seg.asSlice(LEASE_OFFSET, 16L); }
         public static long pixels(MemorySegment seg) { return seg.get(I64, PIXELS_OFFSET); }
@@ -3458,24 +2478,10 @@ public final class OpenTuiStructs {
         public static final long HAS_AUDIO_OFFSET = 24L;
         public static final long RESERVED_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static long durationUs(MemorySegment seg) { return seg.get(I64, DURATION_US_OFFSET); }
         public static void durationUs(MemorySegment seg, long v) { seg.set(I64, DURATION_US_OFFSET, v); }
@@ -3505,24 +2511,10 @@ public final class OpenTuiStructs {
         public static final long FLAGS_OFFSET = 16L;
         public static final long QUALITY_TIER_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static long currentTimeUs(MemorySegment seg) { return seg.get(I64, CURRENT_TIME_US_OFFSET); }
         public static void currentTimeUs(MemorySegment seg, long v) { seg.set(I64, CURRENT_TIME_US_OFFSET, v); }
@@ -3557,28 +2549,10 @@ public final class OpenTuiStructs {
         public static final long SOURCE_HEIGHT_OFFSET = 52L;
         public static final long RESERVED_OFFSET = 56L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3629,28 +2603,10 @@ public final class OpenTuiStructs {
         public static final long PENDING_FILES_OFFSET = 24L;
         public static final long PENDING_BYTES_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3687,28 +2643,10 @@ public final class OpenTuiStructs {
         public static final long TAB_WIDTH_OFFSET = 32L;
         public static final long RESERVED_OFFSET = 36L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3746,28 +2684,10 @@ public final class OpenTuiStructs {
         public static final long CHUNK_OFFSET_OFFSET = 48L;
         public static final long CHUNK_COUNT_OFFSET = 52L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3795,24 +2715,10 @@ public final class OpenTuiStructs {
         public static final long TEXT_LENGTH_OFFSET = 0L;
         public static final long BYTE_COUNT_OFFSET = 4L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int textLength(MemorySegment seg) { return seg.get(I32, TEXT_LENGTH_OFFSET); }
         public static void textLength(MemorySegment seg, int v) { seg.set(I32, TEXT_LENGTH_OFFSET, v); }
@@ -3832,28 +2738,10 @@ public final class OpenTuiStructs {
         public static final long OPERATION_OFFSET = 8L;
         public static final long FLAGS_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -3875,24 +2763,10 @@ public final class OpenTuiStructs {
         public static final long HEADER_OFFSET = 0L;
         public static final long BACKGROUND_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 16L); }
         public static MemorySegment background(MemorySegment seg) { return seg.asSlice(BACKGROUND_OFFSET, 8L); }
@@ -3920,24 +2794,10 @@ public final class OpenTuiStructs {
         public static final long HEIGHT_OFFSET = 28L;
         public static final long BACKGROUND_OFFSET = 32L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 16L); }
         public static int x(MemorySegment seg) { return seg.get(I32, X_OFFSET); }
@@ -3974,24 +2834,10 @@ public final class OpenTuiStructs {
         public static final long BACKGROUND_OFFSET = 36L;
         public static final long MAX_WIDTH_OFFSET = 44L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 16L); }
         public static int x(MemorySegment seg) { return seg.get(I32, X_OFFSET); }
@@ -4037,24 +2883,10 @@ public final class OpenTuiStructs {
         public static final long FOREGROUND_OFFSET = 32L;
         public static final long BACKGROUND_OFFSET = 40L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 16L); }
         public static int x(MemorySegment seg) { return seg.get(I32, X_OFFSET); }
@@ -4103,24 +2935,10 @@ public final class OpenTuiStructs {
         public static final long TITLE_COLOR_OFFSET = 52L;
         public static final long BORDER_CHARS_OFFSET = 60L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 16L); }
         public static int x(MemorySegment seg) { return seg.get(I32, X_OFFSET); }
@@ -4180,24 +2998,10 @@ public final class OpenTuiStructs {
         public static final long SOURCE_WIDTH_OFFSET = 32L;
         public static final long SOURCE_HEIGHT_OFFSET = 36L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 16L); }
         public static int x(MemorySegment seg) { return seg.get(I32, X_OFFSET); }
@@ -4224,24 +3028,10 @@ public final class OpenTuiStructs {
         public static final long HEADER_OFFSET = 0L;
         public static final long ENABLED_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 16L); }
         public static int enabled(MemorySegment seg) { return seg.get(I32, ENABLED_OFFSET); }
@@ -4263,28 +3053,10 @@ public final class OpenTuiStructs {
         public static final long BACKGROUND_OFFSET = 24L;
         public static final long BORDER_CHARS_OFFSET = 32L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -4336,28 +3108,10 @@ public final class OpenTuiStructs {
         public static final long ATTRIBUTES_PTR_OFFSET = 64L;
         public static final long RESERVED_OFFSET = 72L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -4394,28 +3148,10 @@ public final class OpenTuiStructs {
         public static final long FLAGS_OFFSET = 8L;
         public static final long KITTY_KEYBOARD_FLAGS_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -4440,28 +3176,10 @@ public final class OpenTuiStructs {
         public static final long ARGUMENT_OFFSET = 12L;
         public static final long RESERVED_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -4491,24 +3209,10 @@ public final class OpenTuiStructs {
         public static final long MOUSE_POINTER_OFFSET = 15L;
         public static final long COLOR_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int fields(MemorySegment seg) { return seg.get(I32, FIELDS_OFFSET); }
         public static void fields(MemorySegment seg, int v) { seg.set(I32, FIELDS_OFFSET, v); }
@@ -4551,24 +3255,10 @@ public final class OpenTuiStructs {
         public static final long TITLE_LEN_OFFSET = 24L;
         public static final long MESSAGE_LEN_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int state(MemorySegment seg) { return seg.get(I32, STATE_OFFSET); }
         public static void state(MemorySegment seg, int v) { seg.set(I32, STATE_OFFSET, v); }
@@ -4603,24 +3293,10 @@ public final class OpenTuiStructs {
         public static final long ARGC_OFFSET = 24L;
         public static final long RESERVED_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static long time(MemorySegment seg) { return seg.get(I64, TIME_OFFSET); }
         public static void time(MemorySegment seg, long v) { seg.set(I64, TIME_OFFSET, v); }
@@ -4660,28 +3336,10 @@ public final class OpenTuiStructs {
         public static final long TERM_NAME_OFFSET = 48L;
         public static final long TERM_VERSION_OFFSET = 112L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -4728,28 +3386,10 @@ public final class OpenTuiStructs {
         public static final long RESERVED_OFFSET = 12L;
         public static final long DEADLINE_NS_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -4783,24 +3423,10 @@ public final class OpenTuiStructs {
         public static final long TEXT_OFFSET_OFFSET = 24L;
         public static final long TEXT_LEN_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static byte kind(MemorySegment seg) { return seg.get(U8, KIND_OFFSET); }
         public static void kind(MemorySegment seg, byte v) { seg.set(U8, KIND_OFFSET, v); }
@@ -4843,28 +3469,10 @@ public final class OpenTuiStructs {
         public static final long DISCARDED_OFFSET = 20L;
         public static final long DEADLINE_NS_OFFSET = 24L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -4896,28 +3504,10 @@ public final class OpenTuiStructs {
         public static final long RENDER_CELLS_MAX_OFFSET = 16L;
         public static final long RESERVED_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -4946,28 +3536,10 @@ public final class OpenTuiStructs {
         public static final long STATUS_OFFSET = 8L;
         public static final long RESERVED_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -4992,24 +3564,10 @@ public final class OpenTuiStructs {
         public static final long RESERVED_OFFSET = 12L;
         public static final long MESSAGE_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int level(MemorySegment seg) { return seg.get(I32, LEVEL_OFFSET); }
         public static void level(MemorySegment seg, int v) { seg.set(I32, LEVEL_OFFSET, v); }
@@ -5037,28 +3595,10 @@ public final class OpenTuiStructs {
         public static final long REMAINING_OFFSET = 12L;
         public static final long DROPPED_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            seg.set(I32, STRUCT_SIZE_OFFSET, SIZE);
-            seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            for (long i = 0; i < count; i++) {
-                init(slice(array, i));
-            }
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
         public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
@@ -5082,24 +3622,10 @@ public final class OpenTuiStructs {
         public static final long SIZE_OFFSET = 0L;
         public static final long OPERATION_OFFSET = 4L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int size(MemorySegment seg) { return seg.get(I32, SIZE_OFFSET); }
         public static void size(MemorySegment seg, int v) { seg.set(I32, SIZE_OFFSET, v); }
@@ -5118,24 +3644,10 @@ public final class OpenTuiStructs {
         public static final long SLOT_OFFSET = 8L;
         public static final long PHASE_OFFSET = 12L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static int slot(MemorySegment seg) { return seg.get(I32, SLOT_OFFSET); }
@@ -5156,24 +3668,10 @@ public final class OpenTuiStructs {
         public static final long TEXT_LENGTH_OFFSET = 24L;
         public static final long BOTTOM_LENGTH_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static MemorySegment source(MemorySegment seg) { return seg.asSlice(SOURCE_OFFSET, 16L); }
@@ -5198,24 +3696,10 @@ public final class OpenTuiStructs {
         public static final long HEIGHT_OFFSET = 24L;
         public static final long OPACITY_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static int operation(MemorySegment seg) { return seg.get(I32, OPERATION_OFFSET); }
@@ -5244,24 +3728,10 @@ public final class OpenTuiStructs {
         public static final long COLUMN_COUNT_OFFSET = 84L;
         public static final long ROW_COUNT_OFFSET = 88L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static MemorySegment options(MemorySegment seg) { return seg.asSlice(OPTIONS_OFFSET, 76L); }
@@ -5286,24 +3756,10 @@ public final class OpenTuiStructs {
         public static final long BYTE_COUNT_OFFSET = 24L;
         public static final long RESERVED_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static int x(MemorySegment seg) { return seg.get(I32, X_OFFSET); }
@@ -5335,24 +3791,10 @@ public final class OpenTuiStructs {
         public static final long BYTE_COUNT_OFFSET = 24L;
         public static final long RESERVED_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static int x(MemorySegment seg) { return seg.get(I32, X_OFFSET); }
@@ -5386,24 +3828,10 @@ public final class OpenTuiStructs {
         public static final long FOREGROUND_OFFSET = 32L;
         public static final long BACKGROUND_OFFSET = 40L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static int x(MemorySegment seg) { return seg.get(I32, X_OFFSET); }
@@ -5452,24 +3880,10 @@ public final class OpenTuiStructs {
         public static final long HAS_MASK_OFFSET = 80L;
         public static final long MASK_COUNT_OFFSET = 84L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static MemorySegment matrix(MemorySegment seg) { return seg.asSlice(MATRIX_OFFSET, 64L); }
@@ -5497,24 +3911,10 @@ public final class OpenTuiStructs {
         public static final long X_OFFSET = 24L;
         public static final long Y_OFFSET = 28L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static MemorySegment source(MemorySegment seg) { return seg.asSlice(SOURCE_OFFSET, 16L); }
@@ -5535,24 +3935,10 @@ public final class OpenTuiStructs {
         public static final long IMAGE_OFFSET = 8L;
         public static final long OPTIONS_OFFSET = 24L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static MemorySegment image(MemorySegment seg) { return seg.asSlice(IMAGE_OFFSET, 16L); }
@@ -5575,24 +3961,10 @@ public final class OpenTuiStructs {
         public static final long FOREGROUND_OFFSET = 40L;
         public static final long BACKGROUND_OFFSET = 48L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static MemorySegment unicode(MemorySegment seg) { return seg.asSlice(UNICODE_OFFSET, 16L); }
@@ -5636,24 +4008,10 @@ public final class OpenTuiStructs {
         public static final long FOREGROUND_OFFSET = 8L;
         public static final long BACKGROUND_OFFSET = 16L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static int character(MemorySegment seg) { return seg.get(I32, CHARACTER_OFFSET); }
         public static void character(MemorySegment seg, int v) { seg.set(I32, CHARACTER_OFFSET, v); }
@@ -5692,24 +4050,10 @@ public final class OpenTuiStructs {
         public static final long WIDTH_OFFSET = 16L;
         public static final long COUNT_OFFSET = 20L;
 
-        public static MemorySegment init(MemorySegment seg) {
-            seg.fill((byte) 0);
-            return seg;
-        }
-
-        public static MemorySegment allocate(SegmentAllocator allocator) {
-            return init(allocator.allocate(SIZE, ALIGNMENT));
-        }
-
-        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) {
-            MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT);
-            array.fill((byte) 0);
-            return array;
-        }
-
-        public static MemorySegment slice(MemorySegment array, long index) {
-            return array.asSlice(index * SIZE, SIZE);
-        }
+        public static MemorySegment init(MemorySegment seg) { return seg.fill((byte) 0); }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { return allocator.allocate(SIZE * count, ALIGNMENT).fill((byte) 0); }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
 
         public static MemorySegment header(MemorySegment seg) { return seg.asSlice(HEADER_OFFSET, 8L); }
         public static int x(MemorySegment seg) { return seg.get(I32, X_OFFSET); }

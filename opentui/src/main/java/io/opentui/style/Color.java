@@ -47,13 +47,11 @@ public record Color(int r, int g, int b, int a, Intent intent, int paletteSlot) 
 
         /** The intent for a raw value; unknown values decode as {@link #RGB}. */
         public static Intent fromRaw(int raw) {
-            if (raw == OpenTuiConstants.OT_COLOR_INDEXED) {
-                return INDEXED;
-            }
-            if (raw == OpenTuiConstants.OT_COLOR_DEFAULT) {
-                return DEFAULT;
-            }
-            return RGB;
+            return switch (raw) {
+                case OpenTuiConstants.OT_COLOR_INDEXED -> INDEXED;
+                case OpenTuiConstants.OT_COLOR_DEFAULT -> DEFAULT;
+                default -> RGB;
+            };
         }
     }
 

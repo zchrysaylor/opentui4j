@@ -24,7 +24,7 @@ public final class ColorMatrix implements Filter {
     public static final ColorMatrix GRAYSCALE = rgb(LUMA, LUMA, LUMA);
     public static final ColorMatrix INVERT = rgb(row(-1, 0, 0, 1), row(0, -1, 0, 1), row(0, 0, -1, 1));
     public static final ColorMatrix GREENSCALE = rgb(ZERO, LUMA, ZERO);
-    public static final ColorMatrix ACHROMATOPSIA = rgb(LUMA, LUMA, LUMA);
+    public static final ColorMatrix ACHROMATOPSIA = GRAYSCALE;
     public static final ColorMatrix PROTANOPIA_SIMULATION = rgb(
             row(0.567f, 0.433f, 0, 0), row(0.558f, 0.442f, 0, 0), row(0, 0.242f, 0.758f, 0));
     public static final ColorMatrix DEUTERANOPIA_SIMULATION = rgb(
@@ -68,6 +68,11 @@ public final class ColorMatrix implements Filter {
         return new ColorMatrix(values, 1f, Channels.BOTH);
     }
 
+    /** A matrix that scales red, green, and blue by {@code s*} and adds the offsets {@code o*} for opaque colors. */
+    private static ColorMatrix diag(float sr, float sg, float sb, float or, float og, float ob) {
+        return rgb(row(sr, 0, 0, or), row(0, sg, 0, og), row(0, 0, sb, ob));
+    }
+
     /** A matrix from 16 row-major values, at full strength on both channels. */
     public static ColorMatrix of(float... values) {
         if (values.length != 16) {
@@ -102,7 +107,7 @@ public final class ColorMatrix implements Filter {
 
     /** Adds {@code amount} to each channel of opaque colors: positive brightens, negative darkens. */
     public static ColorMatrix brightness(float amount) {
-        return rgb(row(1, 0, 0, amount), row(0, 1, 0, amount), row(0, 0, 1, amount));
+        return diag(1, 1, 1, amount, amount, amount);
     }
 
     /** Multiplies each channel by {@code gain}, at least 0. */
@@ -117,7 +122,7 @@ public final class ColorMatrix implements Filter {
     public static ColorMatrix contrast(float contrast) {
         float c = Math.max(contrast, 0f);
         float offset = 0.5f * (1f - c);
-        return rgb(row(c, 0, 0, offset), row(0, c, 0, offset), row(0, 0, c, offset));
+        return diag(c, c, c, offset, offset, offset);
     }
 
     /**
@@ -135,15 +140,13 @@ public final class ColorMatrix implements Filter {
     /** Mixes opaque colors toward {@code color}'s snapshot by {@code amount}, from 0 (unchanged) to 1 (the color). */
     public static ColorMatrix tint(Color color, float amount) {
         float keep = 1f - amount;
-        return rgb(
-                row(keep, 0, 0, color.r() / 255f * amount),
-                row(0, keep, 0, color.g() / 255f * amount),
-                row(0, 0, keep, color.b() / 255f * amount));
+        return diag(keep, keep, keep,
+                color.r() / 255f * amount, color.g() / 255f * amount, color.b() / 255f * amount);
     }
 
     /** Multiplies red, green, and blue by {@code factor}, without clamping it. */
     public static ColorMatrix scale(float factor) {
-        return rgb(row(factor, 0, 0, 0), row(0, factor, 0, 0), row(0, 0, factor, 0));
+        return diag(factor, factor, factor, 0, 0, 0);
     }
 
     // ---- composition ----------------------------------------------------------------------------------------------

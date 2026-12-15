@@ -3,10 +3,16 @@ package io.opentui.app;
 import io.opentui.host.Host;
 import io.opentui.input.Event;
 import io.opentui.input.KeyEvent;
+import io.opentui.input.Modifiers;
 import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
 import io.opentui.input.MouseEventKind;
+import io.opentui.layout.Rect;
+import io.opentui.nativeapi.CapabilityFlags;
 import io.opentui.nativeapi.Capture;
+import io.opentui.nativeapi.ClipboardOutcome;
+import io.opentui.nativeapi.ClipboardSelection;
+import io.opentui.nativeapi.ClipboardService;
 import io.opentui.nativeapi.Context;
 import io.opentui.nativeapi.Draft;
 import io.opentui.nativeapi.FrameOptions;
@@ -16,20 +22,27 @@ import io.opentui.nativeapi.PaintSlot;
 import io.opentui.nativeapi.PumpResult;
 import io.opentui.nativeapi.RemoteMode;
 import io.opentui.nativeapi.RenderOutcome;
+import io.opentui.nativeapi.SelectionColors;
+import io.opentui.nativeapi.SelectionUnit;
 import io.opentui.nativeapi.Session;
 import io.opentui.nativeapi.WidthMethod;
 import io.opentui.post.ColorMatrix;
 import io.opentui.post.Filter;
 import io.opentui.split.SplitFooter;
+import io.opentui.term.StderrCapture;
 import io.opentui.term.Terminal;
 import io.opentui.term.TerminalSize;
 import io.opentui.theme.Theme;
+import io.opentui.theme.ThemeMode;
 import io.opentui.widget.Painter;
 import io.opentui.widget.View;
 import io.opentui.widget.Widget;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,6 +58,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -67,20 +81,68 @@ public final class App implements AutoCloseable {
 
     private static final int TURN_WORK_MAX = 4096;
     private static final long MILLI = 1_000_000L;
+    private static final long CLICK_REPEAT_NS = 500 * MILLI;
+    private static final Duration COLOR_QUERY_WAIT = Duration.ofMillis(250);
+    private static final Duration CLIPBOARD_TIMEOUT = Duration.ofSeconds(1);
+    private static final int CLIPBOARD_READ_BYTES_MAX = 8 * 1024 * 1024;
+
+    private record PendingClipboard(ClipboardService.Operation op, BiConsumer<Cx, ClipboardOutcome> onDone) {}
+
+    private record FinishedClipboard(BiConsumer<Cx, ClipboardOutcome> onDone, ClipboardOutcome outcome) {}
+
+    private static final class TextSelection {
+        final Widget<?> anchor;
+        final int anchorOffsetX;
+        final int anchorOffsetY;
+        final int anchorScreenX;
+        final int anchorScreenY;
+        int focusX;
+        int focusY;
+        final SelectionUnit unit;
+        boolean dragging;
+        boolean start;
+        final List<Widget<?>> containers = new ArrayList<>();
+        List<Widget<?>> touched = List.of();
+
+        TextSelection(Widget<?> anchor, int anchorX, int anchorY, SelectionUnit unit, Widget<?> container) {
+            this.anchor = anchor;
+            Rect rect = anchor.layout();
+            this.anchorOffsetX = anchorX - rect.x();
+            this.anchorOffsetY = anchorY - rect.y();
+            this.anchorScreenX = anchorX;
+            this.anchorScreenY = anchorY;
+            this.focusX = anchorX;
+            this.focusY = anchorY;
+            this.unit = unit;
+            this.dragging = true;
+            this.start = true;
+            if (container != null) {
+                containers.add(container);
+            }
+        }
+
+        int anchorX() {
+            return anchor.isDestroyed() ? anchorScreenX : anchor.layout().x() + anchorOffsetX;
+        }
+
+        int anchorY() {
+            return anchor.isDestroyed() ? anchorScreenY : anchor.layout().y() + anchorOffsetY;
+        }
+    }
+
+    private record SelectedPiece(int y, int x, String text) {}
 
     private static final class Timer {
         final TimerId id;
         final long intervalNs;
         final Consumer<Cx> callback;
-        final long sequence;
         long dueNs;
 
-        Timer(TimerId id, long dueNs, long intervalNs, Consumer<Cx> callback, long sequence) {
+        Timer(TimerId id, long dueNs, long intervalNs, Consumer<Cx> callback) {
             this.id = id;
             this.dueNs = dueNs;
             this.intervalNs = intervalNs;
             this.callback = callback;
-            this.sequence = sequence;
         }
     }
 
@@ -92,6 +154,7 @@ public final class App implements AutoCloseable {
     private final boolean ownsContext;
     private Host host;
     private Theme theme;
+    private ThemeMode detectedThemeMode;
     private final View root;
 
     private final Map<Integer, Widget<?>> registry = new HashMap<>();
@@ -99,18 +162,32 @@ public final class App implements AutoCloseable {
     private Widget<?> focused;
     private List<Widget<?>> hovered = List.of();
     private Widget<?> mouseCapture;
+    private TextSelection selection;
+    private long lastClickNs = Long.MIN_VALUE;
+    private int lastClickX;
+    private int lastClickY;
+    private int lastClickWidget;
+    private int lastClickCount;
+
+    private ClipboardService clipboardService;
+    private boolean clipboardUnavailable;
+    private final List<PendingClipboard> clipboardOps = new ArrayList<>();
+    private int activeClipboardCopies;
+    private String pendingTerminalCopy;
+    private String lastCopiedText;
 
     private final Handlers<KeyEvent> keyCapture = new Handlers<>();
     private final Handlers<KeyEvent> keyHandlers = new Handlers<>();
     private final Handlers<MouseEvent> mouseHandlers = new Handlers<>();
     private final Handlers<String> pasteHandlers = new Handlers<>();
+    private final Handlers<String> selectionHandlers = new Handlers<>();
+    private final Handlers<String> stderrHandlers = new Handlers<>();
     private final Handlers<int[]> resizeHandlers = new Handlers<>();
     private final Handlers<Boolean> terminalFocusHandlers = new Handlers<>();
     private final Handlers<Tick> tickHandlers = new Handlers<>();
-    private final Map<HandlerId, Handlers<?>> handlerOwners = new HashMap<>();
 
+    /** Armed timers in the order they were set, which breaks ties between equal deadlines. */
     private final List<Timer> timers = new ArrayList<>();
-    private long timerSequence;
     private final ArrayDeque<Consumer<Cx>> deferred = new ArrayDeque<>();
     private final AppProxy proxy = new AppProxy();
     /** Runs {@link #spawn} tasks, one virtual thread each; created on first use, shut down by {@link #close()}. */
@@ -126,6 +203,8 @@ public final class App implements AutoCloseable {
     private int height;
     private boolean dirty = true;
     private boolean quit;
+    private boolean suspendRequested;
+    private Consumer<Cx> pendingRelease;
     private boolean closed;
     private boolean inFrame;
     private int dispatchDepth;
@@ -136,11 +215,7 @@ public final class App implements AutoCloseable {
     private String title;
     private Capture lastCapture;
 
-    private App(AppOptions options, Session session, boolean headless) {
-        this(options, session, headless, true);
-    }
-
-    private App(AppOptions options, Session session, boolean headless, boolean ownsContext) {
+    private App(AppOptions options, Session session, boolean headless, boolean ownsContext, ThemeMode detectedMode) {
         this.options = Objects.requireNonNull(options, "options");
         this.session = session;
         this.context = session.context();
@@ -148,8 +223,12 @@ public final class App implements AutoCloseable {
         this.ownsContext = ownsContext;
         this.manualClock = headless;
         this.manualNowNs = 1;
-        this.theme = options.theme();
+        this.detectedThemeMode = detectedMode;
+        this.theme = detectedMode == ThemeMode.LIGHT && options.lightTheme() != null
+                ? options.lightTheme()
+                : options.theme();
         this.title = options.title();
+        syncSelectionColors();
         var renderer = session.rendererState();
         this.width = renderer.width();
         this.height = renderer.height();
@@ -158,13 +237,21 @@ public final class App implements AutoCloseable {
 
     // ---- creation ----------------------------------------------------------------------------------------------------
 
-    /** An app for the process's terminal at its current size. {@link #run()} takes the terminal over. */
+    /**
+     * An app for the process's terminal at its current size. {@link #run()} takes the terminal over.
+     *
+     * <p>When {@link AppOptions#lightTheme()} is set, briefly queries the terminal's background color (OSC 11) before
+     * creating widgets so the light theme is chosen up front on light terminals.
+     */
     public static App create(AppOptions options) {
         Objects.requireNonNull(options, "options");
+        ThemeMode mode = options.lightTheme() != null
+                ? Terminal.queryThemeMode(COLOR_QUERY_WAIT).orElse(null)
+                : null;
         TerminalSize size = Terminal.querySize();
         Session session = Host.newSession(options.host(), size);
         try {
-            return new App(options, session, false);
+            return new App(options, session, false, true, mode);
         } catch (RuntimeException error) {
             closeSession(session);
             throw error;
@@ -195,7 +282,7 @@ public final class App implements AutoCloseable {
             throw error;
         }
         try {
-            return new App(options, session, true);
+            return new App(options, session, true, true, null);
         } catch (RuntimeException error) {
             closeSession(session);
             throw error;
@@ -213,7 +300,7 @@ public final class App implements AutoCloseable {
      */
     public static App detached(Session session, AppOptions options) {
         Objects.requireNonNull(session, "session");
-        return new App(Objects.requireNonNull(options, "options"), session, true, false);
+        return new App(Objects.requireNonNull(options, "options"), session, true, false, null);
     }
 
     private static void closeSession(Session session) {
@@ -238,7 +325,37 @@ public final class App implements AutoCloseable {
     /** Changes the theme for widgets created from now on and the frame background. */
     public void setTheme(Theme theme) {
         this.theme = Objects.requireNonNull(theme, "theme");
+        syncSelectionColors();
         requestRender();
+    }
+
+    /** The terminal's detected dark/light mode, if one was observed at startup or during the run. */
+    public Optional<ThemeMode> detectedThemeMode() {
+        return Optional.ofNullable(detectedThemeMode);
+    }
+
+    /**
+     * Applies a detected terminal color-scheme mode: when {@link AppOptions#lightTheme()} is configured and no custom
+     * theme was set via {@link #setTheme(Theme)}, switches between {@link AppOptions#lightTheme()} and
+     * {@link AppOptions#theme()}.
+     */
+    public void applyThemeMode(ThemeMode mode) {
+        Objects.requireNonNull(mode, "mode");
+        this.detectedThemeMode = mode;
+        if (options.lightTheme() != null && (theme == options.theme() || theme == options.lightTheme())) {
+            Theme next = mode == ThemeMode.LIGHT ? options.lightTheme() : options.theme();
+            if (next != theme) {
+                this.theme = next;
+                syncSelectionColors();
+                requestRender();
+            }
+        }
+    }
+
+    private void syncSelectionColors() {
+        if (!context.isClosed()) {
+            context.setSelectionColors(new SelectionColors(theme.selectionForeground(), theme.selection()));
+        }
     }
 
     public Context context() {
@@ -446,6 +563,7 @@ public final class App implements AutoCloseable {
         if (focused == widget) {
             focused = null;
         }
+        selectionSubtreeRemoved(widget);
     }
 
     /** The live widget with node number {@code num}, or {@code null}. */
@@ -461,9 +579,8 @@ public final class App implements AutoCloseable {
         if (mouseCapture != null && mouseCapture.isWithin(subtree)) {
             mouseCapture = null;
         }
-        if (hovered.stream().anyMatch(widget -> widget.isWithin(subtree))) {
-            hovered = hovered.stream().filter(widget -> !widget.isWithin(subtree)).toList();
-        }
+        hovered = hovered.stream().filter(widget -> !widget.isWithin(subtree)).toList();
+        selectionSubtreeRemoved(subtree);
     }
 
     // ---- control -----------------------------------------------------------------------------------------------------
@@ -490,6 +607,38 @@ public final class App implements AutoCloseable {
         return quit;
     }
 
+    /**
+     * Restores the terminal and stops the process group (as Ctrl+Z job control does) after the current turn, then
+     * resumes the terminal once the shell continues the process with SIGCONT.
+     */
+    public void suspend() {
+        suspendRequested = true;
+        if (host != null) {
+            host.wake();
+        }
+    }
+
+    /** Whether a suspend request is queued for the end of the current turn. */
+    public boolean isSuspending() {
+        return suspendRequested;
+    }
+
+    /**
+     * Restores the terminal after the current turn, runs {@code task} while another program owns it (such as an
+     * external editor), and sets the terminal up again when {@code task} returns. Without a running terminal (as in
+     * headless apps and tests), defers {@code task} with the terminal untouched. A second call before the first runs
+     * replaces it.
+     */
+    public void releaseTerminal(Consumer<Cx> task) {
+        Objects.requireNonNull(task, "task");
+        if (host == null) {
+            defer(task);
+            return;
+        }
+        pendingRelease = task;
+        host.wake();
+    }
+
     public boolean isClosed() {
         return closed;
     }
@@ -507,14 +656,9 @@ public final class App implements AutoCloseable {
 
     // ---- handlers ----------------------------------------------------------------------------------------------------
 
-    private <T> HandlerId track(Handlers<T> handlers, HandlerId id) {
-        handlerOwners.put(id, handlers);
-        return id;
-    }
-
     /** Runs for keys no focused widget stopped, before the default Tab and Ctrl+C handling. */
     public HandlerId onKey(BiConsumer<Cx, KeyEvent> handler) {
-        return track(keyHandlers, keyHandlers.add(handler));
+        return keyHandlers.add(handler);
     }
 
     /**
@@ -522,44 +666,493 @@ public final class App implements AutoCloseable {
      * propagation keeps the key from widgets and the defaults.
      */
     public HandlerId onKeyPrepend(BiConsumer<Cx, KeyEvent> handler) {
-        return track(keyCapture, keyCapture.prepend(handler));
+        return keyCapture.prepend(handler);
     }
 
     /** Runs before any widget sees a key, in registration order. */
     public HandlerId onKeyCapture(BiConsumer<Cx, KeyEvent> handler) {
-        return track(keyCapture, keyCapture.add(handler));
+        return keyCapture.add(handler);
     }
 
     /** Runs for mouse events no widget stopped. */
     public HandlerId onMouse(BiConsumer<Cx, MouseEvent> handler) {
-        return track(mouseHandlers, mouseHandlers.add(handler));
+        return mouseHandlers.add(handler);
     }
 
     /** Runs for pastes no focused widget stopped. */
     public HandlerId onPaste(BiConsumer<Cx, String> handler) {
-        return track(pasteHandlers, pasteHandlers.add(handler));
+        return pasteHandlers.add(handler);
+    }
+
+    /**
+     * Runs when a mouse text selection finishes with non-empty text. With {@link AppOptions#copyOnSelect()}, the text
+     * is copied to the clipboard afterwards unless a handler calls {@link Cx#preventDefault()}.
+     */
+    public HandlerId onSelection(BiConsumer<Cx, String> handler) {
+        return selectionHandlers.add(handler);
+    }
+
+    /**
+     * Runs on the loop thread for each line written to process stderr while {@link #run()} runs with
+     * {@link AppOptions#captureStderr()} enabled.
+     */
+    public HandlerId onStderr(BiConsumer<Cx, String> handler) {
+        return stderrHandlers.add(handler);
     }
 
     public HandlerId onResize(ResizeHandler handler) {
         Objects.requireNonNull(handler, "handler");
-        return track(resizeHandlers, resizeHandlers.add((cx, size) -> handler.onResize(cx, size[0], size[1])));
+        return resizeHandlers.add((cx, size) -> handler.onResize(cx, size[0], size[1]));
     }
 
     /** Runs when the terminal window gains ({@code true}) or loses focus. */
     public HandlerId onTerminalFocus(BiConsumer<Cx, Boolean> handler) {
-        return track(terminalFocusHandlers, terminalFocusHandlers.add(handler));
+        return terminalFocusHandlers.add(handler);
     }
 
     /** Runs before every frame; while any is registered, the app paints continuously at up to its frame rate. */
     public HandlerId onTick(BiConsumer<Cx, Tick> handler) {
-        HandlerId id = track(tickHandlers, tickHandlers.add(handler));
+        HandlerId id = tickHandlers.add(handler);
         requestRender();
         return id;
     }
 
     public boolean removeHandler(HandlerId id) {
-        Handlers<?> owner = handlerOwners.remove(id);
-        return owner != null && owner.remove(id);
+        // Ids are unique across lists, so at most one list holds it.
+        for (Handlers<?> handlers : allHandlers()) {
+            if (handlers.remove(id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<Handlers<?>> allHandlers() {
+        return List.of(keyCapture, keyHandlers, mouseHandlers, pasteHandlers, selectionHandlers, stderrHandlers,
+                resizeHandlers, terminalFocusHandlers, tickHandlers);
+    }
+
+    // ---- clipboard & selection ---------------------------------------------------------------------------------------
+
+    private boolean isRemoteSession() {
+        try {
+            return session.capabilities().flags().contains(CapabilityFlags.REMOTE);
+        } catch (RuntimeException ignored) {
+            return true;
+        }
+    }
+
+    /**
+     * Copies {@code text} to the clipboard through every available destination: in headless apps records it for
+     * {@link #lastCopiedText()}; on a running local terminal writes via the host {@link ClipboardService} and then
+     * OSC 52; on remote terminals writes via OSC 52. Returns {@code false} for empty text or without a running host.
+     */
+    public boolean copyToClipboard(String text) {
+        if (closed || text == null || text.isEmpty()) {
+            return false;
+        }
+        if (headless) {
+            lastCopiedText = text;
+            return true;
+        }
+        if (host == null) {
+            return false;
+        }
+        if (isRemoteSession()) {
+            return copyToTerminal(text);
+        }
+        boolean started = startClipboard(
+                service -> service.writeText(text, ClipboardSelection.CLIPBOARD, CLIPBOARD_TIMEOUT),
+                (cx, outcome) -> {
+                    if (activeClipboardCopies > 0 && --activeClipboardCopies == 0 && pendingTerminalCopy != null) {
+                        String latest = pendingTerminalCopy;
+                        pendingTerminalCopy = null;
+                        copyToTerminal(latest);
+                    }
+                });
+        if (started) {
+            activeClipboardCopies++;
+            pendingTerminalCopy = text;
+            lastCopiedText = text;
+            return true;
+        }
+        return copyToTerminal(text);
+    }
+
+    /**
+     * Reads the system clipboard as the first available of {@code mimeTypes} (e.g. {@code List.of("image/png",
+     * "text/plain")}), then invokes {@code handler} on the UI thread with the {@link ClipboardOutcome}.
+     *
+     * <p>Delivers {@link ClipboardOutcome.Unsupported} in headless apps, without a running local terminal, or over
+     * remote sessions. Waits at most 1 second and reads at most 8 MiB.
+     */
+    public void readClipboardAs(List<String> mimeTypes, BiConsumer<Cx, ClipboardOutcome> handler) {
+        Objects.requireNonNull(mimeTypes, "mimeTypes");
+        Objects.requireNonNull(handler, "handler");
+        if (mimeTypes.isEmpty()) {
+            throw new IllegalArgumentException("a clipboard read needs at least one MIME type");
+        }
+        List<String> types = List.copyOf(mimeTypes);
+        boolean local = !closed && !headless && host != null && !isRemoteSession();
+        boolean started = local && startClipboard(
+                service -> service.read(types, ClipboardSelection.CLIPBOARD, CLIPBOARD_READ_BYTES_MAX,
+                        CLIPBOARD_TIMEOUT),
+                handler);
+        if (!started) {
+            defer(cx -> handler.accept(cx, new ClipboardOutcome.Unsupported()));
+        }
+    }
+
+    /**
+     * Reads UTF-8 text from the system clipboard, invoking {@code handler} on the UI thread with the text, or
+     * {@code null} when the clipboard is empty, holds no text, or cannot be read.
+     */
+    public void readClipboard(BiConsumer<Cx, String> handler) {
+        Objects.requireNonNull(handler, "handler");
+        readClipboardAs(List.of("text/plain"), (cx, outcome) -> {
+            String text = null;
+            if (outcome instanceof ClipboardOutcome.Read read && read.data().length > 0) {
+                String decoded = new String(read.data(), StandardCharsets.UTF_8);
+                if (!decoded.isEmpty()) {
+                    text = decoded;
+                }
+            }
+            handler.accept(cx, text);
+        });
+    }
+
+    /** Reads text from the system clipboard and dispatches it as a paste event to the focused widget. */
+    public void pasteFromClipboard() {
+        readClipboard((cx, text) -> {
+            if (text != null) {
+                dispatch(new Event.Paste(text));
+            }
+        });
+    }
+
+    /** The most recent text copied by {@link #copyToClipboard(String)}, or {@code null}. */
+    public String lastCopiedText() {
+        return lastCopiedText;
+    }
+
+    private boolean startClipboard(Function<ClipboardService, ClipboardService.Operation> start,
+            BiConsumer<Cx, ClipboardOutcome> onDone) {
+        if (clipboardService == null && !clipboardUnavailable) {
+            try {
+                clipboardService = ClipboardService.create(context);
+            } catch (RuntimeException ignored) {
+                clipboardUnavailable = true;
+            }
+        }
+        if (clipboardService == null) {
+            return false;
+        }
+        try {
+            clipboardOps.add(new PendingClipboard(start.apply(clipboardService), onDone));
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean copyToTerminal(String text) {
+        try {
+            boolean ok = session.setClipboard(ClipboardSelection.CLIPBOARD, text.getBytes(StandardCharsets.UTF_8));
+            if (ok) {
+                lastCopiedText = text;
+            }
+            return ok;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private void drainClipboard() {
+        if (clipboardService == null) {
+            return;
+        }
+        clipboardService.drain();
+        if (clipboardOps.isEmpty()) {
+            return;
+        }
+        List<PendingClipboard> pending = new ArrayList<>(clipboardOps);
+        clipboardOps.clear();
+        List<FinishedClipboard> finished = new ArrayList<>();
+        for (PendingClipboard entry : pending) {
+            ClipboardOutcome outcome = clipboardService.poll(entry.op());
+            if (outcome != null) {
+                finished.add(new FinishedClipboard(entry.onDone(), outcome));
+            } else {
+                clipboardOps.add(entry);
+            }
+        }
+        for (FinishedClipboard done : finished) {
+            done.onDone().accept(new Cx(this), done.outcome());
+        }
+        if (!finished.isEmpty()) {
+            drainDeferred();
+        }
+    }
+
+    private long clipboardPollIntervalNs() {
+        if (!clipboardOps.isEmpty()) {
+            return MILLI;
+        }
+        if (clipboardService != null && clipboardService.needsDrain()) {
+            return 8 * MILLI;
+        }
+        return 0;
+    }
+
+    /**
+     * Completes a finished mouse selection: notifies {@link #onSelection(BiConsumer)} handlers, then copies to the
+     * clipboard when {@link AppOptions#copyOnSelect()} is enabled and default behavior was not prevented.
+     */
+    public void finishSelection(String text) {
+        if (closed || text == null || text.isEmpty()) {
+            return;
+        }
+        Cx cx = new Cx(this);
+        selectionHandlers.emit(cx, text);
+        if (options.copyOnSelect() && !cx.isDefaultPrevented()) {
+            copyToClipboard(text);
+        }
+    }
+
+    /** Whether a mouse text selection drag is in progress. */
+    public boolean isSelecting() {
+        return selection != null && selection.dragging;
+    }
+
+    /** The text selected across selectable widgets in reading order, or {@code null} when none. */
+    public String selectedText() {
+        if (selection == null) {
+            return null;
+        }
+        List<SelectedPiece> pieces = new ArrayList<>();
+        for (Widget<?> widget : selection.touched) {
+            if (widget.isDestroyed()) {
+                continue;
+            }
+            String text = widget.selectedText();
+            if (text == null || text.isEmpty()) {
+                continue;
+            }
+            Rect rect = widget.layout();
+            String[] lines = text.split("\n", -1);
+            for (int row = 0; row < lines.length; row++) {
+                pieces.add(new SelectedPiece(rect.y() + row, rect.x(), lines[row]));
+            }
+        }
+        if (pieces.isEmpty()) {
+            return null;
+        }
+        pieces.sort(Comparator.comparingInt(SelectedPiece::y).thenComparingInt(SelectedPiece::x));
+        StringBuilder out = new StringBuilder();
+        int currentRow = pieces.get(0).y();
+        for (int i = 0; i < pieces.size(); i++) {
+            SelectedPiece piece = pieces.get(i);
+            if (i > 0 && piece.y() != currentRow) {
+                out.append('\n');
+                currentRow = piece.y();
+            }
+            out.append(piece.text());
+        }
+        return out.isEmpty() ? null : out.toString();
+    }
+
+    /** Clears the active mouse text selection, if any. */
+    public void clearSelection() {
+        lastClickCount = 0;
+        clearSelectionState();
+    }
+
+    private void clearSelectionState() {
+        TextSelection current = selection;
+        selection = null;
+        if (current != null) {
+            for (Widget<?> widget : current.touched) {
+                if (!widget.isDestroyed()) {
+                    widget.dispatchClearSelection();
+                }
+            }
+            requestRender();
+        }
+    }
+
+    private void selectionSubtreeRemoved(Widget<?> subtree) {
+        if (selection == null) {
+            return;
+        }
+        if (selection.anchor.isDestroyed() || selection.anchor.isWithin(subtree)) {
+            clearSelection();
+            return;
+        }
+        List<Widget<?>> kept = new ArrayList<>(selection.touched.size());
+        for (Widget<?> widget : selection.touched) {
+            if (widget.isDestroyed() || widget.isWithin(subtree)) {
+                if (!widget.isDestroyed()) {
+                    widget.dispatchClearSelection();
+                }
+            } else {
+                kept.add(widget);
+            }
+        }
+        selection.touched = kept;
+        selection.containers.removeIf(c -> c.isDestroyed() || c.isWithin(subtree));
+    }
+
+    private boolean selectionMouse(MouseEvent event, Widget<?> hit) {
+        if (event.kind() == MouseEventKind.DOWN && event.button() == MouseButton.LEFT) {
+            boolean ctrl = event.modifiers().contains(Modifiers.CTRL);
+            if (selection != null) {
+                selection.dragging = ctrl;
+            }
+            if (ctrl && !isSelecting()) {
+                return false;
+            }
+            if (!ctrl) {
+                Widget<?> selectable = findSelectable(hit);
+                if (selectable == null) {
+                    return false;
+                }
+                SelectionUnit unit = clickUnit(selectable, event.x(), event.y());
+                startSelection(selectable, event.x(), event.y(), unit);
+                return true;
+            }
+            updateSelection(hit, event.x(), event.y());
+            return true;
+        }
+        if (event.kind() == MouseEventKind.DRAG && event.button() == MouseButton.LEFT && isSelecting()) {
+            updateSelection(hit, event.x(), event.y());
+            return true;
+        }
+        return false;
+    }
+
+    private void finishSelectionDrag(MouseEvent event, Widget<?> hit) {
+        if (event.kind() != MouseEventKind.UP || event.button() != MouseButton.LEFT || !isSelecting()) {
+            return;
+        }
+        updateSelection(hit, event.x(), event.y());
+        if (selection != null) {
+            selection.dragging = false;
+        }
+        String text = selectedText();
+        if (text != null && !text.isEmpty()) {
+            finishSelection(text);
+        }
+    }
+
+    private static Widget<?> findSelectable(Widget<?> hit) {
+        for (Widget<?> current = hit; current != null; current = current.parent()) {
+            if (current.isSelectable()) {
+                return current;
+            }
+        }
+        return null;
+    }
+
+    private SelectionUnit clickUnit(Widget<?> widget, int x, int y) {
+        long now = nowNs();
+        int count = lastClickCount > 0 && lastClickWidget == widget.num()
+                && now - lastClickNs <= CLICK_REPEAT_NS
+                && Math.abs(lastClickX - x) <= 1 && Math.abs(lastClickY - y) <= 1
+                ? Math.min(3, lastClickCount + 1)
+                : 1;
+        lastClickNs = now;
+        lastClickX = x;
+        lastClickY = y;
+        lastClickWidget = widget.num();
+        lastClickCount = count;
+        return switch (count) {
+            case 1 -> SelectionUnit.CELL;
+            case 2 -> SelectionUnit.WORD;
+            default -> SelectionUnit.LINE;
+        };
+    }
+
+    private void startSelection(Widget<?> widget, int x, int y, SelectionUnit unit) {
+        clearSelectionState();
+        Widget<?> container = widget.parent() != null ? widget.parent() : root;
+        selection = new TextSelection(widget, x, y, unit, container);
+        notifySelection();
+    }
+
+    private void updateSelection(Widget<?> hit, int x, int y) {
+        if (selection == null) {
+            return;
+        }
+        selection.start = false;
+        selection.focusX = x;
+        selection.focusY = y;
+        if (!selection.containers.isEmpty()) {
+            Widget<?> top = selection.containers.get(selection.containers.size() - 1);
+            if (hit != null && !top.isDestroyed() && hit.isWithin(top)) {
+                int index = selection.containers.indexOf(hit);
+                if (index < 0 && hit.parent() != null) {
+                    index = selection.containers.indexOf(hit.parent());
+                }
+                if (index >= 0 && index + 1 < selection.containers.size()) {
+                    selection.containers.subList(index + 1, selection.containers.size()).clear();
+                }
+            } else if (!top.isDestroyed() && top.parent() != null) {
+                selection.containers.add(top.parent());
+            }
+        }
+        notifySelection();
+    }
+
+    private void notifySelection() {
+        if (selection == null) {
+            return;
+        }
+        Widget<?> container = selection.containers.isEmpty()
+                ? root
+                : selection.containers.get(selection.containers.size() - 1);
+        if (container.isDestroyed()) {
+            container = root;
+        }
+        int ax = selection.anchorX();
+        int ay = selection.anchorY();
+        int fx = selection.focusX;
+        int fy = selection.focusY;
+        int left = Math.min(ax, fx);
+        int top = Math.min(ay, fy);
+        int right = Math.max(ax, fx);
+        int bottom = Math.max(ay, fy);
+        boolean extend = !selection.start;
+        List<Widget<?>> touched = new ArrayList<>();
+        visitSelectable(container, ax, ay, fx, fy, extend, selection.unit, left, top, right, bottom, touched);
+        for (Widget<?> previous : selection.touched) {
+            if (!previous.isDestroyed() && !touched.contains(previous)) {
+                previous.dispatchClearSelection();
+            }
+        }
+        selection.touched = touched;
+        requestRender();
+    }
+
+    private static void visitSelectable(Widget<?> container, int ax, int ay, int fx, int fy, boolean extend,
+            SelectionUnit unit, int left, int top, int right, int bottom, List<Widget<?>> touched) {
+        for (Widget<?> child : container.children()) {
+            if (!child.isVisible() || child.isDestroyed()) {
+                continue;
+            }
+            if (child.isSelectable() && overlaps(child.layout(), left, top, right, bottom)) {
+                child.dispatchSelect(ax, ay, fx, fy, extend, unit);
+                touched.add(child);
+            }
+            visitSelectable(child, ax, ay, fx, fy, extend, unit, left, top, right, bottom, touched);
+        }
+    }
+
+    private static boolean overlaps(Rect rect, int left, int top, int right, int bottom) {
+        int w = rect.intWidth();
+        int h = rect.intHeight();
+        return w > 0 && h > 0
+                && rect.x() <= right && rect.x() + w > left
+                && rect.y() <= bottom && rect.y() + h > top;
     }
 
     // ---- timers ------------------------------------------------------------------------------------------------------
@@ -580,7 +1173,7 @@ public final class App implements AutoCloseable {
         Objects.requireNonNull(callback, "callback");
         TimerId id = TimerId.next();
         long due = nowNs() + Math.max(0, delay.toNanos());
-        timers.add(new Timer(id, due, intervalNs, callback, timerSequence++));
+        timers.add(new Timer(id, due, intervalNs, callback));
         if (host != null) {
             host.wake();
         }
@@ -605,8 +1198,8 @@ public final class App implements AutoCloseable {
     private Timer earliestDue(long now) {
         Timer best = null;
         for (Timer timer : timers) {
-            if (timer.dueNs <= now && (best == null || timer.dueNs < best.dueNs
-                    || (timer.dueNs == best.dueNs && timer.sequence < best.sequence))) {
+            // Strictly earlier only: among equal deadlines the timer set first wins.
+            if (timer.dueNs <= now && (best == null || timer.dueNs < best.dueNs)) {
                 best = timer;
             }
         }
@@ -840,7 +1433,7 @@ public final class App implements AutoCloseable {
                     resizeHandlers.emit(new Cx(this), new int[] {w, h});
                 }
                 case Event.Terminate() -> quit();
-                case Event.Suspended() -> { }
+                case Event.Suspended() -> suspend();
                 case Event.Resumed() -> requestRender();
             }
         } finally {
@@ -854,13 +1447,8 @@ public final class App implements AutoCloseable {
     private void dispatchKey(KeyEvent key) {
         Cx cx = new Cx(this);
         keyCapture.emit(cx, key);
-        if (!cx.isStopped() && focused != null) {
-            for (Widget<?> widget : path(focused)) {
-                widget.dispatchKey(cx, key);
-                if (cx.isStopped()) {
-                    break;
-                }
-            }
+        if (!cx.isStopped()) {
+            bubble(focused, cx, (widget, c) -> widget.dispatchKey(c, key));
         }
         if (!cx.isStopped()) {
             keyHandlers.emit(cx, key);
@@ -877,29 +1465,41 @@ public final class App implements AutoCloseable {
             focusPrevious();
         } else if (options.exitOnCtrlC() && key.matches("ctrl+c")) {
             quit();
+        } else if (options.suspendOnCtrlZ() && key.matches("ctrl+z")) {
+            suspend();
         }
     }
 
     private void dispatchPaste(String text) {
         Cx cx = new Cx(this);
-        if (focused != null) {
-            for (Widget<?> widget : path(focused)) {
-                widget.dispatchPaste(cx, text);
+        if (!bubble(focused, cx, (widget, c) -> widget.dispatchPaste(c, text))) {
+            pasteHandlers.emit(cx, text);
+        }
+    }
+
+    /**
+     * Runs {@code step} on {@code from} and its ancestors, nearest first, until one stops propagation. Returns whether
+     * propagation stopped; with no {@code from}, whether it already had.
+     */
+    private static boolean bubble(Widget<?> from, Cx cx, BiConsumer<Widget<?>, Cx> step) {
+        if (from != null) {
+            for (Widget<?> widget : path(from)) {
+                step.accept(widget, cx);
                 if (cx.isStopped()) {
-                    return;
+                    return true;
                 }
             }
         }
-        pasteHandlers.emit(cx, text);
+        return cx.isStopped();
     }
 
     private void dispatchMouse(MouseEvent event) {
         Widget<?> hit = widgetAt(event.x(), event.y());
         Widget<?> captured = mouseCapture != null && !mouseCapture.isDestroyed() ? mouseCapture : null;
         boolean scroll = event.isScroll();
-        Widget<?> target = switch (event.kind()) {
+        selectionMouse(event, hit);
+        Widget<?> target = scroll ? (hit != null ? hit : focused) : switch (event.kind()) {
             case DRAG, UP -> captured != null ? captured : hit;
-            case SCROLL_UP, SCROLL_DOWN, SCROLL_LEFT, SCROLL_RIGHT -> hit != null ? hit : focused;
             default -> hit;
         };
         if (!scroll && captured == null) {
@@ -909,15 +1509,7 @@ public final class App implements AutoCloseable {
             mouseCapture = target;
         }
         Cx cx = new Cx(this);
-        if (target != null) {
-            for (Widget<?> widget : path(target)) {
-                widget.dispatchMouse(cx, event);
-                if (cx.isStopped()) {
-                    break;
-                }
-            }
-        }
-        if (!cx.isStopped()) {
+        if (!bubble(target, cx, (widget, c) -> widget.dispatchMouse(c, event))) {
             mouseHandlers.emit(cx, event);
         }
         if (event.kind() == MouseEventKind.DOWN && event.button() == MouseButton.LEFT && !cx.isDefaultPrevented()
@@ -932,6 +1524,7 @@ public final class App implements AutoCloseable {
         }
         if (event.kind() == MouseEventKind.UP) {
             mouseCapture = null;
+            finishSelectionDrag(event, hit);
             updateHover(hit);
         }
     }
@@ -991,7 +1584,7 @@ public final class App implements AutoCloseable {
                     }
                 }
                 if (count > 0) {
-                    draft.colorMatrix(matrix, java.util.Arrays.copyOf(mask, count));
+                    draft.colorMatrix(matrix, Arrays.copyOf(mask, count));
                 }
             }
         };
@@ -1069,33 +1662,25 @@ public final class App implements AutoCloseable {
 
     private void hostRequest(HostRequest request, WidthMethod method) {
         switch (request) {
-            case HostRequest.Update update -> {
-                Widget<?> widget = lookup(update.num());
-                if (widget != null) {
-                    widget.dispatchUpdate(new Cx(this));
-                }
-            }
-            case HostRequest.Resize resize -> {
-                Widget<?> widget = lookup(resize.num());
-                if (widget != null) {
-                    widget.dispatchResize(new Cx(this), resize.width(), resize.height());
-                }
-            }
+            case HostRequest.Update update -> withWidget(update.num(), widget -> widget.dispatchUpdate(new Cx(this)));
+            case HostRequest.Resize resize -> withWidget(resize.num(),
+                    widget -> widget.dispatchResize(new Cx(this), resize.width(), resize.height()));
             case HostRequest.LayoutChanged changed -> { }
-            case HostRequest.Scroll scroll -> {
-                Widget<?> widget = lookup(scroll.num());
-                if (widget != null) {
-                    widget.dispatchScroll(new Cx(this));
-                }
-            }
+            case HostRequest.Scroll scroll -> withWidget(scroll.num(), widget -> widget.dispatchScroll(new Cx(this)));
             case HostRequest.Record record -> {
                 for (PaintSlot slot : record.slots()) {
-                    Widget<?> widget = lookup(slot.num());
-                    if (widget != null) {
-                        widget.dispatchPaint(new Painter(record.recorder(), slot, widget.hooks(), context, method));
-                    }
+                    withWidget(slot.num(), widget -> widget.dispatchPaint(
+                            new Painter(record.recorder(), slot, widget.hooks(), context, method)));
                 }
             }
+        }
+    }
+
+    /** Runs {@code action} on the live widget numbered {@code num}, if there is one. */
+    private void withWidget(int num, Consumer<Widget<?>> action) {
+        Widget<?> widget = lookup(num);
+        if (widget != null) {
+            action.accept(widget);
         }
     }
 
@@ -1111,12 +1696,17 @@ public final class App implements AutoCloseable {
         if (host == null || !host.canRender()) {
             return false;
         }
-        RenderOutcome outcome = host.present(paint());
+        RenderOutcome outcome = markSkipped(host.present(paint()));
+        drainDeferred();
+        return outcome.accepted();
+    }
+
+    /** A skipped frame painted nothing: keep wanting one. Returns {@code outcome}. */
+    private RenderOutcome markSkipped(RenderOutcome outcome) {
         if (outcome == RenderOutcome.SKIPPED) {
             dirty = true;
         }
-        drainDeferred();
-        return outcome.accepted();
+        return outcome;
     }
 
     /**
@@ -1127,11 +1717,7 @@ public final class App implements AutoCloseable {
         if (!headless) {
             throw new IllegalStateException("renderCapture is for headless apps; use renderFrame");
         }
-        Draft draft = paint();
-        RenderOutcome outcome = draft.commit(false);
-        if (outcome == RenderOutcome.SKIPPED) {
-            dirty = true;
-        }
+        markSkipped(paint().commit(false));
         completeHeadlessOutput();
         lastCapture = session.capturePresented();
         drainDeferred();
@@ -1199,6 +1785,15 @@ public final class App implements AutoCloseable {
 
     private void runInteractive() {
         host = Host.attach(session, options.host(), false);
+        StderrCapture stderr = null;
+        if (options.captureStderr() && Terminal.isSupported()) {
+            try {
+                stderr = StderrCapture.start(line -> proxy.post(cx -> stderrHandlers.emit(cx, line)));
+            } catch (RuntimeException ignored) {
+                // Continue without stderr capture if redirection fails.
+            }
+        }
+        byte[] capturedStderr = null;
         try {
             proxy.setWaker(host::wake);
             width = host.size().width();
@@ -1210,9 +1805,14 @@ public final class App implements AutoCloseable {
             eventLoop();
         } finally {
             proxy.close();
-            Host closing = host;
-            host = null;
-            closing.shutdown();
+            shutdownHost();
+            if (stderr != null) {
+                capturedStderr = stderr.stop();
+            }
+            if (capturedStderr != null && capturedStderr.length > 0) {
+                System.err.write(capturedStderr, 0, capturedStderr.length);
+                System.err.flush();
+            }
         }
     }
 
@@ -1221,29 +1821,41 @@ public final class App implements AutoCloseable {
         long lastFrame = Long.MIN_VALUE;
         List<Event> events = new ArrayList<>();
         while (true) {
-            for (Event event : List.copyOf(events)) {
-                if (quit) {
+            for (int i = 0; i < events.size(); i++) {
+                if (quit || suspendRequested || pendingRelease != null) {
                     break;
                 }
-                dispatch(event);
+                dispatch(events.get(i));
             }
             events.clear();
             drainProxy();
+            drainClipboard();
             fireTimers();
             drainDeferred();
             if (quit) {
                 return;
             }
+            if (suspendRequested) {
+                suspendRequested = false;
+                host.suspend(events);
+                continue;
+            }
+            if (pendingRelease != null) {
+                Consumer<Cx> task = pendingRelease;
+                pendingRelease = null;
+                host.release(events, () -> {
+                    task.accept(new Cx(this));
+                    return null;
+                });
+                drainDeferred();
+                continue;
+            }
             long now = nowNs();
             boolean wants = needsRender() || host.wantsFrame();
             long earliest = lastFrame == Long.MIN_VALUE ? now : lastFrame + interval;
             if (wants && now >= earliest && host.canRender()) {
-                RenderOutcome outcome = host.present(paint());
-                if (outcome == RenderOutcome.SKIPPED) {
-                    dirty = true;
-                }
+                renderFrame();
                 lastFrame = now;
-                drainDeferred();
                 if (quit) {
                     return;
                 }
@@ -1257,11 +1869,20 @@ public final class App implements AutoCloseable {
                     deadline = deadline == 0 ? retry : Math.min(deadline, retry);
                 }
             }
+            long clipInterval = clipboardPollIntervalNs();
+            if (clipInterval > 0) {
+                long clipRetry = now + clipInterval;
+                deadline = deadline == 0 ? clipRetry : Math.min(deadline, clipRetry);
+            }
             long timeoutMillis = deadline == 0 ? -1 : Math.max(0, (deadline - nowNs() + MILLI - 1) / MILLI);
             if (proxy.hasPending()) {
                 timeoutMillis = 0;
             }
             host.poll(timeoutMillis, events);
+            ThemeMode mode = host.takeThemeMode();
+            if (mode != null) {
+                applyThemeMode(mode);
+            }
         }
     }
 
@@ -1316,6 +1937,15 @@ public final class App implements AutoCloseable {
 
     // ---- teardown ----------------------------------------------------------------------------------------------------
 
+    /** Detaches the host, if any, before shutting it down, so nothing reaches it while it closes. */
+    private void shutdownHost() {
+        if (host != null) {
+            Host closing = host;
+            host = null;
+            closing.shutdown();
+        }
+    }
+
     /** Tears down widgets and handlers, then closes the host, Session, and Context. Idempotent. */
     @Override
     public void close() {
@@ -1332,14 +1962,31 @@ public final class App implements AutoCloseable {
         focused = null;
         mouseCapture = null;
         hovered = List.of();
+        selection = null;
+        if (activeClipboardCopies > 0 && pendingTerminalCopy != null && host != null && !session.isClosed()) {
+            copyToTerminal(pendingTerminalCopy);
+        }
+        activeClipboardCopies = 0;
+        pendingTerminalCopy = null;
+        if (clipboardService != null) {
+            List<PendingClipboard> pending = new ArrayList<>(clipboardOps);
+            clipboardOps.clear();
+            for (PendingClipboard entry : pending) {
+                clipboardService.cancel(entry.op());
+                entry.onDone().accept(new Cx(this), new ClipboardOutcome.Cancelled());
+            }
+            if (!ownsContext) {
+                clipboardService.close();
+            }
+            clipboardService = null;
+        } else {
+            clipboardOps.clear();
+        }
         timers.clear();
-        deferred.clear();
         filters.clear();
-        for (Handlers<?> handlers : List.of(keyCapture, keyHandlers, mouseHandlers, pasteHandlers, resizeHandlers,
-                terminalFocusHandlers, tickHandlers)) {
+        for (Handlers<?> handlers : allHandlers()) {
             handlers.clear();
         }
-        handlerOwners.clear();
         RuntimeException failure = null;
         try {
             if (!session.isClosed()) {
@@ -1354,11 +2001,7 @@ public final class App implements AutoCloseable {
         registry.clear();
         deferred.clear();
         try {
-            if (host != null) {
-                Host closing = host;
-                host = null;
-                closing.shutdown();
-            }
+            shutdownHost();
         } catch (RuntimeException error) {
             if (failure == null) {
                 failure = error;

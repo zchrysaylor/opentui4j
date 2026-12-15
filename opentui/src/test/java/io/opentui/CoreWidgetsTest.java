@@ -33,6 +33,7 @@ import io.opentui.widget.Table;
 import io.opentui.widget.TerminalView;
 import io.opentui.widget.Text;
 import io.opentui.widget.Textarea;
+import io.opentui.widget.Widget;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Nested;
@@ -46,6 +47,17 @@ class CoreWidgetsTest {
         return t.row(y).stripTrailing();
     }
 
+    /** Adds {@code widget} to the test app's root. */
+    private static <W extends Widget<W>> W mount(TestApp t, W widget) {
+        t.root().add(widget);
+        return widget;
+    }
+
+    /** Adds {@code widget} to the test app's root and focuses it. */
+    private static <W extends Widget<W>> W focused(TestApp t, W widget) {
+        return mount(t, widget).focus();
+    }
+
     // ---- Input ------------------------------------------------------------------------------------------------------
 
     @Nested
@@ -53,9 +65,7 @@ class CoreWidgetsTest {
         @Test
         void typesAndEditsWithReadlineKeys() {
             try (TestApp t = TestApp.create(30, 3)) {
-                Input input = new Input(t.app()).width(30);
-                t.root().add(input);
-                input.focus();
+                Input input = focused(t, new Input(t.app()).width(30));
                 t.type("hello world");
                 assertEquals("hello world", input.value());
                 t.pressKey("backspace");
@@ -92,9 +102,7 @@ class CoreWidgetsTest {
         @Test
         void wordNavigationAndCursorColumn() {
             try (TestApp t = TestApp.create(30, 1)) {
-                Input input = new Input(t.app()).width(30).value("one two three");
-                t.root().add(input);
-                input.focus();
+                Input input = focused(t, new Input(t.app()).width(30).value("one two three"));
                 assertEquals(13, input.cursorCol());
                 t.pressKey("alt+left");
                 assertEquals(8, input.cursorCol());
@@ -112,9 +120,7 @@ class CoreWidgetsTest {
         @Test
         void undoRedo() {
             try (TestApp t = TestApp.create(20, 1)) {
-                Input input = new Input(t.app()).width(20);
-                t.root().add(input);
-                input.focus();
+                Input input = focused(t, new Input(t.app()).width(20));
                 t.type("abc");
                 t.pressKey("ctrl+z");
                 assertNotEquals("abc", input.value());
@@ -129,9 +135,7 @@ class CoreWidgetsTest {
         @Test
         void maxLengthAndPasteStripLineBreaks() {
             try (TestApp t = TestApp.create(20, 1)) {
-                Input input = new Input(t.app()).width(20).maxLength(8);
-                t.root().add(input);
-                input.focus();
+                Input input = focused(t, new Input(t.app()).width(20).maxLength(8));
                 List<String> changes = new ArrayList<>();
                 input.onChange((cx, value) -> changes.add(value));
                 t.paste("ab\r\ncd\nef\u001b[31mgh");
@@ -149,9 +153,7 @@ class CoreWidgetsTest {
         @Test
         void enterSubmitsAndDisabledIgnoresInput() {
             try (TestApp t = TestApp.create(20, 1)) {
-                Input input = new Input(t.app()).width(20);
-                t.root().add(input);
-                input.focus();
+                Input input = focused(t, new Input(t.app()).width(20));
                 List<String> submitted = new ArrayList<>();
                 input.onSubmit((cx, value) -> submitted.add(value));
                 t.type("ship it\n");
@@ -174,8 +176,7 @@ class CoreWidgetsTest {
         @Test
         void rendersTextPlaceholderAndCursor() {
             try (TestApp t = TestApp.create(20, 2)) {
-                Input input = new Input(t.app()).width(20).placeholder("Your name");
-                t.root().add(input);
+                Input input = mount(t, new Input(t.app()).width(20).placeholder("Your name"));
                 assertEquals("Your name", screenRow(t, 0));
                 Capture capture = t.render();
                 assertEquals(THEME.muted(), capture.cell(0, 0).fg());
@@ -201,8 +202,7 @@ class CoreWidgetsTest {
         @Test
         void clickPositionsTheCursorAndFocuses() {
             try (TestApp t = TestApp.create(20, 2)) {
-                Input input = new Input(t.app()).width(20).value("abcdef");
-                t.root().add(input);
+                Input input = mount(t, new Input(t.app()).width(20).value("abcdef"));
                 t.render();
                 t.click(2, 0);
                 assertTrue(input.isFocused());
@@ -220,9 +220,7 @@ class CoreWidgetsTest {
         @Test
         void typesLinesAndMovesBetweenThem() {
             try (TestApp t = TestApp.create(20, 5)) {
-                Textarea area = new Textarea(t.app()).size(20, 5);
-                t.root().add(area);
-                area.focus();
+                Textarea area = focused(t, new Textarea(t.app()).size(20, 5));
                 t.type("one\ntwo\nthree");
                 assertEquals("one\ntwo\nthree", area.text());
                 assertEquals(3, area.lineCount());
@@ -252,9 +250,7 @@ class CoreWidgetsTest {
         @Test
         void undoRedoPasteAndSelection() {
             try (TestApp t = TestApp.create(20, 5)) {
-                Textarea area = new Textarea(t.app(), "start").size(20, 5);
-                t.root().add(area);
-                area.focus();
+                Textarea area = focused(t, new Textarea(t.app(), "start").size(20, 5));
                 List<String> changes = new ArrayList<>();
                 area.onChange((cx, text) -> changes.add(text));
                 t.paste("\nalpha\nbeta");
@@ -281,9 +277,7 @@ class CoreWidgetsTest {
         @Test
         void submitTabsReadOnlyAndWheel() {
             try (TestApp t = TestApp.create(20, 3)) {
-                Textarea area = new Textarea(t.app()).size(20, 3);
-                t.root().add(area);
-                area.focus();
+                Textarea area = focused(t, new Textarea(t.app()).size(20, 3));
                 List<String> submitted = new ArrayList<>();
                 area.onSubmit((cx, text) -> submitted.add(text));
                 t.type("a\tb");
@@ -317,9 +311,7 @@ class CoreWidgetsTest {
                 for (int i = 0; i < 20; i++) {
                     text.append("row ").append(i).append(i < 19 ? "\n" : "");
                 }
-                Textarea area = new Textarea(t.app(), text.toString()).size(20, 4);
-                t.root().add(area);
-                area.focus();
+                Textarea area = focused(t, new Textarea(t.app(), text.toString()).size(20, 4));
                 t.render();
                 t.pressKey("ctrl+home");
                 t.pressKey("pagedown");
@@ -341,8 +333,7 @@ class CoreWidgetsTest {
         @Test
         void keyboardSteps() {
             try (TestApp t = TestApp.create(11, 3)) {
-                Slider slider = new Slider(t.app()).width(11);
-                t.root().add(slider);
+                Slider slider = mount(t, new Slider(t.app()).width(11));
                 List<Double> changes = new ArrayList<>();
                 slider.onChange((cx, v) -> changes.add(v));
                 slider.focus();
@@ -369,8 +360,7 @@ class CoreWidgetsTest {
         @Test
         void mouseClickAndDragCapture() {
             try (TestApp t = TestApp.create(11, 3)) {
-                Slider slider = new Slider(t.app()).width(11);
-                t.root().add(slider);
+                Slider slider = mount(t, new Slider(t.app()).width(11));
                 List<Double> changes = new ArrayList<>();
                 slider.onChange((cx, v) -> changes.add(v));
                 t.render();
@@ -394,10 +384,8 @@ class CoreWidgetsTest {
         @Test
         void verticalOrientationAndRendering() {
             try (TestApp t = TestApp.create(4, 11)) {
-                Slider slider = new Slider(t.app()).orientation(Slider.Orientation.VERTICAL).height(11)
-                        .min(0).max(10).step(2).largeStep(5).viewportSize(2).value(0);
-                t.root().add(slider);
-                slider.focus();
+                Slider slider = focused(t, new Slider(t.app()).orientation(Slider.Orientation.VERTICAL).height(11)
+                        .min(0).max(10).step(2).largeStep(5).viewportSize(2).value(0));
                 t.pressKey("down");
                 assertEquals(2, slider.value());
                 t.pressKey("right");
@@ -419,8 +407,7 @@ class CoreWidgetsTest {
         @Test
         void horizontalRenderingTracksTheValue() {
             try (TestApp t = TestApp.create(10, 1)) {
-                Slider slider = new Slider(t.app()).width(10).viewportSize(10);
-                t.root().add(slider);
+                Slider slider = mount(t, new Slider(t.app()).width(10).viewportSize(10));
                 String atStart = t.row(0);
                 assertFalse(atStart.substring(0, 1).isBlank(), "[" + atStart + "]");
                 slider.value(100);
@@ -436,8 +423,7 @@ class CoreWidgetsTest {
     @Nested
     class ScrollBoxes {
         private ScrollBox lines(TestApp t, int count) {
-            ScrollBox box = new ScrollBox(t.app()).size(20, 4);
-            t.root().add(box);
+            ScrollBox box = mount(t, new ScrollBox(t.app()).size(20, 4));
             for (int i = 0; i < count; i++) {
                 box.add(new Text(t.app(), "line " + i));
             }
@@ -502,8 +488,7 @@ class CoreWidgetsTest {
         @Test
         void stickyBottomFollowsNewContent() {
             try (TestApp t = TestApp.create(20, 4)) {
-                ScrollBox box = new ScrollBox(t.app()).size(20, 4).stickyScroll(true).stickyStart("bottom");
-                t.root().add(box);
+                ScrollBox box = mount(t, new ScrollBox(t.app()).size(20, 4).stickyScroll(true).stickyStart("bottom"));
                 for (int i = 0; i < 6; i++) {
                     box.add(new Text(t.app(), "log " + i));
                 }
@@ -535,13 +520,12 @@ class CoreWidgetsTest {
     @Nested
     class Selects {
         private Select select(TestApp t) {
-            Select select = new Select(t.app()).size(20, 6).options(List.of(
+            Select select = mount(t, new Select(t.app()).size(20, 6).options(List.of(
                     SelectOption.of("Apple", "A red fruit"),
                     SelectOption.of("Banana", "A yellow fruit"),
                     SelectOption.of("Cherry", "A small fruit", 3),
                     SelectOption.of("Date", "A sweet fruit"),
-                    SelectOption.of("Elder", "A berry")));
-            t.root().add(select);
+                    SelectOption.of("Elder", "A berry"))));
             return select;
         }
 
@@ -634,12 +618,12 @@ class CoreWidgetsTest {
         @Test
         void navigationClicksAndRendering() {
             try (TestApp t = TestApp.create(30, 3)) {
-                TabSelect tabs = new TabSelect(t.app()).width(30).tabWidth(10).showDescription(true).options(List.of(
+                TabSelect tabs = mount(t, new TabSelect(t.app()).width(30).tabWidth(10).showDescription(true)
+                        .options(List.of(
                         SelectOption.of("Home", "Start here"),
                         SelectOption.of("Files", "Browse files"),
                         SelectOption.of("Settings", "Configure"),
-                        SelectOption.of("Help", "Get help")));
-                t.root().add(tabs);
+                        SelectOption.of("Help", "Get help"))));
                 List<Integer> changes = new ArrayList<>();
                 List<String> chosen = new ArrayList<>();
                 tabs.onChange((cx, index) -> changes.add(index));
@@ -695,12 +679,11 @@ class CoreWidgetsTest {
         @Test
         void columnsHeaderAndRows() {
             try (TestApp t = TestApp.create(30, 5)) {
-                Table table = new Table(t.app()).size(30, 5).columns(List.of(
+                Table table = mount(t, new Table(t.app()).size(30, 5).columns(List.of(
                         new Table.Column("Name", new Table.Fixed(8), Alignment.LEFT),
                         new Table.Column("Age", new Table.Auto(), Alignment.RIGHT),
                         new Table.Column("Role", new Table.Flex(1), Alignment.LEFT)))
-                        .rows(people(3));
-                t.root().add(table);
+                        .rows(people(3)));
                 assertEquals(8, table.columnWidths(30)[0]);
                 assertEquals(3, table.columnWidths(30)[1]);
                 assertEquals(17, table.columnWidths(30)[2]);
@@ -720,8 +703,7 @@ class CoreWidgetsTest {
         @Test
         void selectionKeysScrollingAndMouse() {
             try (TestApp t = TestApp.create(30, 4)) {
-                Table table = new Table(t.app()).size(30, 4).columns("Name", "Age", "Role").rows(people(10));
-                t.root().add(table);
+                Table table = mount(t, new Table(t.app()).size(30, 4).columns("Name", "Age", "Role").rows(people(10)));
                 List<Integer> changes = new ArrayList<>();
                 List<Integer> chosen = new ArrayList<>();
                 table.onChange((cx, row) -> changes.add(row));
@@ -799,8 +781,7 @@ class CoreWidgetsTest {
         @Test
         void rendersHighlightedJavaWithLineNumbers() {
             try (TestApp t = TestApp.create(50, 4)) {
-                Code code = new Code(t.app(), JAVA, "java").size(50, 4);
-                t.root().add(code);
+                Code code = mount(t, new Code(t.app(), JAVA, "java").size(50, 4));
                 Capture capture = t.render();
                 assertEquals(" 1 @Override", capture.row(0).stripTrailing());
                 assertEquals(" 2 public int size() { // count", capture.row(1).stripTrailing());
@@ -825,8 +806,7 @@ class CoreWidgetsTest {
                 for (int i = 1; i <= 12; i++) {
                     text.append("int x").append(i).append(";\n");
                 }
-                Code code = new Code(t.app(), text.toString(), "java").size(20, 3);
-                t.root().add(code);
+                Code code = mount(t, new Code(t.app(), text.toString(), "java").size(20, 3));
                 assertEquals(12, code.lineCount());
                 t.render();
                 code.focus();
@@ -845,11 +825,10 @@ class CoreWidgetsTest {
         void lineNumberGutterSignsAndTints() {
             try (TestApp t = TestApp.create(12, 4)) {
                 Color tint = Color.hex(0x332222);
-                LineNumbers gutter = new LineNumbers(t.app()).lineCount(12).height(4)
+                LineNumbers gutter = mount(t, new LineNumbers(t.app()).lineCount(12).height(4)
                         .setSign(1, new LineNumbers.LineSign("+", THEME.success()))
                         .setSign(2, new LineNumbers.LineSign("!", THEME.error()))
-                        .lineColor(2, tint).activeLine(0);
-                t.root().add(gutter);
+                        .lineColor(2, tint).activeLine(0));
                 assertEquals(6, gutter.gutterWidth());
                 Capture capture = t.render();
                 assertEquals("    1", capture.row(0).stripTrailing());
@@ -920,8 +899,7 @@ class CoreWidgetsTest {
         @Test
         void rendersUnifiedAndSplit() {
             try (TestApp t = TestApp.create(40, 8)) {
-                Diff diff = new Diff(t.app()).size(40, 8).compare(BEFORE, AFTER);
-                t.root().add(diff);
+                Diff diff = mount(t, new Diff(t.app()).size(40, 8).compare(BEFORE, AFTER));
                 assertEquals(2, diff.added());
                 assertEquals(1, diff.removed());
                 Capture capture = t.render();
@@ -955,8 +933,7 @@ class CoreWidgetsTest {
                     before.append("old ").append(i).append('\n');
                     after.append("new ").append(i).append('\n');
                 }
-                Diff diff = new Diff(t.app()).size(30, 3).compare(before.toString(), after.toString());
-                t.root().add(diff);
+                Diff diff = mount(t, new Diff(t.app()).size(30, 3).compare(before.toString(), after.toString()));
                 t.render();
                 diff.focus();
                 t.pressKey("end");
@@ -1000,8 +977,7 @@ class CoreWidgetsTest {
         @Test
         void rendersBlocks() {
             try (TestApp t = TestApp.create(40, 30)) {
-                Markdown markdown = new Markdown(t.app(), DOC).width(40);
-                t.root().add(markdown);
+                Markdown markdown = mount(t, new Markdown(t.app(), DOC).width(40));
                 Capture capture = t.render();
                 String screen = capture.text();
                 List<String> rows = screen.lines().map(String::stripTrailing).toList();
@@ -1031,8 +1007,7 @@ class CoreWidgetsTest {
         @Test
         void streamsAppendedChunks() {
             try (TestApp t = TestApp.create(30, 8)) {
-                Markdown markdown = new Markdown(t.app()).width(30);
-                t.root().add(markdown);
+                Markdown markdown = mount(t, new Markdown(t.app()).width(30));
                 markdown.append("## Stream");
                 markdown.append("ing\n\nfirst para");
                 markdown.append("graph\n\n- item");
@@ -1061,9 +1036,8 @@ class CoreWidgetsTest {
                     pixels[i * 4] = (byte) 255;
                     pixels[i * 4 + 3] = (byte) 255;
                 }
-                ImageView image = new ImageView(t.app()).size(4, 2).fit(ImageFit.FILL)
-                        .protocol(io.opentui.nativeapi.ImageProtocol.BLOCKS).loadRgba(4, 4, pixels);
-                t.root().add(image);
+                ImageView image = mount(t, new ImageView(t.app()).size(4, 2).fit(ImageFit.FILL)
+                        .protocol(io.opentui.nativeapi.ImageProtocol.BLOCKS).loadRgba(4, 4, pixels));
                 assertNotNull(image.imageInfo());
                 assertEquals(4, image.imageInfo().width());
                 Capture capture = t.render();
@@ -1083,8 +1057,7 @@ class CoreWidgetsTest {
         @Test
         void rendersAnsiOutput() {
             try (TestApp t = TestApp.create(20, 3)) {
-                TerminalView terminal = new TerminalView(t.app(), 20, 3).autoResize(false);
-                t.root().add(terminal);
+                TerminalView terminal = mount(t, new TerminalView(t.app(), 20, 3).autoResize(false));
                 terminal.write("plain \u001b[31mred\u001b[0m\r\n\u001b[1;32mbold green\u001b[0m");
                 Capture capture = t.render();
                 assertEquals("plain red", capture.row(0).stripTrailing());
@@ -1108,8 +1081,7 @@ class CoreWidgetsTest {
         @Test
         void followsLayoutAndScrollsBack() {
             try (TestApp t = TestApp.create(12, 3)) {
-                TerminalView terminal = new TerminalView(t.app()).size(12, 3);
-                t.root().add(terminal);
+                TerminalView terminal = mount(t, new TerminalView(t.app()).size(12, 3));
                 t.render();
                 assertEquals(12, terminal.cols());
                 assertEquals(3, terminal.rows());

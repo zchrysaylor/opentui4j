@@ -2,9 +2,7 @@ package io.opentui.widget;
 
 import io.opentui.app.App;
 import io.opentui.app.Cx;
-import io.opentui.input.KeyCode;
 import io.opentui.input.KeyEvent;
-import io.opentui.input.Modifiers;
 import io.opentui.input.MouseEvent;
 import io.opentui.nativeapi.Hooks;
 import io.opentui.nativeapi.NodeKind;
@@ -68,21 +66,20 @@ public class Diff extends Widget<Diff> {
     private int contextLines = 3;
     private int scroll;
     private Color fg;
-    private Color muted;
+    /** Line numbers and the split view's divider. */
+    private final Color muted;
     private Color addedFg;
     private Color removedFg;
     private Color addedBg;
     private Color removedBg;
     private Color hunkFg;
     private Color hunkBg;
-    private Color gutterFg;
 
     public Diff(App app) {
         super(app, NodeKind.CUSTOM);
         Theme theme = app.theme();
         fg = theme.foreground();
         muted = theme.muted();
-        gutterFg = theme.muted();
         addedFg = theme.success();
         removedFg = theme.error();
         Color base = theme.background().a() > 0 ? theme.background() : Color.BLACK;
@@ -111,8 +108,7 @@ public class Diff extends Widget<Diff> {
         this.lines = List.copyOf(lines);
         this.splitRows = pair(this.lines);
         scroll = 0;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public List<DiffLine> lines() {
@@ -127,8 +123,7 @@ public class Diff extends Widget<Diff> {
     public Diff view(DiffView view) {
         this.view = Objects.requireNonNull(view, "view");
         scroll = Math.clamp(scroll, 0, maxScroll());
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public DiffView view() {
@@ -137,8 +132,7 @@ public class Diff extends Widget<Diff> {
 
     public Diff showLineNumbers(boolean show) {
         showLineNumbers = show;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Unchanged lines kept around each change by {@link #compare}; 3 by default, negative keeps all. */
@@ -152,21 +146,18 @@ public class Diff extends Widget<Diff> {
         removedFg = Objects.requireNonNull(removed, "removed");
         addedBg = Objects.requireNonNull(addedBackground, "addedBackground");
         removedBg = Objects.requireNonNull(removedBackground, "removedBackground");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Diff fg(Color color) {
         fg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Diff hunkColors(Color foreground, Color background) {
         hunkFg = Objects.requireNonNull(foreground, "foreground");
         hunkBg = Objects.requireNonNull(background, "background");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Rows the current view has. */
@@ -175,11 +166,15 @@ public class Diff extends Widget<Diff> {
     }
 
     public int added() {
-        return (int) lines.stream().filter(line -> line.kind() == LineKind.ADDED).count();
+        return count(LineKind.ADDED);
     }
 
     public int removed() {
-        return (int) lines.stream().filter(line -> line.kind() == LineKind.REMOVED).count();
+        return count(LineKind.REMOVED);
+    }
+
+    private int count(LineKind kind) {
+        return (int) lines.stream().filter(line -> line.kind() == kind).count();
     }
 
     // ---- parsing and diffing ------------------------------------------------------------------------------------
@@ -214,8 +209,6 @@ public class Diff extends Widget<Diff> {
                 out.add(new DiffLine(LineKind.REMOVED, oldLine++, 0, line.substring(1)));
             } else if (line.startsWith(" ")) {
                 out.add(new DiffLine(LineKind.CONTEXT, oldLine++, newLine++, line.substring(1)));
-            } else if (line.startsWith("\\")) {
-                continue;
             } else if (line.isEmpty()) {
                 // A blank context line that some tools print without its leading space.
                 out.add(new DiffLine(LineKind.CONTEXT, oldLine++, newLine++, ""));
@@ -404,8 +397,7 @@ public class Diff extends Widget<Diff> {
 
     public Diff scrollTo(int row) {
         scroll = Math.clamp(row, 0, maxScroll());
-        requestRender();
-        return this;
+        return rendered();
     }
 
     private int viewHeight() {
@@ -424,41 +416,16 @@ public class Diff extends Widget<Diff> {
 
     @Override
     protected boolean handleKey(Cx cx, KeyEvent key) {
-        if (key.isRelease() || !key.modifiers().withoutLocks().without(Modifiers.SHIFT).isEmpty()) {
+        if (!WidgetKeys.plainKey(key)) {
             return false;
         }
         int page = Math.max(1, viewHeight() - 1);
-        if (key.code() instanceof KeyCode.Char character) {
-            switch (character.codePoint()) {
-                case 'j' -> scrollBy(1);
-                case 'k' -> scrollBy(-1);
-                default -> {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (key.code() instanceof KeyCode.Special special) {
-            switch (special) {
-                case UP -> scrollBy(-1);
-                case DOWN -> scrollBy(1);
-                case PAGE_UP -> scrollBy(-page);
-                case PAGE_DOWN -> scrollBy(page);
-                case HOME -> scrollTo(0);
-                case END -> scrollTo(maxScroll());
-                default -> {
-                    return false;
-                }
-            }
-            return true;
-        }
-        return false;
+        return WidgetKeys.lineScrollKey(key, page, this::scrollBy, this::scrollTo, maxScroll());
     }
 
     @Override
     protected boolean handleMouse(Cx cx, MouseEvent event) {
-        int dy = event.scrollDeltaY();
-        return dy != 0 && scrollBy(dy * ScrollBox.WHEEL_ROWS);
+        return WidgetKeys.wheelScroll(event, this::scrollBy);
     }
 
     // ---- painting -----------------------------------------------------------------------------------------------
@@ -549,19 +516,17 @@ public class Diff extends Widget<Diff> {
             if (unified) {
                 gutter.append(number(line.oldNumber(), digits)).append(' ').append(number(line.newNumber(), digits));
             } else {
-                boolean leftSide = x == 0;
-                int value = leftSide ? line.oldNumber() : line.newNumber();
-                if (line.kind() == LineKind.ADDED) {
-                    value = line.newNumber();
-                } else if (line.kind() == LineKind.REMOVED) {
-                    value = line.oldNumber();
-                }
+                int value = switch (line.kind()) {
+                    case ADDED -> line.newNumber();
+                    case REMOVED -> line.oldNumber();
+                    default -> x == 0 ? line.oldNumber() : line.newNumber();
+                };
                 gutter.append(number(value, digits));
             }
             gutter.append(' ');
         }
         String gutterText = Cells.truncate(gutter.toString(), width);
-        painter.drawText(gutterText, x, y, gutterFg);
+        painter.drawText(gutterText, x, y, muted);
         int at = x + Cells.width(gutterText);
         int room = x + width - at;
         if (room <= 0) {

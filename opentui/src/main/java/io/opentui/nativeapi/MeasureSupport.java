@@ -6,8 +6,28 @@ package io.opentui.nativeapi;
  */
 final class MeasureSupport {
     private static final ThreadLocal<Throwable> PENDING = new ThreadLocal<>();
+    private static final ThreadLocal<Integer> DEPTH = new ThreadLocal<>();
 
     private MeasureSupport() {}
+
+    static void enterMeasure() {
+        Integer depth = DEPTH.get();
+        DEPTH.set(depth == null ? 1 : depth + 1);
+    }
+
+    static void exitMeasure() {
+        Integer depth = DEPTH.get();
+        if (depth == null || depth <= 1) {
+            DEPTH.remove();
+        } else {
+            DEPTH.set(depth - 1);
+        }
+    }
+
+    static boolean isMeasuring() {
+        Integer depth = DEPTH.get();
+        return depth != null && depth > 0;
+    }
 
     static void record(Throwable error) {
         if (PENDING.get() == null) {

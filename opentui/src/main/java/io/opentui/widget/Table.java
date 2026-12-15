@@ -6,7 +6,6 @@ import io.opentui.app.HandlerId;
 import io.opentui.app.Handlers;
 import io.opentui.input.KeyCode;
 import io.opentui.input.KeyEvent;
-import io.opentui.input.Modifiers;
 import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
 import io.opentui.layout.Rect;
@@ -16,7 +15,7 @@ import io.opentui.style.Alignment;
 import io.opentui.style.Attributes;
 import io.opentui.style.Color;
 import io.opentui.theme.Theme;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -99,17 +98,12 @@ public class Table extends Widget<Table> {
 
     public Table columns(List<Column> columns) {
         this.columns = List.copyOf(columns);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Columns with these headers, sharing the width equally. */
     public Table columns(String... headers) {
-        List<Column> list = new ArrayList<>();
-        for (String header : headers) {
-            list.add(Column.of(header));
-        }
-        return columns(list);
+        return columns(Arrays.stream(headers).map(Column::of).toList());
     }
 
     public List<Column> columns() {
@@ -117,17 +111,12 @@ public class Table extends Widget<Table> {
     }
 
     public Table rows(List<List<String>> rows) {
-        List<List<String>> copy = new ArrayList<>(rows.size());
-        for (List<String> row : rows) {
-            copy.add(List.copyOf(row));
-        }
-        this.rows = List.copyOf(copy);
+        this.rows = rows.stream().<List<String>>map(List::copyOf).toList();
         if (selected >= this.rows.size()) {
             selected = this.rows.size() - 1;
         }
         offset = Math.clamp(offset, 0, Math.max(0, this.rows.size() - 1));
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public List<List<String>> rows() {
@@ -140,22 +129,19 @@ public class Table extends Widget<Table> {
 
     public Table showHeader(boolean show) {
         showHeader = show;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Whether every other row has a tinted background. */
     public Table striped(boolean striped) {
         this.striped = striped;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Selects a row, or none with -1, without calling the change handlers. */
     public Table selectedRow(int row) {
         selected = rows.isEmpty() || row < 0 ? -1 : Math.min(row, rows.size() - 1);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** The selected row, or -1. */
@@ -170,28 +156,24 @@ public class Table extends Widget<Table> {
 
     public Table fg(Color color) {
         fg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Table headerColors(Color fg, Color bg) {
         headerFg = Objects.requireNonNull(fg, "fg");
         headerBg = Objects.requireNonNull(bg, "bg");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Table stripeBg(Color color) {
         stripeBg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Table selectedColors(Color fg, Color bg) {
         selectedFg = Objects.requireNonNull(fg, "fg");
         selectedBg = Objects.requireNonNull(bg, "bg");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Called with the new row when the selection moves. */
@@ -266,14 +248,7 @@ public class Table extends Widget<Table> {
     }
 
     private void follow(int visible) {
-        if (selected >= 0) {
-            if (selected < offset) {
-                offset = selected;
-            } else if (selected >= offset + visible) {
-                offset = selected - visible + 1;
-            }
-        }
-        offset = Math.clamp(offset, 0, Math.max(0, rows.size() - visible));
+        offset = OptionList.follow(selected, offset, visible, rows.size());
     }
 
     // ---- behavior -----------------------------------------------------------------------------------------------
@@ -298,7 +273,7 @@ public class Table extends Widget<Table> {
 
     @Override
     protected boolean handleKey(Cx cx, KeyEvent key) {
-        if (key.isRelease() || rows.isEmpty() || !key.modifiers().withoutLocks().without(Modifiers.SHIFT).isEmpty()) {
+        if (!WidgetKeys.plainKey(key) || rows.isEmpty()) {
             return false;
         }
         if (key.code() instanceof KeyCode.Char character) {
@@ -394,11 +369,7 @@ public class Table extends Widget<Table> {
     }
 
     private List<String> headerTexts() {
-        List<String> headers = new ArrayList<>(columns.size());
-        for (Column column : columns) {
-            headers.add(column.header());
-        }
-        return headers;
+        return columns.stream().map(Column::header).toList();
     }
 
     private void drawRow(Painter painter, int y, List<String> cells, int[] widths, Color color, Attributes attributes) {
@@ -406,8 +377,8 @@ public class Table extends Widget<Table> {
         for (int i = 0; i < widths.length; i++) {
             String text = i < cells.size() ? cells.get(i) : "";
             if (widths[i] > 0) {
-                String fitted = Cells.fit(text, widths[i], columns.get(i).align()).stripTrailing();
                 // Keep right-aligned padding; only trailing spaces go.
+                String fitted = Cells.fit(text, widths[i], columns.get(i).align()).stripTrailing();
                 painter.drawText(fitted, x, y, color, null, attributes);
             }
             x += widths[i] + 1;

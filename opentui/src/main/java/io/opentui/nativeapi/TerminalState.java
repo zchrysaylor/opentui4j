@@ -15,15 +15,17 @@ public enum TerminalState {
     CANCELLED;
 
     static TerminalState fromRaw(int raw) {
-        if (raw == OpenTuiConstants.OT_TERMINAL_UNINITIALIZED) return UNINITIALIZED;
-        if (raw == OpenTuiConstants.OT_TERMINAL_SETTING_UP) return SETTING_UP;
-        if (raw == OpenTuiConstants.OT_TERMINAL_ACTIVE) return ACTIVE;
-        if (raw == OpenTuiConstants.OT_TERMINAL_SUSPENDING) return SUSPENDING;
-        if (raw == OpenTuiConstants.OT_TERMINAL_SUSPENDED) return SUSPENDED;
-        if (raw == OpenTuiConstants.OT_TERMINAL_RESUMING) return RESUMING;
-        if (raw == OpenTuiConstants.OT_TERMINAL_CLOSING) return CLOSING;
-        if (raw == OpenTuiConstants.OT_TERMINAL_RESTORED) return RESTORED;
-        if (raw == OpenTuiConstants.OT_TERMINAL_CANCELLED) return CANCELLED;
-        return FAILED;
+        return switch (raw) {
+            case OpenTuiConstants.OT_TERMINAL_UNINITIALIZED -> UNINITIALIZED;
+            case OpenTuiConstants.OT_TERMINAL_SETTING_UP -> SETTING_UP;
+            case OpenTuiConstants.OT_TERMINAL_ACTIVE -> ACTIVE;
+            case OpenTuiConstants.OT_TERMINAL_SUSPENDING -> SUSPENDING;
+            case OpenTuiConstants.OT_TERMINAL_SUSPENDED -> SUSPENDED;
+            case OpenTuiConstants.OT_TERMINAL_RESUMING -> RESUMING;
+            case OpenTuiConstants.OT_TERMINAL_CLOSING -> CLOSING;
+            case OpenTuiConstants.OT_TERMINAL_RESTORED -> RESTORED;
+            case OpenTuiConstants.OT_TERMINAL_CANCELLED -> CANCELLED;
+            default -> FAILED;
+        };
     }
 }

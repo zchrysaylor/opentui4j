@@ -90,8 +90,6 @@ public final class TuiPartsExample {
                     }
                     report.accept("Theme picker: " + theme.activeName());
                 });
-        // Controlled: the store is the source of truth, so `t` and the picker stay in sync.
-        themePicker.store().setValue(List.of(theme.activeName()));
 
         Switch.Root lightSwitch = ui.switchControl(app, "Light mode", false, (checked, details) -> {
             theme.setMode(checked ? ThemeModeSetting.LIGHT : ThemeModeSetting.DARK);
@@ -139,6 +137,7 @@ public final class TuiPartsExample {
             restyles.forEach(restyle -> restyle.accept(c));
             themeBadge.label(themeLabel(theme));
             modeBadge.label(modeLabel(theme));
+            // Controlled: the store is the source of truth, so `t` and the picker stay in sync.
             themePicker.store().setValue(List.of(theme.activeName()));
         };
         apply.accept(theme.get());

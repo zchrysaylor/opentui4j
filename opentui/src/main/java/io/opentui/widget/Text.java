@@ -1,7 +1,10 @@
 package io.opentui.widget;
 
 import io.opentui.app.App;
+import io.opentui.layout.Rect;
 import io.opentui.nativeapi.NodeKind;
+import io.opentui.nativeapi.SelectionColors;
+import io.opentui.nativeapi.SelectionUnit;
 import io.opentui.nativeapi.TextInfo;
 import io.opentui.nativeapi.TextOptions;
 import io.opentui.nativeapi.WrapMode;
@@ -9,6 +12,7 @@ import io.opentui.style.Alignment;
 import io.opentui.style.Attributes;
 import io.opentui.style.Color;
 import io.opentui.style.Span;
+import io.opentui.theme.Theme;
 import java.util.List;
 import java.util.Objects;
 
@@ -40,8 +44,7 @@ public class Text extends Widget<Text> {
         this.content = Objects.requireNonNullElse(content, "");
         this.spans = null;
         node().setText(this.content);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** Replaces the content with styled spans. */
@@ -53,8 +56,7 @@ public class Text extends Widget<Text> {
         }
         this.content = text.toString();
         node().setSpans(this.spans);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public Text spans(Span... spans) {
@@ -78,8 +80,7 @@ public class Text extends Widget<Text> {
     private Text options(TextOptions value) {
         options = value;
         node().setTextOptions(options);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** The color of text without a span color. */
@@ -135,8 +136,44 @@ public class Text extends Widget<Text> {
         return this;
     }
 
+    @Override
     public boolean isSelectable() {
         return selectable;
+    }
+
+    @Override
+    public void dispatchSelect(int anchorX, int anchorY, int focusX, int focusY, boolean extend, SelectionUnit unit) {
+        if (isDestroyed() || app().isClosed()) {
+            return;
+        }
+        Rect rect = layout();
+        int ax = anchorX - rect.x();
+        int ay = anchorY - rect.y();
+        int fx = focusX - rect.x();
+        int fy = focusY - rect.y();
+        Theme theme = app().theme();
+        SelectionColors colors = new SelectionColors(theme.selectionForeground(), theme.selection());
+        boolean changed = extend
+                ? node().updateTextSelection(ax, ay, fx, fy, unit, colors)
+                : node().setTextSelection(ax, ay, fx, fy, unit, colors);
+        if (changed) {
+            requestRender();
+        }
+    }
+
+    @Override
+    public void dispatchClearSelection() {
+        if (!isDestroyed() && !app().isClosed() && node().resetTextSelection()) {
+            requestRender();
+        }
+    }
+
+    @Override
+    public String selectedText() {
+        if (isDestroyed() || app().isClosed() || !node().hasTextSelection()) {
+            return null;
+        }
+        return node().getSelectedText();
     }
 
     /** Native measurements of the text. */

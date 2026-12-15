@@ -27,7 +27,7 @@ public class OpenTuiException extends RuntimeException {
         this.rawCode = rawCode;
     }
 
-    private OpenTuiException(String message, boolean usage) {
+    private OpenTuiException(String message) {
         super(message);
         this.operation = null;
         this.status = Status.INVALID_ARGUMENT;
@@ -48,7 +48,7 @@ public class OpenTuiException extends RuntimeException {
 
     /** An exception for host code that broke a rule of this binding, for example by exceeding a fixed bound. */
     public static OpenTuiException usage(String message) {
-        return new OpenTuiException(message, true);
+        return new OpenTuiException(message);
     }
 
     /** The native call that failed, or {@code null} for a usage error. */

@@ -5,11 +5,13 @@ import io.opentui.app.Cx;
 import io.opentui.nativeapi.Buffer;
 import io.opentui.nativeapi.Hooks;
 import io.opentui.nativeapi.NodeKind;
+import io.opentui.style.Alignment;
 import io.opentui.style.Attributes;
 import io.opentui.style.BorderStyle;
 import io.opentui.style.Color;
 import io.opentui.style.Sides;
 import io.opentui.style.Style;
+import java.util.Objects;
 
 /**
  * A widget showing an offscreen native {@link Buffer} of cells that the app draws into directly. The buffer follows
@@ -51,11 +53,7 @@ public class FrameBuffer extends Widget<FrameBuffer> {
 
     /** Resizes the widget and its buffer. */
     public FrameBuffer resize(int width, int height) {
-        int cellsX = Math.max(1, width);
-        int cellsY = Math.max(1, height);
-        if (buffer.width() != cellsX || buffer.height() != cellsY) {
-            buffer.resize(cellsX, cellsY);
-        }
+        resizeIfNeeded(buffer, Math.max(1, width), Math.max(1, height));
         width(width);
         height(height);
         return this;
@@ -63,14 +61,12 @@ public class FrameBuffer extends Widget<FrameBuffer> {
 
     public FrameBuffer clear(Color background) {
         buffer.clear(background);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public FrameBuffer setCell(int x, int y, int codePoint, Color fg, Color bg, Attributes attributes) {
-        buffer.setCell(x, y, codePoint, fg, bg, attributes == null ? Attributes.NONE : attributes);
-        requestRender();
-        return this;
+        buffer.setCell(x, y, codePoint, fg, bg, Objects.requireNonNullElse(attributes, Attributes.NONE));
+        return rendered();
     }
 
     public FrameBuffer setCell(int x, int y, int codePoint, Color fg, Color bg) {
@@ -79,34 +75,39 @@ public class FrameBuffer extends Widget<FrameBuffer> {
 
     public FrameBuffer fillRect(int x, int y, int width, int height, Color background) {
         buffer.fillRect(x, y, width, height, background);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public FrameBuffer drawText(String text, int x, int y, Color fg, Color bg, Attributes attributes) {
-        buffer.drawText(text, x, y, fg, bg, attributes == null ? Attributes.NONE : attributes);
-        requestRender();
-        return this;
+        buffer.drawText(text, x, y, fg, bg, Objects.requireNonNullElse(attributes, Attributes.NONE));
+        return rendered();
     }
 
     public FrameBuffer drawText(String text, int x, int y, Style style) {
         buffer.drawText(text, x, y, style);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public FrameBuffer drawBox(int x, int y, int width, int height, Sides sides, BorderStyle style, Color borderColor,
             Color background, boolean fill) {
-        buffer.drawBox(x, y, width, height, sides, style, borderColor, background, fill, "", io.opentui.style.Alignment.LEFT);
-        requestRender();
-        return this;
+        buffer.drawBox(x, y, width, height, sides, style, borderColor, background, fill, "", Alignment.LEFT);
+        return rendered();
     }
 
     @Override
     protected void handleResize(Cx cx, int width, int height) {
-        if (width > 0 && height > 0 && (buffer.width() != width || buffer.height() != height)) {
-            buffer.resize(width, height);
+        if (width > 0 && height > 0) {
+            resizeIfNeeded(buffer, width, height);
         }
+    }
+
+    /** Resizes {@code buffer} to {@code width} by {@code height} unless it has that size; returns whether it did. */
+    static boolean resizeIfNeeded(Buffer buffer, int width, int height) {
+        if (buffer.width() == width && buffer.height() == height) {
+            return false;
+        }
+        buffer.resize(width, height);
+        return true;
     }
 
     @Override

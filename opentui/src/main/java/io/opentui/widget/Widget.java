@@ -24,6 +24,7 @@ import io.opentui.nativeapi.Hooks;
 import io.opentui.nativeapi.Node;
 import io.opentui.nativeapi.NodeKind;
 import io.opentui.nativeapi.Paint;
+import io.opentui.nativeapi.SelectionUnit;
 import io.opentui.style.BorderStyle;
 import io.opentui.style.Color;
 import io.opentui.style.Sides;
@@ -32,6 +33,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 
 /**
  * A retained widget: a native scene {@link Node} in its {@link App}, with a place in the widget tree, layout and paint
@@ -114,6 +116,12 @@ public abstract class Widget<SELF extends Widget<SELF>> {
         }
     }
 
+    /** Requests a render and returns this widget, for setters. */
+    final SELF rendered() {
+        requestRender();
+        return self();
+    }
+
     private void checkLive() {
         if (destroyed) {
             throw new IllegalStateException("widget is destroyed");
@@ -129,8 +137,7 @@ public abstract class Widget<SELF extends Widget<SELF>> {
             return self();
         }
         node.setLayout(properties);
-        requestRender();
-        return self();
+        return rendered();
     }
 
     public SELF width(float cells) {
@@ -394,8 +401,7 @@ public abstract class Widget<SELF extends Widget<SELF>> {
             return self();
         }
         node.setPaint(paint);
-        requestRender();
-        return self();
+        return rendered();
     }
 
     /** Fills the widget's area with {@code color}. */
@@ -482,8 +488,7 @@ public abstract class Widget<SELF extends Widget<SELF>> {
         if (!visible) {
             app.subtreeRemoved(this);
         }
-        requestRender();
-        return self();
+        return rendered();
     }
 
     /** This widget's own visibility flag; see {@link #isShown()} for its ancestors too. */
@@ -570,8 +575,7 @@ public abstract class Widget<SELF extends Widget<SELF>> {
         child.node.insertInto(node, at);
         children.add(at, child);
         child.parent = this;
-        requestRender();
-        return self();
+        return rendered();
     }
 
     /** Detaches a child; it can be added again later. */
@@ -786,22 +790,21 @@ public abstract class Widget<SELF extends Widget<SELF>> {
 
     /** Runs this widget's key handlers, then its built-in behavior unless stopped or prevented. */
     public final void dispatchKey(Cx cx, KeyEvent key) {
-        keyHandlers.emit(cx, key);
-        if (!cx.isStopped() && !cx.isDefaultPrevented() && handleKey(cx, key)) {
-            cx.stopPropagation();
-        }
+        dispatch(cx, keyHandlers, key, this::handleKey);
     }
 
     public final void dispatchMouse(Cx cx, MouseEvent event) {
-        mouseHandlers.emit(cx, event);
-        if (!cx.isStopped() && !cx.isDefaultPrevented() && handleMouse(cx, event)) {
-            cx.stopPropagation();
-        }
+        dispatch(cx, mouseHandlers, event, this::handleMouse);
     }
 
     public final void dispatchPaste(Cx cx, String text) {
-        pasteHandlers.emit(cx, text);
-        if (!cx.isStopped() && !cx.isDefaultPrevented() && handlePaste(cx, text)) {
+        dispatch(cx, pasteHandlers, text, this::handlePaste);
+    }
+
+    /** Runs the handlers, then the built-in behavior unless stopped or prevented; handled stops propagation. */
+    private static <T> void dispatch(Cx cx, Handlers<T> handlers, T event, BiPredicate<Cx, T> builtIn) {
+        handlers.emit(cx, event);
+        if (!cx.isStopped() && !cx.isDefaultPrevented() && builtIn.test(cx, event)) {
             cx.stopPropagation();
         }
     }
@@ -831,6 +834,22 @@ public abstract class Widget<SELF extends Widget<SELF>> {
 
     public final void dispatchPaint(Painter painter) {
         handlePaint(painter);
+    }
+
+    /** Whether app-level mouse text selection may select this widget. */
+    public boolean isSelectable() {
+        return false;
+    }
+
+    /** Applies an app-level mouse text selection in screen cells; overridden by selectable widgets. */
+    public void dispatchSelect(int anchorX, int anchorY, int focusX, int focusY, boolean extend, SelectionUnit unit) {}
+
+    /** Clears this widget's part of an app-level mouse text selection. */
+    public void dispatchClearSelection() {}
+
+    /** This widget's currently selected text, or {@code null} / empty when none. */
+    public String selectedText() {
+        return null;
     }
 
     @Override

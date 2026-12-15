@@ -1,7 +1,9 @@
 package io.opentui.input;
 
+import io.opentui.style.Color;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Optional;
 
 /** Classifies terminal replies, following OpenTUI Core's {@code terminal-capability-detection.ts}. */
@@ -31,15 +33,7 @@ public final class TerminalReply {
     }
 
     private static boolean startsWith(byte[] bytes, String prefix) {
-        if (bytes.length < prefix.length()) {
-            return false;
-        }
-        for (int index = 0; index < prefix.length(); index++) {
-            if (bytes[index] != (byte) prefix.charAt(index)) {
-                return false;
-            }
-        }
-        return true;
+        return bytes.length >= prefix.length() && equalsAscii(bytes, 0, prefix.length(), prefix);
     }
 
     private static boolean endsWith(byte[] bytes, int from, byte[] suffix) {
@@ -131,7 +125,7 @@ public final class TerminalReply {
                 return true;
             }
             // XTGETTCAP for Ms (OSC 52 clipboard), RGB and Tc (24-bit color).
-            String lower = new String(body, StandardCharsets.ISO_8859_1).toLowerCase(java.util.Locale.ROOT);
+            String lower = new String(body, StandardCharsets.ISO_8859_1).toLowerCase(Locale.ROOT);
             if (lower.equals("0+r")) {
                 return true;
             }
@@ -230,6 +224,93 @@ public final class TerminalReply {
             return Optional.of(Boolean.TRUE);
         }
         return Optional.empty();
+    }
+
+    /**
+     * Parses a reply to an OSC 10 (default foreground) color query, such as {@code ESC ] 10 ; rgb:RRRR/GGGG/BBBB BEL}
+     * (1 to 4 hex digits per channel) or {@code #rrggbb}, terminated by BEL or ST.
+     */
+    public static Optional<Color> parseForegroundColor(byte[] reply) {
+        return parseOscColor(reply, "10;");
+    }
+
+    /**
+     * Parses a reply to an OSC 11 (default background) color query, such as {@code ESC ] 11 ; rgb:RRRR/GGGG/BBBB BEL}
+     * (1 to 4 hex digits per channel) or {@code #rrggbb}, terminated by BEL or ST.
+     */
+    public static Optional<Color> parseBackgroundColor(byte[] reply) {
+        return parseOscColor(reply, "11;");
+    }
+
+    private static Optional<Color> parseOscColor(byte[] reply, String prefix) {
+        if (reply == null) {
+            return Optional.empty();
+        }
+        byte[] body = stringBody(reply, "\u001b]", true);
+        if (body == null || !startsWith(body, prefix)) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(parseColorSpec(body, prefix.length(), body.length));
+    }
+
+    /** Parses an X11 {@code rgb:R/G/B} (1 to 4 hex digits per channel) or {@code #rrggbb} color spec. */
+    private static Color parseColorSpec(byte[] body, int from, int to) {
+        int len = to - from;
+        if (len >= 4 && equalsAscii(body, from, from + 4, "rgb:")) {
+            int pos = from + 4;
+            int[] channels = new int[3];
+            for (int i = 0; i < 3; i++) {
+                int sep = i < 2 ? indexOfByte(body, pos, to, (byte) '/') : to;
+                if (sep < 0) {
+                    return null;
+                }
+                int digits = sep - pos;
+                if (digits < 1 || digits > 4) {
+                    return null;
+                }
+                int value = parseHex(body, pos, sep);
+                if (value < 0) {
+                    return null;
+                }
+                int max = (1 << (4 * digits)) - 1;
+                channels[i] = (value * 255 + max / 2) / max;
+                pos = sep + 1;
+            }
+            return Color.rgb(channels[0], channels[1], channels[2]);
+        }
+        if (len == 7 && body[from] == '#') {
+            int hex = parseHex(body, from + 1, to);
+            return hex < 0 ? null : Color.hex(hex);
+        }
+        return null;
+    }
+
+    private static int indexOfByte(byte[] bytes, int from, int to, byte target) {
+        for (int i = from; i < to; i++) {
+            if (bytes[i] == target) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static int parseHex(byte[] bytes, int from, int to) {
+        int value = 0;
+        for (int i = from; i < to; i++) {
+            int b = bytes[i];
+            int d;
+            if (b >= '0' && b <= '9') {
+                d = b - '0';
+            } else if (b >= 'a' && b <= 'f') {
+                d = 10 + (b - 'a');
+            } else if (b >= 'A' && b <= 'F') {
+                d = 10 + (b - 'A');
+            } else {
+                return -1;
+            }
+            value = (value << 4) | d;
+        }
+        return value;
     }
 
     /**

@@ -24,11 +24,6 @@ public enum Justify {
 
     /** The constant for a native value. */
     public static Justify fromRaw(int raw) {
-        for (Justify value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown Justify " + raw);
+        return LayoutEnums.fromRaw(values(), Justify::raw, raw, "Justify");
     }
 }

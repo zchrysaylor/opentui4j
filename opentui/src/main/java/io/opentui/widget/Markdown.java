@@ -12,13 +12,11 @@ import io.opentui.style.Attributes;
 import io.opentui.style.Color;
 import io.opentui.sys.OpenTuiConstants;
 import io.opentui.theme.Theme;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.TreeMap;
+import java.util.Set;
 
 /**
  * Rendered Markdown over OpenTUI's native streaming parser ({@link MarkdownDoc}, CommonMark with GFM tables, task
@@ -28,16 +26,35 @@ import java.util.TreeMap;
  * {@link Code} views highlighted by their fence language; lists, block quotes, rules, and tables are laid out with
  * views.
  *
- * <p>{@link #content(String)} replaces the document; {@link #append(String)} streams more of it, and
- * {@link #finish()} ends the stream so open blocks close.
+ * <p>{@link #content(String)} replaces the document; {@link #append(String)} streams more of it incrementally in
+ * {@code O(delta)} without tearing down unchanged blocks, and {@link #finish()} ends the stream so open blocks close.
  */
 public class Markdown extends Widget<Markdown> {
+    private static final class Shown {
+        MarkdownBlock block;
+        Widget<?> root;
+        /** Child container for {@code QUOTE}, {@code LIST}, and {@code ITEM}; {@code null} for leaves. */
+        View container;
+        /** For {@code CODE} blocks, updated in place as lines stream in. */
+        Code code;
+        /** For {@code HTML} blocks, updated in place. */
+        Text html;
+        /** For {@code ITEM} blocks, the bullet/number marker text updated when list numbering/tightness changes. */
+        Text bullet;
+        String bulletText;
+        /** For {@code TABLE} blocks, updated in place when rows or cells change. */
+        Table table;
+
+        Shown(MarkdownBlock block) {
+            this.block = block;
+        }
+    }
+
     private final MarkdownDoc doc;
     private final SyntaxStyle style;
-    private final TreeMap<Integer, MarkdownBlock> blocks = new TreeMap<>();
+    private final List<Shown> shown = new ArrayList<>();
     private final Theme theme;
     private final View body;
-    private boolean finished;
 
     public Markdown(App app) {
         this(app, "");
@@ -98,33 +115,23 @@ public class Markdown extends Widget<Markdown> {
 
     /** Replaces the whole document and ends it. */
     public Markdown content(String markdown) {
-        MarkdownResult result = doc.set(Objects.requireNonNullElse(markdown, ""));
-        absorb(result);
-        absorb(doc.finish());
-        finished = true;
-        rebuild();
+        apply(doc.set(Objects.requireNonNullElse(markdown, "")));
+        apply(doc.finish());
         return this;
     }
 
-    /** Streams more source; blocks still open may change with later chunks. */
+    /** Streams more source incrementally; unchanged earlier blocks keep their widgets. */
     public Markdown append(String chunk) {
         if (chunk == null || chunk.isEmpty()) {
             return this;
         }
-        if (finished) {
-            // After finish an append parses the whole source again; keep streaming from here.
-            finished = false;
-        }
-        absorb(doc.append(chunk));
-        rebuild();
+        apply(doc.append(chunk));
         return this;
     }
 
     /** Ends the stream: the last line is complete and every block closes. */
     public Markdown finish() {
-        absorb(doc.finish());
-        finished = true;
-        rebuild();
+        apply(doc.finish());
         return this;
     }
 
@@ -135,91 +142,287 @@ public class Markdown extends Widget<Markdown> {
 
     /** The document's blocks, in preorder. */
     public List<MarkdownBlock> blocks() {
-        return List.copyOf(blocks.values());
+        List<MarkdownBlock> out = new ArrayList<>(shown.size());
+        for (Shown entry : shown) {
+            out.add(entry.block);
+        }
+        return List.copyOf(out);
     }
 
-    private void absorb(MarkdownResult result) {
-        if (result.removedFrom() >= 0) {
-            blocks.tailMap(result.removedFrom(), true).clear();
-        }
-        for (MarkdownBlock block : doc.readChanges()) {
-            blocks.put(block.index(), block);
-        }
-    }
+    // ---- incremental update -----------------------------------------------------------------------------------------
 
-    // ---- building ---------------------------------------------------------------------------------------------------
+    private void apply(MarkdownResult result) {
+        Set<Integer> dirtyLists = null;
+        Set<Integer> dirtyTables = null;
+        int removedFrom = -1;
+        List<Shown> removed = null;
 
-    private void rebuild() {
-        for (Widget<?> child : List.copyOf(body.children())) {
-            child.destroy();
-        }
-        Map<Integer, List<MarkdownBlock>> children = new HashMap<>();
-        List<MarkdownBlock> top = new ArrayList<>();
-        for (MarkdownBlock block : blocks.values()) {
-            if (block.parent() < 0) {
-                top.add(block);
-            } else {
-                children.computeIfAbsent(block.parent(), key -> new ArrayList<>()).add(block);
+        if (result.removedFrom() >= 0 && result.removedFrom() < shown.size()) {
+            removedFrom = result.removedFrom();
+            List<Shown> tail = shown.subList(removedFrom, shown.size());
+            removed = new ArrayList<>(tail);
+            tail.clear();
+            for (Shown entry : removed) {
+                int parent = entry.block.parent();
+                if (parent >= 0 && parent < removedFrom) {
+                    int listIdx = enclosingList(entry.block);
+                    if (listIdx >= 0) {
+                        if (dirtyLists == null) dirtyLists = new LinkedHashSet<>();
+                        dirtyLists.add(listIdx);
+                    }
+                    int tableIdx = enclosingTable(entry.block);
+                    if (tableIdx >= 0) {
+                        if (dirtyTables == null) dirtyTables = new LinkedHashSet<>();
+                        dirtyTables.add(tableIdx);
+                    }
+                }
             }
         }
-        byte[] source = doc.source().getBytes(StandardCharsets.UTF_8);
-        for (MarkdownBlock block : top) {
-            Widget<?> widget = build(block, children, source);
-            if (widget != null) {
-                body.add(widget);
+
+        if (result.changed() > 0) {
+            boolean canReuse = removed != null;
+            List<MarkdownBlock> changes = doc.readChanges();
+            for (MarkdownBlock block : changes) {
+                int index = block.index();
+                if (index == shown.size()) {
+                    Shown reused = canReuse ? takeReusable(removed, removedFrom, block) : null;
+                    if (reused != null) {
+                        reuseEntry(reused, block);
+                        shown.add(reused);
+                    } else {
+                        canReuse = false;
+                        Shown created = buildEntry(block);
+                        shown.add(created);
+                        attach(block.parent(), created);
+                    }
+                } else if (index < shown.size()) {
+                    Shown existing = shown.get(index);
+                    int oldKind = existing.block.kind();
+                    existing.block = block;
+                    if (oldKind != block.kind()) {
+                        if (isProse(oldKind) && isProse(block.kind()) && existing.root instanceof Text text) {
+                            // E.g. paragraph promoted to setext heading: native doc keeps updating the bound Text node.
+                            doc.bind(block.index(), text.node());
+                        } else {
+                            Shown replacement = buildEntry(block);
+                            replace(block.parent(), existing.root, replacement.root);
+                            shown.set(index, replacement);
+                        }
+                    } else {
+                        updateInPlace(existing, block);
+                    }
+                }
+                if (block.kind() == OpenTuiConstants.OT_MD_LIST || block.kind() == OpenTuiConstants.OT_MD_ITEM) {
+                    int listIdx = block.kind() == OpenTuiConstants.OT_MD_LIST ? block.index() : enclosingList(block);
+                    if (listIdx >= 0) {
+                        if (dirtyLists == null) dirtyLists = new LinkedHashSet<>();
+                        dirtyLists.add(listIdx);
+                    }
+                } else if (isTablePart(block.kind())) {
+                    int tableIdx = block.kind() == OpenTuiConstants.OT_MD_TABLE ? block.index() : enclosingTable(block);
+                    if (tableIdx >= 0) {
+                        if (dirtyTables == null) dirtyTables = new LinkedHashSet<>();
+                        dirtyTables.add(tableIdx);
+                    }
+                }
+            }
+        }
+
+        if (removed != null) {
+            for (Shown entry : removed) {
+                if (entry != null && entry.root != null && !entry.root.isDestroyed()
+                        && entry.block.parent() < removedFrom) {
+                    entry.root.destroy();
+                }
+            }
+        }
+
+        if (dirtyLists != null) {
+            for (int listIdx : dirtyLists) {
+                if (listIdx < shown.size() && shown.get(listIdx).block.kind() == OpenTuiConstants.OT_MD_LIST) {
+                    refreshList(listIdx);
+                }
+            }
+        }
+        if (dirtyTables != null) {
+            for (int tableIdx : dirtyTables) {
+                if (tableIdx < shown.size() && shown.get(tableIdx).block.kind() == OpenTuiConstants.OT_MD_TABLE) {
+                    refreshTable(tableIdx);
+                }
             }
         }
         requestRender();
     }
 
-    private Widget<?> build(MarkdownBlock block, Map<Integer, List<MarkdownBlock>> children, byte[] source) {
+    private Shown takeReusable(List<Shown> removed, int removedFrom, MarkdownBlock block) {
+        if (removed == null || removedFrom < 0) {
+            return null;
+        }
+        int slot = block.index() - removedFrom;
+        if (slot < 0 || slot >= removed.size()) {
+            return null;
+        }
+        Shown candidate = removed.get(slot);
+        if (candidate == null || candidate.root == null || candidate.root.isDestroyed()
+                || candidate.block.parent() != block.parent()) {
+            return null;
+        }
+        int oldKind = candidate.block.kind();
+        int newKind = block.kind();
+        boolean compatible = (isProse(oldKind) && isProse(newKind))
+                || (oldKind == OpenTuiConstants.OT_MD_CODE && newKind == OpenTuiConstants.OT_MD_CODE)
+                || (oldKind == OpenTuiConstants.OT_MD_HTML && newKind == OpenTuiConstants.OT_MD_HTML);
+        if (!compatible) {
+            return null;
+        }
+        removed.set(slot, null);
+        return candidate;
+    }
+
+    private void reuseEntry(Shown entry, MarkdownBlock block) {
+        entry.block = block;
+        switch (block.kind()) {
+            case OpenTuiConstants.OT_MD_PARAGRAPH, OpenTuiConstants.OT_MD_HEADING -> {
+                if (entry.root instanceof Text text) {
+                    doc.bind(block.index(), text.node());
+                }
+            }
+            case OpenTuiConstants.OT_MD_CODE -> updateCode(entry, block);
+            case OpenTuiConstants.OT_MD_HTML -> {
+                if (entry.html != null) {
+                    entry.html.text(stripTrailingNewline(doc.readLeaf(block.index()).text()));
+                }
+            }
+            default -> { }
+        }
+    }
+
+    private void updateInPlace(Shown entry, MarkdownBlock block) {
+        switch (block.kind()) {
+            case OpenTuiConstants.OT_MD_CODE -> updateCode(entry, block);
+            case OpenTuiConstants.OT_MD_HTML -> {
+                if (entry.html != null) {
+                    entry.html.text(stripTrailingNewline(doc.readLeaf(block.index()).text()));
+                }
+            }
+            default -> {
+                // Bound PARAGRAPH/HEADING text is updated natively by MarkdownDoc; RULE is static;
+                // LIST/ITEM and TABLE parts are refreshed via dirtyLists/dirtyTables.
+            }
+        }
+    }
+
+    private Shown buildEntry(MarkdownBlock block) {
         App app = app();
-        List<MarkdownBlock> kids = children.getOrDefault(block.index(), List.of());
-        return switch (block.kind()) {
+        Shown entry = new Shown(block);
+        switch (block.kind()) {
             case OpenTuiConstants.OT_MD_PARAGRAPH, OpenTuiConstants.OT_MD_HEADING -> {
                 Text text = new Text(app).wrap(WrapMode.WORD).fg(theme.foreground());
                 doc.bind(block.index(), text.node());
-                yield text;
+                entry.root = text;
             }
-            case OpenTuiConstants.OT_MD_HTML -> new Text(app, stripTrailingNewline(doc.readLeaf(block.index()).text()))
-                    .fg(theme.muted()).wrap(WrapMode.WORD);
-            case OpenTuiConstants.OT_MD_CODE -> codeBlock(block, source);
-            case OpenTuiConstants.OT_MD_RULE -> new Custom(app, painter -> painter.drawText(
+            case OpenTuiConstants.OT_MD_HTML -> {
+                Text html = new Text(app, stripTrailingNewline(doc.readLeaf(block.index()).text()))
+                        .fg(theme.muted()).wrap(WrapMode.WORD);
+                entry.root = html;
+                entry.html = html;
+            }
+            case OpenTuiConstants.OT_MD_CODE -> {
+                String language = fenceLanguage(block);
+                String text = stripTrailingNewline(doc.readLeaf(block.index()).text());
+                Code code = new Code(app, text, language).showLineNumbers(false);
+                code.focusable(false);
+                code.height(Math.max(1, code.lineCount()));
+                entry.code = code;
+                entry.root = new View(app).column().bg(theme.surface()).padding(0, 1).add(code);
+            }
+            case OpenTuiConstants.OT_MD_RULE -> entry.root = new Custom(app, painter -> painter.drawText(
                     "─".repeat(Math.max(0, painter.width())), 0, 0, theme.border())).height(1);
             case OpenTuiConstants.OT_MD_QUOTE -> {
                 View inner = new View(app).column().grow(1).gap(1);
-                for (MarkdownBlock kid : kids) {
-                    Widget<?> widget = build(kid, children, source);
-                    if (widget != null) {
-                        inner.add(widget);
-                    }
-                }
                 View bar = new View(app).width(1).bg(theme.border());
-                yield new View(app).row().gap(1).add(bar, inner);
+                entry.container = inner;
+                entry.root = new View(app).row().gap(1).add(bar, inner);
             }
-            case OpenTuiConstants.OT_MD_LIST -> list(block, kids, children, source);
-            case OpenTuiConstants.OT_MD_TABLE -> table(kids, children);
-            default -> null;
-        };
-    }
-
-    private static String stripTrailingNewline(String text) {
-        String out = text;
-        while (out.endsWith("\n")) {
-            out = out.substring(0, out.length() - 1);
+            case OpenTuiConstants.OT_MD_LIST -> {
+                View column = new View(app).column().gap(0);
+                entry.container = column;
+                entry.root = column;
+            }
+            case OpenTuiConstants.OT_MD_ITEM -> {
+                Text bullet = new Text(app, "• ").fg(theme.muted());
+                bullet.shrink(0);
+                View content = new View(app).column().grow(1).gap(0);
+                entry.bullet = bullet;
+                entry.bulletText = "• ";
+                entry.container = content;
+                entry.root = new View(app).row().add(bullet, content);
+            }
+            case OpenTuiConstants.OT_MD_TABLE -> {
+                Table table = new Table(app).showHeader(false);
+                table.focusable(false);
+                entry.table = table;
+                entry.root = table;
+            }
+            default -> {
+                // OT_MD_TABLE_ROW and OT_MD_TABLE_CELL are projected into their enclosing Table widget.
+            }
         }
-        return out;
+        return entry;
     }
 
-    private static String slice(byte[] source, int start, int end) {
-        if (start < 0 || end > source.length || end <= start) {
-            return "";
+    private void attach(int parentIndex, Shown entry) {
+        if (entry.root == null) {
+            return;
         }
-        return new String(source, start, end - start, StandardCharsets.UTF_8);
+        View parent = parentContainer(parentIndex);
+        if (parent != null) {
+            parent.add(entry.root);
+        }
     }
 
-    private Widget<?> codeBlock(MarkdownBlock block, byte[] source) {
-        String language = slice(source, block.infoStart(), block.infoEnd()).trim();
+    private void replace(int parentIndex, Widget<?> oldWidget, Widget<?> newWidget) {
+        View parent = parentContainer(parentIndex);
+        if (parent == null) {
+            if (oldWidget != null && !oldWidget.isDestroyed()) {
+                oldWidget.destroy();
+            }
+            return;
+        }
+        int position = oldWidget == null ? -1 : parent.children().indexOf(oldWidget);
+        if (oldWidget != null && !oldWidget.isDestroyed()) {
+            oldWidget.destroy();
+        }
+        if (newWidget != null) {
+            if (position >= 0) {
+                parent.insert(position, newWidget);
+            } else {
+                parent.add(newWidget);
+            }
+        }
+    }
+
+    private View parentContainer(int parentIndex) {
+        if (parentIndex < 0) {
+            return body;
+        }
+        return parentIndex < shown.size() ? shown.get(parentIndex).container : null;
+    }
+
+    private void updateCode(Shown entry, MarkdownBlock block) {
+        if (entry.code == null) {
+            return;
+        }
+        String language = fenceLanguage(block);
+        String text = stripTrailingNewline(doc.readLeaf(block.index()).text());
+        if (!text.equals(entry.code.content()) || !language.equals(entry.code.language())) {
+            entry.code.code(text, language);
+            entry.code.height(Math.max(1, entry.code.lineCount()));
+        }
+    }
+
+    private String fenceLanguage(MarkdownBlock block) {
+        String language = doc.sourceSlice(block.infoStart(), block.infoEnd()).trim();
         int space = language.indexOf(' ');
         if (space > 0) {
             language = language.substring(0, space);
@@ -227,56 +430,82 @@ public class Markdown extends Widget<Markdown> {
         if (block.has(OpenTuiConstants.OT_MD_BLOCK_MATH)) {
             language = "math";
         }
-        String text = stripTrailingNewline(doc.readLeaf(block.index()).text());
-        Code code = new Code(app(), text, language).showLineNumbers(false);
-        code.focusable(false);
-        code.height(Math.max(1, code.lineCount()));
-        return new View(app()).column().bg(theme.surface()).padding(0, 1).add(code);
+        return language;
     }
 
-    private Widget<?> list(MarkdownBlock list, List<MarkdownBlock> items, Map<Integer, List<MarkdownBlock>> children,
-            byte[] source) {
-        App app = app();
+    private void refreshList(int listIndex) {
+        Shown listEntry = shown.get(listIndex);
+        MarkdownBlock list = listEntry.block;
+        List<Shown> items = new ArrayList<>();
+        for (int j = listIndex + 1; j < shown.size(); j++) {
+            Shown candidate = shown.get(j);
+            if (candidate.block.parent() < listIndex) {
+                break;
+            }
+            if (candidate.block.parent() == listIndex && candidate.block.kind() == OpenTuiConstants.OT_MD_ITEM) {
+                items.add(candidate);
+            }
+        }
         boolean ordered = list.has(OpenTuiConstants.OT_MD_BLOCK_ORDERED);
-        boolean tight = list.has(OpenTuiConstants.OT_MD_BLOCK_TIGHT) || list.has(OpenTuiConstants.OT_MD_BLOCK_OPEN)
-                || items.stream().noneMatch(item -> item.has(OpenTuiConstants.OT_MD_BLOCK_BLANK_AFTER));
-        View column = new View(app).column().gap(tight ? 0 : 1);
-        int number = list.number();
-        int markerWidth = ordered ? Integer.toString(number + Math.max(0, items.size() - 1)).length() + 2 : 2;
-        for (MarkdownBlock item : items) {
-            if (item.kind() != OpenTuiConstants.OT_MD_ITEM) {
-                continue;
-            }
-            String marker = ordered ? Cells.fit(number++ + ".", markerWidth - 1, Alignment.RIGHT) + " " : "• ";
-            if (item.has(OpenTuiConstants.OT_MD_BLOCK_TASK)) {
-                marker += item.has(OpenTuiConstants.OT_MD_BLOCK_CHECKED) ? "[x] " : "[ ] ";
-            }
-            Text bullet = new Text(app, marker).fg(theme.muted());
-            bullet.shrink(0);
-            View content = new View(app).column().grow(1).gap(tight ? 0 : 1);
-            for (MarkdownBlock kid : children.getOrDefault(item.index(), List.of())) {
-                Widget<?> widget = build(kid, children, source);
-                if (widget != null) {
-                    content.add(widget);
+        boolean tight = list.has(OpenTuiConstants.OT_MD_BLOCK_TIGHT) || list.has(OpenTuiConstants.OT_MD_BLOCK_OPEN);
+        if (!tight) {
+            boolean anyBlank = false;
+            for (Shown item : items) {
+                if (item.block.has(OpenTuiConstants.OT_MD_BLOCK_BLANK_AFTER)) {
+                    anyBlank = true;
+                    break;
                 }
             }
-            column.add(new View(app).row().add(bullet, content));
+            tight = !anyBlank;
         }
-        return column;
+        int gap = tight ? 0 : 1;
+        if (listEntry.container != null) {
+            listEntry.container.gap(gap);
+        }
+        int number = list.number();
+        int markerWidth = ordered ? Integer.toString(number + Math.max(0, items.size() - 1)).length() + 2 : 2;
+        for (Shown item : items) {
+            String marker = ordered ? Cells.fit(number++ + ".", markerWidth - 1, Alignment.RIGHT) + " " : "• ";
+            if (item.block.has(OpenTuiConstants.OT_MD_BLOCK_TASK)) {
+                marker += item.block.has(OpenTuiConstants.OT_MD_BLOCK_CHECKED) ? "[x] " : "[ ] ";
+            }
+            if (item.bullet != null && !marker.equals(item.bulletText)) {
+                item.bulletText = marker;
+                item.bullet.text(marker);
+            }
+            if (item.container != null) {
+                item.container.gap(gap);
+            }
+        }
     }
 
-    private Widget<?> table(List<MarkdownBlock> rows, Map<Integer, List<MarkdownBlock>> children) {
+    private void refreshTable(int tableIndex) {
+        Shown tableEntry = shown.get(tableIndex);
+        if (tableEntry.table == null) {
+            return;
+        }
         List<Table.Column> columns = new ArrayList<>();
-        List<List<String>> body = new ArrayList<>();
+        List<List<String>> rowsBody = new ArrayList<>();
         boolean header = false;
-        for (MarkdownBlock row : rows) {
-            if (row.kind() != OpenTuiConstants.OT_MD_TABLE_ROW) {
+        for (int j = tableIndex + 1; j < shown.size(); j++) {
+            MarkdownBlock row = shown.get(j).block;
+            if (row.parent() < tableIndex) {
+                break;
+            }
+            if (row.parent() != tableIndex || row.kind() != OpenTuiConstants.OT_MD_TABLE_ROW) {
                 continue;
             }
+            List<MarkdownBlock> rowCells = new ArrayList<>();
             List<String> cells = new ArrayList<>();
-            List<MarkdownBlock> rowCells = children.getOrDefault(row.index(), List.of());
-            for (MarkdownBlock cell : rowCells) {
-                cells.add(stripTrailingNewline(doc.readLeaf(cell.index()).text()).replace('\n', ' '));
+            for (int k = j + 1; k < shown.size(); k++) {
+                MarkdownBlock cell = shown.get(k).block;
+                if (cell.parent() < row.index()) {
+                    break;
+                }
+                if (cell.parent() == row.index()) {
+                    rowCells.add(cell);
+                    cells.add(stripTrailingNewline(doc.readLeaf(cell.index()).text()).replace('\n', ' '));
+                }
             }
             if (row.has(OpenTuiConstants.OT_MD_BLOCK_HEADER) && columns.isEmpty()) {
                 header = true;
@@ -288,22 +517,62 @@ public class Markdown extends Widget<Markdown> {
                     columns.add(new Table.Column(cells.get(i), new Table.Auto(), align));
                 }
             } else {
-                body.add(cells);
+                rowsBody.add(cells);
             }
         }
-        if (columns.isEmpty() && !body.isEmpty()) {
-            for (int i = 0; i < body.getFirst().size(); i++) {
+        if (columns.isEmpty() && !rowsBody.isEmpty()) {
+            for (int i = 0; i < rowsBody.getFirst().size(); i++) {
                 columns.add(new Table.Column("", new Table.Auto(), Alignment.LEFT));
             }
         }
-        Table table = new Table(app()).columns(columns).rows(body).showHeader(header);
-        table.focusable(false);
-        table.height(body.size() + (header ? 1 : 0));
-        return table;
+        tableEntry.table.columns(columns).rows(rowsBody).showHeader(header);
+        tableEntry.table.height(rowsBody.size() + (header ? 1 : 0));
+    }
+
+    private int enclosingList(MarkdownBlock block) {
+        int parent = block.parent();
+        while (parent >= 0 && parent < shown.size()) {
+            MarkdownBlock candidate = shown.get(parent).block;
+            if (candidate.kind() == OpenTuiConstants.OT_MD_LIST) {
+                return parent;
+            }
+            parent = candidate.parent();
+        }
+        return -1;
+    }
+
+    private int enclosingTable(MarkdownBlock block) {
+        int parent = block.parent();
+        while (parent >= 0 && parent < shown.size()) {
+            MarkdownBlock candidate = shown.get(parent).block;
+            if (candidate.kind() == OpenTuiConstants.OT_MD_TABLE) {
+                return parent;
+            }
+            parent = candidate.parent();
+        }
+        return -1;
+    }
+
+    private static boolean isProse(int kind) {
+        return kind == OpenTuiConstants.OT_MD_PARAGRAPH || kind == OpenTuiConstants.OT_MD_HEADING;
+    }
+
+    private static boolean isTablePart(int kind) {
+        return kind == OpenTuiConstants.OT_MD_TABLE || kind == OpenTuiConstants.OT_MD_TABLE_ROW
+                || kind == OpenTuiConstants.OT_MD_TABLE_CELL;
+    }
+
+    private static String stripTrailingNewline(String text) {
+        int end = text.length();
+        while (end > 0 && text.charAt(end - 1) == '\n') {
+            end--;
+        }
+        return end == text.length() ? text : text.substring(0, end);
     }
 
     @Override
     protected void onDestroy() {
+        shown.clear();
         doc.close();
         style.close();
     }

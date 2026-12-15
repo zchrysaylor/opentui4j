@@ -6,12 +6,10 @@ import io.opentui.style.Color;
 import io.opentui.style.Style;
 import io.opentui.sys.OpenTuiConstants;
 import io.opentui.sys.OpenTuiStructs.OtEditBufferInfo;
-import io.opentui.sys.OpenTuiStructs.OtEditBufferOptions;
 import io.opentui.sys.OpenTuiStructs.OtEditHighlight;
 import io.opentui.sys.OpenTuiStructs.OtEditMark;
 import io.opentui.sys.OpenTuiStructs.OtEditorStyle;
 import io.opentui.sys.OpenTuiSymbols;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -33,12 +31,16 @@ public final class EditBuffer extends NativeResource {
     }
 
     private static EditBuffer create(Context context, WidthMethod widthMethod, int flags) {
-        MemorySegment handle = Native.newHandle();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment options = OtEditBufferOptions.allocate(arena);
-            options.set(Native.U32, OtEditBufferOptions.WIDTH_METHOD_OFFSET, widthMethod.raw());
-            options.set(Native.U32, OtEditBufferOptions.FLAGS_OFFSET, flags);
-            OpenTuiException.check("ot_edit_buffer_create", OpenTuiSymbols.ot_edit_buffer_create(context.raw(), options, handle));
+        MemorySegment ctx = context.raw();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        MemorySegment handle;
+        try {
+            MemorySegment options = Native.editBufferOptions(scratch, widthMethod, flags);
+            handle = Native.createHandle(context, "ot_edit_buffer_create",
+                    out -> OpenTuiSymbols.ot_edit_buffer_create(ctx, options, out));
+        } finally {
+            scratch.reset(mark);
         }
         return new EditBuffer(context, handle);
     }
@@ -55,20 +57,18 @@ public final class EditBuffer extends NativeResource {
 
     /** Replaces the text and moves the cursor to the start. {@code undoable} keeps history and adds an undo point. */
     public void setText(String text, boolean undoable) {
-        byte[] bytes = Native.utf8(text);
-        try (Arena arena = Arena.ofConfined()) {
-            OpenTuiException.check("ot_edit_buffer_set_text", OpenTuiSymbols.ot_edit_buffer_set_text(ctx(), h(),
-                    Native.bytes(arena, bytes), bytes.length, Native.bool(undoable)));
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Native.withText(context, "ot_edit_buffer_set_text", text, (bytes, length) ->
+                OpenTuiSymbols.ot_edit_buffer_set_text(ctx, h, bytes, length, Native.bool(undoable)));
     }
 
     /** Inserts text at the cursor. */
     public void insertText(String text) {
-        byte[] bytes = Native.utf8(text);
-        try (Arena arena = Arena.ofConfined()) {
-            OpenTuiException.check("ot_edit_buffer_insert_text",
-                    OpenTuiSymbols.ot_edit_buffer_insert_text(ctx(), h(), Native.bytes(arena, bytes), bytes.length));
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Native.withText(context, "ot_edit_buffer_insert_text", text,
+                (bytes, length) -> OpenTuiSymbols.ot_edit_buffer_insert_text(ctx, h, bytes, length));
     }
 
     /** Deletes a half-open range between (row, display column) pairs. */
@@ -84,20 +84,28 @@ public final class EditBuffer extends NativeResource {
 
     /** UTF-8 text with LF line endings. */
     public String getText() {
-        return Native.readString("ot_edit_buffer_get_text",
-                (bytes, capacity, length) -> OpenTuiSymbols.ot_edit_buffer_get_text(ctx(), h(), bytes, capacity, length));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.readString(context, "ot_edit_buffer_get_text",
+                (bytes, capacity, length) -> OpenTuiSymbols.ot_edit_buffer_get_text(ctx, h, bytes, capacity, length));
     }
 
     /** Reads {@code start..end} in document display cells, one per newline. */
     public String getRange(int start, int end) {
-        return Native.readString("ot_edit_buffer_get_range", (bytes, capacity, length) ->
-                OpenTuiSymbols.ot_edit_buffer_get_range(ctx(), h(), 0, 0, start, 0, end, bytes, capacity, length));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.readString(context, "ot_edit_buffer_get_range", (bytes, capacity, length) ->
+                OpenTuiSymbols.ot_edit_buffer_get_range(ctx, h, 0, 0, start, 0, end, bytes, capacity, length));
     }
 
     public EditInfo info() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditBufferInfo.allocate(arena);
-            OpenTuiException.check("ot_edit_buffer_get_info", OpenTuiSymbols.ot_edit_buffer_get_info(ctx(), h(), raw));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditBufferInfo.allocate(scratch);
+            OpenTuiException.check("ot_edit_buffer_get_info", OpenTuiSymbols.ot_edit_buffer_get_info(ctx, h, raw));
             return new EditInfo(raw.get(Native.U64, OtEditBufferInfo.CONTENT_EPOCH_OFFSET),
                     raw.get(Native.U32, OtEditBufferInfo.BYTE_COUNT_OFFSET),
                     raw.get(Native.U32, OtEditBufferInfo.LINE_COUNT_OFFSET),
@@ -107,6 +115,8 @@ public final class EditBuffer extends NativeResource {
                     raw.get(Native.U32, OtEditBufferInfo.CAN_UNDO_OFFSET) != 0,
                     raw.get(Native.U32, OtEditBufferInfo.CAN_REDO_OFFSET) != 0,
                     raw.get(Native.U32, OtEditBufferInfo.TAB_WIDTH_OFFSET));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -125,12 +135,18 @@ public final class EditBuffer extends NativeResource {
     }
 
     private boolean history(boolean redo) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment bytes = arena.allocate(64, 8);
-            MemorySegment length = Native.u32Out(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment bytes = scratch.allocate(64, 8);
+            MemorySegment length = Native.u32Out(scratch);
             OpenTuiException.check("ot_edit_buffer_history",
-                    OpenTuiSymbols.ot_edit_buffer_history(ctx(), h(), Native.bool(redo), bytes, 64, length));
+                    OpenTuiSymbols.ot_edit_buffer_history(ctx, h, Native.bool(redo), bytes, 64, length));
             return Native.u32(length) != 0;
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -146,18 +162,16 @@ public final class EditBuffer extends NativeResource {
 
     /** Sets the colors and attributes of unhighlighted text; {@code null} colors stay unset. */
     public void setDefaults(Color fg, Color bg, Attributes attributes) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditorStyle.allocate(arena);
-            EditorStyles.encode(raw, fg, bg, attributes);
-            OpenTuiException.check("ot_edit_buffer_set_defaults",
-                    OpenTuiSymbols.ot_edit_buffer_set_defaults(ctx(), h(), EditorStyles.DEFAULTS_MASK, raw));
-        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        EditorStyles.setDefaults(context, "ot_edit_buffer_set_defaults", fg, bg, attributes,
+                raw -> OpenTuiSymbols.ot_edit_buffer_set_defaults(ctx, h, EditorStyles.DEFAULTS_MASK, raw));
     }
 
     /** Uses {@code style} for highlight ids, or none with {@code null}. */
     public void setSyntaxStyle(SyntaxStyle style) {
         OpenTuiException.check("ot_edit_buffer_set_syntax_style", OpenTuiSymbols.ot_edit_buffer_set_syntax_style(
-                ctx(), h(), style == null ? MemorySegment.NULL : style.h()));
+                ctx(), h(), opt(style)));
     }
 
     /**
@@ -168,15 +182,21 @@ public final class EditBuffer extends NativeResource {
      * @param tag a caller-chosen tag for {@link #removeHighlights(int)}, at most 65535
      */
     public void addHighlight(int start, int end, int styleId, int priority, int tag) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditHighlight.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditHighlight.allocate(scratch);
             raw.set(Native.U32, OtEditHighlight.START_OFFSET, start);
             raw.set(Native.U32, OtEditHighlight.END_OFFSET, end);
             raw.set(Native.U32, OtEditHighlight.STYLE_ID_OFFSET, styleId);
             raw.set(Native.U32, OtEditHighlight.PRIORITY_OFFSET, priority);
             raw.set(Native.U32, OtEditHighlight.REF_OFFSET, tag);
-            OpenTuiException.check("ot_edit_buffer_highlight", OpenTuiSymbols.ot_edit_buffer_highlight(ctx(), h(),
+            OpenTuiException.check("ot_edit_buffer_highlight", OpenTuiSymbols.ot_edit_buffer_highlight(ctx, h,
                     OpenTuiConstants.OT_EDIT_HIGHLIGHT_ADD_RANGE, 0, raw));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -196,8 +216,12 @@ public final class EditBuffer extends NativeResource {
      * unit; a non-null {@code style} paints by value at {@code priority}.
      */
     public int addMark(int start, int end, boolean atomic, Style style, int priority) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditMark.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditMark.allocate(scratch);
             raw.set(Native.U32, OtEditMark.START_OFFSET, start);
             raw.set(Native.U32, OtEditMark.END_OFFSET, end);
             raw.set(Native.U32, OtEditMark.PRIORITY_OFFSET, priority);
@@ -209,22 +233,30 @@ public final class EditBuffer extends NativeResource {
                 EditorStyles.encodeSupplied(value, style.fg(), style.bg(), style.attributes());
             }
             raw.set(Native.U32, OtEditMark.FLAGS_OFFSET, flags);
-            MemorySegment id = Native.u32Out(arena);
+            MemorySegment id = Native.u32Out(scratch);
             OpenTuiException.check("ot_edit_buffer_mark",
-                    OpenTuiSymbols.ot_edit_buffer_mark(ctx(), h(), OpenTuiConstants.OT_EDIT_MARK_ADD, raw, id));
+                    OpenTuiSymbols.ot_edit_buffer_mark(ctx, h, OpenTuiConstants.OT_EDIT_MARK_ADD, raw, id));
             return Native.u32(id);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** Removes mark {@code id}. Returns whether there was one. */
     public boolean removeMark(int id) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditMark.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditMark.allocate(scratch);
             raw.set(Native.U32, OtEditMark.ID_OFFSET, id);
-            MemorySegment out = Native.u32Out(arena);
+            MemorySegment out = Native.u32Out(scratch);
             OpenTuiException.check("ot_edit_buffer_mark",
-                    OpenTuiSymbols.ot_edit_buffer_mark(ctx(), h(), OpenTuiConstants.OT_EDIT_MARK_REMOVE, raw, out));
+                    OpenTuiSymbols.ot_edit_buffer_mark(ctx, h, OpenTuiConstants.OT_EDIT_MARK_REMOVE, raw, out));
             return Native.u32(out) != 0;
+        } finally {
+            scratch.reset(mark);
         }
     }
 

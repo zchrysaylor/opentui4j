@@ -27,11 +27,6 @@ public enum Edge {
 
     /** The constant for a native value. */
     public static Edge fromRaw(int raw) {
-        for (Edge value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown Edge " + raw);
+        return LayoutEnums.fromRaw(values(), Edge::raw, raw, "Edge");
     }
 }

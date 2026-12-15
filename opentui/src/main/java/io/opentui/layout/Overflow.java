@@ -21,11 +21,6 @@ public enum Overflow {
 
     /** The constant for a native value. */
     public static Overflow fromRaw(int raw) {
-        for (Overflow value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown Overflow " + raw);
+        return LayoutEnums.fromRaw(values(), Overflow::raw, raw, "Overflow");
     }
 }

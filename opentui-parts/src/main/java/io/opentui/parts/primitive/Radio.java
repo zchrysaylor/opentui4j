@@ -1,16 +1,13 @@
 package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
-import io.opentui.app.Cx;
 import io.opentui.input.KeyEvent;
 import io.opentui.parts.PartView;
 import io.opentui.parts.PressDetails;
-import io.opentui.parts.Pressable;
 import io.opentui.parts.RovingCollection;
-import io.opentui.parts.RovingItemSupport;
-import io.opentui.parts.RovingMember;
 import io.opentui.parts.Store;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
@@ -35,10 +32,9 @@ public final class Radio {
     }
 
     /** The focusable radio item. */
-    public static class Root extends Pressable<Root> implements RovingMember {
+    public static class Root extends RovingPressable<Root> {
         private final RadioGroup group;
         private final String value;
-        private final RovingItemSupport roving;
         private final RadioStore store;
         private boolean ownDisabled;
         private boolean focusedState;
@@ -53,18 +49,15 @@ public final class Radio {
             this.value = Objects.requireNonNull(value, "value");
             this.ownDisabled = disabled;
             this.store = new RadioStore(new RadioState(group.store().isChecked(value), disabled, false, false));
-            this.roving = new RovingItemSupport(this, group.collection(), value, disabled, this::publish);
+            joinRoving(group.collection(), value, disabled, this::publish);
             addCleanup(group.store().subscribe(state -> publish()));
             publish();
         }
 
         private void publish() {
-            if (store == null) {
-                return;
-            }
             boolean disabled = ownDisabled || group.store().state().disabled();
             store.set(new RadioState(group.store().isChecked(value), disabled, !disabled && focusedState,
-                    roving != null && roving.isTabbable()));
+                    rovingTabbable()));
             syncPressable();
         }
 
@@ -90,7 +83,7 @@ public final class Radio {
 
         public Root disabled(boolean disabled) {
             ownDisabled = disabled;
-            roving.setDisabled(disabled);
+            setRovingDisabled(disabled);
             publish();
             return this;
         }
@@ -101,24 +94,18 @@ public final class Radio {
         }
 
         @Override
-        public RovingCollection.ItemRegistration registration() {
-            return roving.registration();
-        }
-
-        @Override
         protected void handlePress(PressDetails details) {
             group.store().requestValue(value, details);
         }
 
         @Override
-        protected boolean handleUnclaimedKey(Cx cx, KeyEvent key) {
-            return RovingCollection.anyArrowDirection(key)
-                    .map(direction -> {
-                        var target = roving.collection().navigate(roving.registration(), direction);
-                        target.ifPresent(item -> group.store().requestValue(item.value(), PressDetails.KEYBOARD));
-                        return target.isPresent();
-                    })
-                    .orElse(false);
+        Optional<RovingCollection.Direction> navigationDirection(RovingCollection collection, KeyEvent key) {
+            return RovingCollection.anyArrowDirection(key);
+        }
+
+        @Override
+        void onNavigated(RovingCollection.ItemRegistration target) {
+            group.store().requestValue(target.value(), PressDetails.KEYBOARD);
         }
 
         @Override
@@ -127,32 +114,9 @@ public final class Radio {
         }
 
         @Override
-        protected boolean pressableTabbable() {
-            return roving != null && roving.isTabbable();
-        }
-
-        @Override
-        protected void onFocusRequested() {
-            roving.focusRequested();
-        }
-
-        @Override
-        protected void handleFocusChange(Cx cx, boolean focused) {
-            super.handleFocusChange(cx, focused);
-            roving.focusChanged(focused);
-            focusedState = focused && isFocused();
+        void onFocusedStateChanged(boolean focused) {
+            focusedState = focused;
             publish();
-        }
-
-        @Override
-        protected void onVisibilityChanged(boolean visible, boolean hadFocus) {
-            roving.visibilityChanged(hadFocus);
-        }
-
-        @Override
-        protected void onDestroy() {
-            roving.destroyed();
-            super.onDestroy();
         }
     }
 

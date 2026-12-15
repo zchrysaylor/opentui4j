@@ -2,6 +2,7 @@ package io.opentui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -25,8 +26,10 @@ import io.opentui.input.Modifiers;
 import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
 import io.opentui.input.MouseEventKind;
+import io.opentui.input.TerminalReply;
 import io.opentui.layout.Rect;
 import io.opentui.nativeapi.Capture;
+import io.opentui.nativeapi.ClipboardOutcome;
 import io.opentui.nativeapi.KittyKeyboard;
 import io.opentui.nativeapi.MeasureCallback;
 import io.opentui.nativeapi.MouseTracking;
@@ -35,8 +38,12 @@ import io.opentui.style.BorderStyle;
 import io.opentui.style.Color;
 import io.opentui.style.Span;
 import io.opentui.testing.TestApp;
+import io.opentui.theme.Theme;
+import io.opentui.theme.ThemeMode;
+import io.opentui.widget.Code;
 import io.opentui.widget.Custom;
 import io.opentui.widget.FrameBuffer;
+import io.opentui.widget.Input;
 import io.opentui.widget.Text;
 import io.opentui.widget.View;
 import io.opentui.widget.Widget;
@@ -44,9 +51,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -58,185 +68,174 @@ class AppAndHostTest {
     class Parser {
         private static final long MS = 1_000_000L;
 
-        private List<InputItem> feed(InputParser parser, String input, long nowNs) {
+        private InputParser parser;
+
+        @BeforeEach
+        void openParser() {
+            parser = InputParser.standalone();
+        }
+
+        @AfterEach
+        void closeParser() {
+            parser.close();
+        }
+
+        private List<InputItem> feed(String input, long nowNs) {
             List<InputItem> out = new ArrayList<>();
             parser.feed(input.getBytes(StandardCharsets.UTF_8), nowNs, out);
             return out;
         }
 
+        private static Event event(InputItem item) {
+            return assertInstanceOf(InputItem.EventItem.class, item).event();
+        }
+
         private static KeyEvent key(InputItem item) {
-            assertTrue(item instanceof InputItem.EventItem(Event.Key k), "not a key: " + item);
-            return ((Event.Key) ((InputItem.EventItem) item).event()).key();
+            return assertInstanceOf(Event.Key.class, event(item), "not a key").key();
         }
 
         private static MouseEvent mouse(InputItem item) {
-            assertTrue(item instanceof InputItem.EventItem(Event.Mouse m), "not a mouse event: " + item);
-            return ((Event.Mouse) ((InputItem.EventItem) item).event()).mouse();
+            return assertInstanceOf(Event.Mouse.class, event(item), "not a mouse event").mouse();
         }
 
         @Test
         void plainCharactersAndArrowKeys() {
-            try (InputParser parser = InputParser.standalone()) {
-                List<InputItem> out = feed(parser, "aB\u001b[A\u001b[D\u001bOB", 1);
-                assertEquals(5, out.size(), out.toString());
-                assertEquals(new KeyCode.Char('a'), key(out.get(0)).code());
-                assertEquals("a", key(out.get(0)).text());
-                assertEquals(new KeyCode.Char('B'), key(out.get(1)).code());
-                assertEquals(KeyCode.Special.UP, key(out.get(2)).code());
-                assertEquals(KeyCode.Special.LEFT, key(out.get(3)).code());
-                assertEquals(KeyCode.Special.DOWN, key(out.get(4)).code());
-                assertEquals(0, parser.deadlineNs());
-            }
+            List<InputItem> out = feed("aB\u001b[A\u001b[D\u001bOB", 1);
+            assertEquals(5, out.size(), out.toString());
+            assertEquals(new KeyCode.Char('a'), key(out.get(0)).code());
+            assertEquals("a", key(out.get(0)).text());
+            assertEquals(new KeyCode.Char('B'), key(out.get(1)).code());
+            assertEquals(KeyCode.Special.UP, key(out.get(2)).code());
+            assertEquals(KeyCode.Special.LEFT, key(out.get(3)).code());
+            assertEquals(KeyCode.Special.DOWN, key(out.get(4)).code());
+            assertEquals(0, parser.deadlineNs());
         }
 
         @Test
         void controlKeysTabEnterAndModifiedArrows() {
-            try (InputParser parser = InputParser.standalone()) {
-                List<InputItem> out = feed(parser, "\u0003\t\u001b[Z\r\u007f\u001b[1;5C", 1);
-                assertEquals(6, out.size(), out.toString());
-                KeyEvent ctrlC = key(out.get(0));
-                assertTrue(ctrlC.matches("ctrl+c"), ctrlC.toString());
-                assertEquals("", ctrlC.text());
-                assertEquals(KeyCode.Special.TAB, key(out.get(1)).code());
-                assertEquals(KeyCode.Special.BACK_TAB, key(out.get(2)).code());
-                assertTrue(key(out.get(2)).matches("shift+tab"));
-                assertEquals(KeyCode.Special.ENTER, key(out.get(3)).code());
-                assertEquals(KeyCode.Special.BACKSPACE, key(out.get(4)).code());
-                KeyEvent ctrlRight = key(out.get(5));
-                assertEquals(KeyCode.Special.RIGHT, ctrlRight.code());
-                assertTrue(ctrlRight.modifiers().hasCtrl());
-            }
+            List<InputItem> out = feed("\u0003\t\u001b[Z\r\u007f\u001b[1;5C", 1);
+            assertEquals(6, out.size(), out.toString());
+            KeyEvent ctrlC = key(out.get(0));
+            assertTrue(ctrlC.matches("ctrl+c"), ctrlC.toString());
+            assertEquals("", ctrlC.text());
+            assertEquals(KeyCode.Special.TAB, key(out.get(1)).code());
+            assertEquals(KeyCode.Special.BACK_TAB, key(out.get(2)).code());
+            assertTrue(key(out.get(2)).matches("shift+tab"));
+            assertEquals(KeyCode.Special.ENTER, key(out.get(3)).code());
+            assertEquals(KeyCode.Special.BACKSPACE, key(out.get(4)).code());
+            KeyEvent ctrlRight = key(out.get(5));
+            assertEquals(KeyCode.Special.RIGHT, ctrlRight.code());
+            assertTrue(ctrlRight.modifiers().hasCtrl());
         }
 
         @Test
         void kittyKeyboardSequences() {
-            try (InputParser parser = InputParser.standalone()) {
-                List<InputItem> out = new ArrayList<>();
-                parser.setExpectations(Expectations.KITTY_KEYBOARD, 1, out);
-                // 'a' with Ctrl, Escape, a release of 'x' with event types, and F5 as Kitty reports it.
-                out.addAll(feed(parser, "\u001b[97;5u\u001b[27u\u001b[120;1:3u\u001b[15~", 2));
-                assertEquals(4, out.size(), out.toString());
-                KeyEvent ctrlA = key(out.get(0));
-                assertTrue(ctrlA.matches("ctrl+a"), ctrlA.toString());
-                assertTrue(ctrlA.kitty());
-                assertEquals(KeyCode.Special.ESCAPE, key(out.get(1)).code());
-                KeyEvent release = key(out.get(2));
-                assertEquals(new KeyCode.Char('x'), release.code());
-                assertEquals(KeyEventKind.RELEASE, release.kind());
-                assertEquals(new KeyCode.Function(5), key(out.get(3)).code());
-            }
+            List<InputItem> out = new ArrayList<>();
+            parser.setExpectations(Expectations.KITTY_KEYBOARD, 1, out);
+            // 'a' with Ctrl, Escape, a release of 'x' with event types, and F5 as Kitty reports it.
+            out.addAll(feed("\u001b[97;5u\u001b[27u\u001b[120;1:3u\u001b[15~", 2));
+            assertEquals(4, out.size(), out.toString());
+            KeyEvent ctrlA = key(out.get(0));
+            assertTrue(ctrlA.matches("ctrl+a"), ctrlA.toString());
+            assertTrue(ctrlA.kitty());
+            assertEquals(KeyCode.Special.ESCAPE, key(out.get(1)).code());
+            KeyEvent release = key(out.get(2));
+            assertEquals(new KeyCode.Char('x'), release.code());
+            assertEquals(KeyEventKind.RELEASE, release.kind());
+            assertEquals(new KeyCode.Function(5), key(out.get(3)).code());
         }
 
         @Test
         void sgrMousePressReleaseMotionAndScroll() {
-            try (InputParser parser = InputParser.standalone()) {
-                List<InputItem> out = feed(parser,
-                        "\u001b[<0;10;5M\u001b[<0;10;5m\u001b[<32;12;6M\u001b[<64;3;4M\u001b[<65;3;4M\u001b[<2;1;1M",
-                        1);
-                assertEquals(6, out.size(), out.toString());
-                MouseEvent down = mouse(out.get(0));
-                assertEquals(MouseEventKind.DOWN, down.kind());
-                assertEquals(MouseButton.LEFT, down.button());
-                assertEquals(9, down.x());
-                assertEquals(4, down.y());
-                MouseEvent up = mouse(out.get(1));
-                assertEquals(MouseEventKind.UP, up.kind());
-                assertEquals(MouseButton.LEFT, up.button());
-                MouseEvent drag = mouse(out.get(2));
-                assertEquals(MouseEventKind.DRAG, drag.kind());
-                assertEquals(11, drag.x());
-                assertEquals(5, drag.y());
-                assertEquals(MouseEventKind.SCROLL_UP, mouse(out.get(3)).kind());
-                assertEquals(-1, mouse(out.get(3)).scrollDeltaY());
-                assertEquals(MouseEventKind.SCROLL_DOWN, mouse(out.get(4)).kind());
-                assertEquals(MouseButton.NONE, mouse(out.get(4)).button());
-                MouseEvent right = mouse(out.get(5));
-                assertEquals(MouseButton.RIGHT, right.button());
-                assertEquals(0, right.x());
-            }
+            List<InputItem> out = feed(
+                    "\u001b[<0;10;5M\u001b[<0;10;5m\u001b[<32;12;6M\u001b[<64;3;4M\u001b[<65;3;4M\u001b[<2;1;1M",
+                    1);
+            assertEquals(6, out.size(), out.toString());
+            MouseEvent down = mouse(out.get(0));
+            assertEquals(MouseEventKind.DOWN, down.kind());
+            assertEquals(MouseButton.LEFT, down.button());
+            assertEquals(9, down.x());
+            assertEquals(4, down.y());
+            MouseEvent up = mouse(out.get(1));
+            assertEquals(MouseEventKind.UP, up.kind());
+            assertEquals(MouseButton.LEFT, up.button());
+            MouseEvent drag = mouse(out.get(2));
+            assertEquals(MouseEventKind.DRAG, drag.kind());
+            assertEquals(11, drag.x());
+            assertEquals(5, drag.y());
+            assertEquals(MouseEventKind.SCROLL_UP, mouse(out.get(3)).kind());
+            assertEquals(-1, mouse(out.get(3)).scrollDeltaY());
+            assertEquals(MouseEventKind.SCROLL_DOWN, mouse(out.get(4)).kind());
+            assertEquals(MouseButton.NONE, mouse(out.get(4)).button());
+            MouseEvent right = mouse(out.get(5));
+            assertEquals(MouseButton.RIGHT, right.button());
+            assertEquals(0, right.x());
         }
 
         @Test
         void bracketedPasteAcrossFragments() {
-            try (InputParser parser = InputParser.standalone()) {
-                List<InputItem> out = new ArrayList<>(feed(parser, "\u001b[200~hello ", 1));
-                assertTrue(out.isEmpty(), out.toString());
-                out.addAll(feed(parser, "wörld\n\u001b[A", 2));
-                out.addAll(feed(parser, "\u001b[201~x", 3));
-                assertEquals(2, out.size(), out.toString());
-                assertEquals(new InputItem.EventItem(new Event.Paste("hello wörld\n\u001b[A")), out.get(0));
-                assertEquals(new KeyCode.Char('x'), key(out.get(1)).code());
-            }
+            List<InputItem> out = new ArrayList<>(feed("\u001b[200~hello ", 1));
+            assertTrue(out.isEmpty(), out.toString());
+            out.addAll(feed("wörld\n\u001b[A", 2));
+            out.addAll(feed("\u001b[201~x", 3));
+            assertEquals(2, out.size(), out.toString());
+            assertEquals(new InputItem.EventItem(new Event.Paste("hello wörld\n\u001b[A")), out.get(0));
+            assertEquals(new KeyCode.Char('x'), key(out.get(1)).code());
         }
 
         @Test
         void largePasteIsReassembled() {
-            try (InputParser parser = InputParser.standalone()) {
-                String body = "0123456789".repeat(5000);
-                List<InputItem> out = feed(parser, "\u001b[200~" + body + "\u001b[201~", 1);
-                assertEquals(List.of(new InputItem.EventItem(new Event.Paste(body))), out);
-            }
+            String body = "0123456789".repeat(5000);
+            List<InputItem> out = feed("\u001b[200~" + body + "\u001b[201~", 1);
+            assertEquals(List.of(new InputItem.EventItem(new Event.Paste(body))), out);
         }
 
         @Test
         void focusInAndOut() {
-            try (InputParser parser = InputParser.standalone()) {
-                List<InputItem> out = feed(parser, "\u001b[I\u001b[O", 1);
-                assertEquals(List.of(new InputItem.EventItem(new Event.Focus(true)),
-                        new InputItem.EventItem(new Event.Focus(false))), out);
-            }
+            List<InputItem> out = feed("\u001b[I\u001b[O", 1);
+            assertEquals(List.of(new InputItem.EventItem(new Event.Focus(true)),
+                    new InputItem.EventItem(new Event.Focus(false))), out);
         }
 
         @Test
         void loneEscapeWaitsForItsTimeout() {
-            try (InputParser parser = InputParser.standalone()) {
-                long start = 1_000 * MS;
-                List<InputItem> out = feed(parser, "\u001b", start);
-                assertTrue(out.isEmpty(), out.toString());
-                long deadline = parser.deadlineNs();
-                assertTrue(deadline > start, "a lone Escape waits: " + deadline);
-                assertEquals(start + InputParser.ESCAPE_TIMEOUT_NS, deadline);
-                parser.expire(start + 1, out);
-                assertTrue(out.isEmpty(), "not due yet");
-                parser.expire(deadline, out);
-                assertEquals(1, out.size(), out.toString());
-                assertEquals(KeyCode.Special.ESCAPE, key(out.get(0)).code());
-                assertEquals(0, parser.deadlineNs());
-            }
+            long start = 1_000 * MS;
+            List<InputItem> out = feed("\u001b", start);
+            assertTrue(out.isEmpty(), out.toString());
+            long deadline = parser.deadlineNs();
+            assertTrue(deadline > start, "a lone Escape waits: " + deadline);
+            assertEquals(start + InputParser.ESCAPE_TIMEOUT_NS, deadline);
+            parser.expire(start + 1, out);
+            assertTrue(out.isEmpty(), "not due yet");
+            parser.expire(deadline, out);
+            assertEquals(1, out.size(), out.toString());
+            assertEquals(KeyCode.Special.ESCAPE, key(out.get(0)).code());
+            assertEquals(0, parser.deadlineNs());
         }
 
         @Test
         void escapeFollowedQuicklyIsAltKey() {
-            try (InputParser parser = InputParser.standalone()) {
-                List<InputItem> out = feed(parser, "\u001b", MS);
-                out.addAll(feed(parser, "x", 2 * MS));
-                assertEquals(1, out.size(), out.toString());
-                KeyEvent altX = key(out.get(0));
-                assertTrue(altX.matches("alt+x"), altX.toString());
-            }
+            List<InputItem> out = feed("\u001b", MS);
+            out.addAll(feed("x", 2 * MS));
+            assertEquals(1, out.size(), out.toString());
+            KeyEvent altX = key(out.get(0));
+            assertTrue(altX.matches("alt+x"), altX.toString());
         }
 
         @Test
         void repliesAreReported() {
-            try (InputParser parser = InputParser.standalone()) {
-                List<InputItem> out = new ArrayList<>();
-                parser.setExpectations(Expectations.REPLIES, 1, out);
-                out.addAll(feed(parser, "\u001b[?62;22c", 2));
-                assertEquals(1, out.size(), out.toString());
-                InputItem.ReplyItem reply = assertInstanceOf(InputItem.ReplyItem.class, out.get(0));
-                assertTrue(io.opentui.input.TerminalReply.isDeviceAttributes(reply.bytes()));
-                assertTrue(io.opentui.input.TerminalReply.isCapabilityResponse(reply.bytes()));
-            }
+            List<InputItem> out = new ArrayList<>();
+            parser.setExpectations(Expectations.REPLIES, 1, out);
+            out.addAll(feed("\u001b[?62;22c", 2));
+            assertEquals(1, out.size(), out.toString());
+            InputItem.ReplyItem reply = assertInstanceOf(InputItem.ReplyItem.class, out.get(0));
+            assertTrue(TerminalReply.isDeviceAttributes(reply.bytes()));
+            assertTrue(TerminalReply.isCapabilityResponse(reply.bytes()));
         }
 
         @Test
         void bomIsDroppedFromPaste() {
             assertEquals("hi", InputParser.decodePaste(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 'h', 'i'}));
-        }
-
-        private static <T> T assertInstanceOf(Class<T> type, Object value) {
-            assertTrue(type.isInstance(value), "expected " + type.getSimpleName() + ": " + value);
-            return type.cast(value);
         }
     }
 
@@ -834,6 +833,235 @@ class AppAndHostTest {
             Widget<?> again = parent.insert(0, child);
             assertSame(parent, again);
             assertEquals(List.of(child), parent.children());
+        }
+    }
+
+    // ---- lightTheme & OSC color replies -------------------------------------------------------------------------------
+
+    @Test
+    void parsesOsc10AndOsc11ThemeColorReplies() {
+        assertEquals(Optional.of(Color.rgb(255, 128, 0)),
+                TerminalReply.parseBackgroundColor("\u001b]11;rgb:ffff/8080/0000\u001b\\".getBytes(StandardCharsets.US_ASCII)));
+        assertEquals(Optional.of(Color.rgb(255, 128, 0)),
+                TerminalReply.parseForegroundColor("\u001b]10;rgb:f/80/000\u0007".getBytes(StandardCharsets.US_ASCII)));
+        assertEquals(Optional.of(Color.hex(0x1a2b3c)),
+                TerminalReply.parseBackgroundColor("\u001b]11;#1A2b3c\u0007".getBytes(StandardCharsets.US_ASCII)));
+        for (String invalid : List.of(
+                "\u001b]11;rgb:ffff/ffff\u0007",
+                "\u001b]11;rgb:fffff/0/0\u0007",
+                "\u001b]11;rgb:1/2/3/4\u0007",
+                "\u001b]12;rgb:0/0/0\u0007",
+                "\u001b]11;#12345\u0007",
+                "\u001b]11;rgb:0/0/0")) {
+            assertEquals(Optional.empty(),
+                    TerminalReply.parseBackgroundColor(invalid.getBytes(StandardCharsets.US_ASCII)), invalid);
+        }
+    }
+
+    @Test
+    void lightThemeSwitchesOnThemeModeWithoutClobberingManualTheme() {
+        Theme dark = Theme.dark();
+        Theme light = Theme.light();
+        try (TestApp test = TestApp.create(10, 2, AppOptions.DEFAULT.withTheme(dark).withLightTheme(light))) {
+            App app = test.app();
+            assertSame(dark, app.theme());
+            assertTrue(app.detectedThemeMode().isEmpty());
+            assertEquals(dark.background(), test.render().cell(0, 0).bg());
+
+            app.applyThemeMode(ThemeMode.LIGHT);
+            assertSame(light, app.theme());
+            assertEquals(Optional.of(ThemeMode.LIGHT), app.detectedThemeMode());
+            assertEquals(light.background(), test.render().cell(0, 0).bg());
+
+            app.applyThemeMode(ThemeMode.DARK);
+            assertSame(dark, app.theme());
+            assertEquals(Optional.of(ThemeMode.DARK), app.detectedThemeMode());
+
+            // An explicit setTheme() is preserved when a later terminal notice arrives.
+            Theme custom = dark.withBackground(Color.BLUE);
+            app.setTheme(custom);
+            app.applyThemeMode(ThemeMode.LIGHT);
+            assertSame(custom, app.theme());
+        }
+
+        // Without lightTheme configured, applyThemeMode records detection but keeps theme().
+        try (TestApp test = TestApp.create(10, 2, AppOptions.DEFAULT.withTheme(dark).withLightTheme(null))) {
+            test.app().applyThemeMode(ThemeMode.LIGHT);
+            assertSame(dark, test.app().theme());
+            assertEquals(Optional.of(ThemeMode.LIGHT), test.app().detectedThemeMode());
+        }
+    }
+
+    // ---- mouse selection & copyOnSelect -------------------------------------------------------------------------------
+
+    @Test
+    void copyOnSelectCopiesDraggedTextAndRespectsOptionAndPreventDefault() {
+        // Default copyOnSelect = true: drag selects and copies.
+        try (TestApp test = TestApp.create(20, 3)) {
+            Text text = new Text(test.app(), "hello world");
+            test.root().add(text);
+            List<String> events = new ArrayList<>();
+            test.app().onSelection((cx, s) -> events.add(s));
+
+            // Plain single click selects nothing and copies nothing.
+            test.click(1, 0);
+            assertNull(test.selectedText());
+            assertNull(test.lastCopiedText());
+            assertTrue(events.isEmpty());
+
+            // Dragging across "hello" (cells 0..4 inclusive) selects it, emits onSelection, and copies it.
+            test.mouseDown(0, 0);
+            test.mouseDrag(4, 0);
+            test.mouseUp(4, 0);
+            assertEquals("hello", test.selectedText());
+            assertEquals("hello", test.lastCopiedText());
+            assertEquals(List.of("hello"), events);
+
+            test.app().clearSelection();
+            assertNull(test.selectedText());
+
+            // Double-click selects and copies a word.
+            test.click(7, 0);
+            test.click(7, 0);
+            assertEquals("world", test.selectedText());
+            assertEquals("world", test.lastCopiedText());
+        }
+
+        // copyOnSelect = false: still selects and notifies, but does not copy.
+        try (TestApp test = TestApp.create(20, 3, AppOptions.DEFAULT.withCopyOnSelect(false))) {
+            test.root().add(new Text(test.app(), "hello world"));
+            List<String> events = new ArrayList<>();
+            test.app().onSelection((cx, s) -> events.add(s));
+            test.mouseDown(0, 0);
+            test.mouseDrag(4, 0);
+            test.mouseUp(4, 0);
+            assertEquals("hello", test.selectedText());
+            assertEquals(List.of("hello"), events);
+            assertNull(test.lastCopiedText());
+        }
+
+        // preventDefault() inside onSelection suppresses copying.
+        try (TestApp test = TestApp.create(20, 3)) {
+            test.root().add(new Text(test.app(), "hello world"));
+            test.app().onSelection((cx, s) -> cx.preventDefault());
+            test.mouseDown(0, 0);
+            test.mouseDrag(4, 0);
+            test.mouseUp(4, 0);
+            assertEquals("hello", test.selectedText());
+            assertNull(test.lastCopiedText());
+        }
+
+        // selectable(false) opts out of mouse selection.
+        try (TestApp test = TestApp.create(20, 3)) {
+            test.root().add(new Text(test.app(), "hello world").selectable(false));
+            test.mouseDown(0, 0);
+            test.mouseDrag(4, 0);
+            test.mouseUp(4, 0);
+            assertNull(test.selectedText());
+            assertNull(test.lastCopiedText());
+        }
+    }
+
+    @Test
+    void copyOnSelectWorksForInputAndCodeWidgets() {
+        try (TestApp test = TestApp.create(24, 4)) {
+            Input input = new Input(test.app()).width(20).value("alpha beta");
+            test.root().add(input);
+            test.mouseDown(0, 0);
+            test.mouseDrag(4, 0);
+            test.mouseUp(4, 0);
+            assertEquals("alpha", input.selectedText());
+            assertEquals("alpha", test.lastCopiedText());
+        }
+
+        try (TestApp test = TestApp.create(24, 4, AppOptions.DEFAULT.withCopyOnSelect(false))) {
+            Input input = new Input(test.app()).width(20).value("alpha beta");
+            test.root().add(input);
+            test.mouseDown(0, 0);
+            test.mouseDrag(4, 0);
+            test.mouseUp(4, 0);
+            assertEquals("alpha", input.selectedText());
+            assertNull(test.lastCopiedText());
+        }
+
+        try (TestApp test = TestApp.create(24, 4)) {
+            Code code = new Code(test.app(), "int x = 42;", "java").width(24).height(3).showLineNumbers(false);
+            test.root().add(code);
+            test.mouseDown(0, 0);
+            test.mouseDrag(2, 0);
+            test.mouseUp(2, 0);
+            assertEquals("int", test.selectedText());
+            assertEquals("int", test.lastCopiedText());
+        }
+    }
+
+    // ---- suspend / releaseTerminal / readClipboard --------------------------------------------------------------------
+
+    @Test
+    void suspendOnCtrlZAndReleaseTerminalWork() {
+        assertTrue(AppOptions.DEFAULT.suspendOnCtrlZ());
+        assertFalse(AppOptions.DEFAULT.captureStderr());
+        AppOptions compat = new AppOptions(HostOptions.DEFAULT, Theme.dark(), null, 60, true, true, true, true, "t");
+        assertTrue(compat.suspendOnCtrlZ());
+        assertFalse(compat.captureStderr());
+
+        // Default suspendOnCtrlZ = true: unhandled Ctrl+Z requests suspend.
+        try (TestApp test = TestApp.create(12, 3)) {
+            assertFalse(test.app().isSuspending());
+            test.pressKey("ctrl+z");
+            assertTrue(test.app().isSuspending());
+        }
+
+        // Handler calling preventDefault() stops Ctrl+Z from suspending.
+        try (TestApp test = TestApp.create(12, 3)) {
+            test.app().onKey((cx, key) -> {
+                if (key.matches("ctrl+z")) {
+                    cx.preventDefault();
+                }
+            });
+            test.pressKey("ctrl+z");
+            assertFalse(test.app().isSuspending());
+        }
+
+        // suspendOnCtrlZ = false disables the default Ctrl+Z shortcut.
+        try (TestApp test = TestApp.create(12, 3, AppOptions.DEFAULT.withSuspendOnCtrlZ(false))) {
+            test.pressKey("ctrl+z");
+            assertFalse(test.app().isSuspending());
+            // Event.Suspended still triggers suspend; Event.Resumed requests a repaint.
+            test.app().dispatch(new Event.Suspended());
+            assertTrue(test.app().isSuspending());
+            test.render();
+            assertFalse(test.app().needsRender());
+            test.app().dispatch(new Event.Resumed());
+            assertTrue(test.app().needsRender());
+        }
+
+        // In headless mode, releaseTerminal defers the task without touching a terminal.
+        try (TestApp test = TestApp.create(12, 3)) {
+            List<String> ran = new ArrayList<>();
+            test.app().onKey((cx, key) -> cx.releaseTerminal(inner -> ran.add("released")));
+            test.pressKey("a");
+            assertEquals(List.of("released"), ran);
+        }
+    }
+
+    @Test
+    void readClipboardAndPasteFromClipboardReportUnsupportedWhenHeadless() {
+        try (TestApp test = TestApp.create(20, 3)) {
+            App app = test.app();
+            assertThrows(IllegalArgumentException.class, () -> app.readClipboardAs(List.of(), (cx, o) -> {}));
+
+            List<ClipboardOutcome> outcomes = new ArrayList<>();
+            List<String> texts = new ArrayList<>();
+            app.onKey((cx, key) -> {
+                app.readClipboardAs(List.of("text/plain"), (c, o) -> outcomes.add(o));
+                app.readClipboard((c, t) -> texts.add(t == null ? "<null>" : t));
+                app.pasteFromClipboard();
+            });
+            test.pressKey("r");
+            assertEquals(1, outcomes.size());
+            assertInstanceOf(ClipboardOutcome.Unsupported.class, outcomes.get(0));
+            assertEquals(List.of("<null>"), texts);
         }
     }
 }

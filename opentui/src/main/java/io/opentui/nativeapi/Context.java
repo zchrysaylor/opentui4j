@@ -14,8 +14,10 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -33,6 +35,8 @@ public final class Context implements AutoCloseable {
     private final MemorySegment pointer;
     private final Thread ownerThread = Thread.currentThread();
     private final LinkedHashSet<AutoCloseable> owned = new LinkedHashSet<>();
+    private final Scratch scratch = new Scratch();
+    private final Map<String, Integer> singleGroupSets = new HashMap<>();
     private boolean closed;
 
     private Context(MemorySegment pointer) {
@@ -89,6 +93,31 @@ public final class Context implements AutoCloseable {
         }
     }
 
+    /** Single-thread-confined scratch bump allocator owned by this Context. */
+    Scratch scratch() {
+        checkThread();
+        if (closed) {
+            throw OpenTuiException.usage("Context is closed");
+        }
+        return scratch;
+    }
+
+    /** Allocates a zeroed 16-byte {@code ot_handle} from this Context's handle pool. */
+    MemorySegment allocateHandle() {
+        checkThread();
+        if (closed) {
+            throw OpenTuiException.usage("Context is closed");
+        }
+        return scratch.allocateHandle();
+    }
+
+    /** Returns an {@code ot_handle} slot to this Context's pool once its native resource closes. */
+    void releaseHandle(MemorySegment handle) {
+        if (!closed) {
+            scratch.releaseHandle(handle);
+        }
+    }
+
     void register(AutoCloseable owner) {
         owned.add(owner);
     }
@@ -99,25 +128,31 @@ public final class Context implements AutoCloseable {
 
     /** The status of the most recent failed call on this Context, if any. */
     public Optional<Status> lastError() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment error = OtContextError.allocate(arena);
-            OpenTuiException.check("ot_context_get_last_error", OpenTuiSymbols.ot_context_get_last_error(raw(), error));
+        MemorySegment ctx = raw();
+        long mark = scratch.mark();
+        try {
+            MemorySegment error = OtContextError.allocate(scratch);
+            OpenTuiException.check("ot_context_get_last_error", OpenTuiSymbols.ot_context_get_last_error(ctx, error));
             int status = error.get(Native.U32, OtContextError.STATUS_OFFSET);
             return status == Native.OK ? Optional.empty() : Optional.of(Status.fromCode(status));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** Removes and returns queued native diagnostics, oldest first. */
     public List<Diagnostic> drainDiagnostics() {
         final int batch = 8;
+        MemorySegment ctx = raw();
         List<Diagnostic> diagnostics = new ArrayList<>();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment records = OtDiagnostic.allocateArray(arena, batch);
-            MemorySegment drain = OtDiagnosticDrain.allocate(arena);
+        long mark = scratch.mark();
+        try {
+            MemorySegment records = OtDiagnostic.allocateArray(scratch, batch);
+            MemorySegment drain = OtDiagnosticDrain.allocate(scratch);
             while (true) {
                 OtDiagnosticDrain.init(drain);
                 OpenTuiException.check("ot_context_drain_diagnostics",
-                        OpenTuiSymbols.ot_context_drain_diagnostics(raw(), records, batch, drain));
+                        OpenTuiSymbols.ot_context_drain_diagnostics(ctx, records, batch, drain));
                 int count = drain.get(Native.U32, OtDiagnosticDrain.COUNT_OFFSET);
                 int remaining = drain.get(Native.U32, OtDiagnosticDrain.REMAINING_OFFSET);
                 for (int i = 0; i < Math.min(count, batch); i++) {
@@ -134,6 +169,8 @@ public final class Context implements AutoCloseable {
                     return diagnostics;
                 }
             }
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -150,38 +187,69 @@ public final class Context implements AutoCloseable {
         if (ascii) {
             return text.length();
         }
+        MemorySegment ctx = raw();
         byte[] bytes = Native.utf8(text);
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment handle = arena.allocate(16, 8);
-            handle.fill((byte) 0);
+        long mark = scratch.mark();
+        try {
+            MemorySegment handle = Native.newHandle(scratch);
             OpenTuiException.check("ot_unicode_create", OpenTuiSymbols.ot_unicode_create(
-                    raw(), Native.bytes(arena, bytes), bytes.length, widthMethod.raw(), handle));
+                    ctx, Native.bytes(scratch, bytes), bytes.length, widthMethod.raw(), handle));
             try {
-                MemorySegment total = Native.u32Out(arena);
+                MemorySegment total = Native.u32Out(scratch);
                 OpenTuiException.check("ot_unicode_get",
-                        OpenTuiSymbols.ot_unicode_get(raw(), handle, MemorySegment.NULL, 0, total));
+                        OpenTuiSymbols.ot_unicode_get(ctx, handle, MemorySegment.NULL, 0, total));
                 int count = Native.u32(total);
                 if (count == 0) {
                     return 0;
                 }
-                MemorySegment glyphs = OtUnicodeChar.allocateArray(arena, count);
+                MemorySegment glyphs = OtUnicodeChar.allocateArray(scratch, count);
                 OpenTuiException.check("ot_unicode_get",
-                        OpenTuiSymbols.ot_unicode_get(raw(), handle, glyphs, count, total));
+                        OpenTuiSymbols.ot_unicode_get(ctx, handle, glyphs, count, total));
                 int width = 0;
                 for (int i = 0; i < Math.min(count, Native.u32(total)); i++) {
                     width += OtUnicodeChar.slice(glyphs, i).get(Native.U32, OtUnicodeChar.WIDTH_OFFSET);
                 }
                 return width;
             } finally {
-                Native.cleanup("ot_unicode_destroy", OpenTuiSymbols.ot_unicode_destroy(raw(), handle));
+                Native.cleanup("ot_unicode_destroy", OpenTuiSymbols.ot_unicode_destroy(ctx, handle));
             }
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
+    /**
+     * Interns a single {@link SyntaxStyle} group name on this Context ({@code ot_context_group_set}) and caches its
+     * id for {@link TextBuffer#setHighlightLayer}.
+     */
+    public int internGroupSet(String name) {
+        MemorySegment ctx = raw();
+        Integer cached = singleGroupSets.get(name);
+        if (cached != null) {
+            return cached;
+        }
+        byte[] bytes = Native.utf8(name);
+        long mark = scratch.mark();
+        try {
+            MemorySegment nameSeg = Native.bytes(scratch, bytes);
+            MemorySegment ends = scratch.allocate(ValueLayout.JAVA_INT);
+            ends.set(ValueLayout.JAVA_INT, 0, bytes.length);
+            MemorySegment out = Native.u32Out(scratch);
+            OpenTuiException.check("ot_context_group_set",
+                    OpenTuiSymbols.ot_context_group_set(ctx, nameSeg, bytes.length, ends, 1, out));
+            int id = Native.u32(out);
+            singleGroupSets.put(name, id);
+            return id;
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** The URL of an interned hyperlink, as stored in rendered cells. */
     public String linkUrl(int linkId) {
-        return Native.readString("ot_context_get_link_url",
-                (bytes, capacity, length) -> OpenTuiSymbols.ot_context_get_link_url(raw(), linkId, bytes, capacity,
+        MemorySegment ctx = raw();
+        return Native.readString(this, "ot_context_get_link_url",
+                (bytes, capacity, length) -> OpenTuiSymbols.ot_context_get_link_url(ctx, linkId, bytes, capacity,
                         length));
     }
 
@@ -190,19 +258,13 @@ public final class Context implements AutoCloseable {
      * leaves a color unset.
      */
     public void setSelectionColors(SelectionColors colors) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment bg = MemorySegment.NULL;
-            MemorySegment fg = MemorySegment.NULL;
-            if (colors.bg() != null) {
-                bg = arena.allocate(8, 2);
-                Native.color(bg, 0, colors.bg());
-            }
-            if (colors.fg() != null) {
-                fg = arena.allocate(8, 2);
-                Native.color(fg, 0, colors.fg());
-            }
-            OpenTuiException.check("ot_context_set_selection_colors",
-                    OpenTuiSymbols.ot_context_set_selection_colors(raw(), bg, fg));
+        MemorySegment ctx = raw();
+        long mark = scratch.mark();
+        try {
+            OpenTuiException.check("ot_context_set_selection_colors", OpenTuiSymbols.ot_context_set_selection_colors(
+                    ctx, Native.colorOrNull(scratch, colors.bg()), Native.colorOrNull(scratch, colors.fg())));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -216,31 +278,36 @@ public final class Context implements AutoCloseable {
         if (closed) {
             return;
         }
-        List<AutoCloseable> owners = new ArrayList<>(owned);
-        Collections.reverse(owners);
-        for (AutoCloseable owner : owners) {
-            try {
-                owner.close();
-            } catch (Throwable error) {
-                System.err.println("opentui: closing " + owner.getClass().getSimpleName() + " failed: " + error);
+        try {
+            List<AutoCloseable> owners = new ArrayList<>(owned);
+            Collections.reverse(owners);
+            for (AutoCloseable owner : owners) {
+                try {
+                    owner.close();
+                } catch (Throwable error) {
+                    System.err.println("opentui: closing " + owner.getClass().getSimpleName() + " failed: " + error);
+                }
             }
+            owned.clear();
+            for (int attempt = 0; attempt < 400; attempt++) {
+                int status = OpenTuiSymbols.ot_context_destroy(pointer);
+                if (status != OpenTuiConstants.OT_CONTEXT_BUSY) {
+                    closed = true;
+                    Native.cleanup("ot_context_destroy", status);
+                    return;
+                }
+                try {
+                    Thread.sleep(5);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            closed = true;
+            System.err.println("opentui: native cleanup leaked a busy Context: host clipboard calls did not return");
+        } finally {
+            closed = true;
+            scratch.close();
         }
-        owned.clear();
-        for (int attempt = 0; attempt < 400; attempt++) {
-            int status = OpenTuiSymbols.ot_context_destroy(pointer);
-            if (status != OpenTuiConstants.OT_CONTEXT_BUSY) {
-                closed = true;
-                Native.cleanup("ot_context_destroy", status);
-                return;
-            }
-            try {
-                Thread.sleep(5);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-        }
-        closed = true;
-        System.err.println("opentui: native cleanup leaked a busy Context: host clipboard calls did not return");
     }
 }

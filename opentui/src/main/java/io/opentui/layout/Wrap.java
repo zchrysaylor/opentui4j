@@ -21,11 +21,6 @@ public enum Wrap {
 
     /** The constant for a native value. */
     public static Wrap fromRaw(int raw) {
-        for (Wrap value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown Wrap " + raw);
+        return LayoutEnums.fromRaw(values(), Wrap::raw, raw, "Wrap");
     }
 }

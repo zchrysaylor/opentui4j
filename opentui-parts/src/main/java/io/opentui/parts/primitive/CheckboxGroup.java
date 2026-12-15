@@ -6,7 +6,6 @@ import io.opentui.parts.PressDetails;
 import io.opentui.parts.RovingCollection;
 import io.opentui.parts.RovingGroupView;
 import io.opentui.parts.Store;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -64,11 +63,7 @@ public class CheckboxGroup extends RovingGroupView {
             if (s.disabled()) {
                 return;
             }
-            List<String> next = new ArrayList<>(s.value());
-            if (!next.remove(value)) {
-                next.add(value);
-            }
-            request(next, details);
+            request(GroupSupport.toggle(s.value(), value, true), details);
         }
 
         /** Requests a whole new value. */
@@ -130,11 +125,7 @@ public class CheckboxGroup extends RovingGroupView {
     public CheckboxGroup(App app, CheckboxGroupStore store) {
         super(app, store.collection());
         this.store = store;
-        if (store.state().orientation() == Orientation.HORIZONTAL) {
-            row();
-        } else {
-            column();
-        }
+        GroupSupport.applyOrientation(this, store.state().orientation(), false);
     }
 
     public CheckboxGroupStore store() {

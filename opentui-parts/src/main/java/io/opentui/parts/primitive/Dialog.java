@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
@@ -178,16 +179,12 @@ public final class Dialog {
                 return;
             }
             // Update the snapshot first so the coordinator sees the new state, then notify subscribers.
-            setState(new DialogState(open));
+            pending = new DialogState(open);
             DialogCoordinator.forApp(app).stateChanged(this, wasOpen);
             notifyState();
         }
 
         private DialogState pending;
-
-        private void setState(DialogState next) {
-            pending = next;
-        }
 
         private void notifyState() {
             DialogState next = pending;
@@ -233,8 +230,8 @@ public final class Dialog {
             return COORDINATORS.computeIfAbsent(app, DialogCoordinator::new);
         }
 
-        static java.util.Optional<DialogCoordinator> existing(App app) {
-            return java.util.Optional.ofNullable(COORDINATORS.get(app));
+        static Optional<DialogCoordinator> existing(App app) {
+            return Optional.ofNullable(COORDINATORS.get(app));
         }
 
         /** The open dialogs' stores, bottom first. */
@@ -358,7 +355,7 @@ public final class Dialog {
             if (layer == null || !layer.store.isOpen() || key.isRelease()) {
                 return;
             }
-            if (key.code() == KeyCode.Special.ESCAPE && key.modifiers().withoutLocks().isEmpty()) {
+            if (Keys.plain(key) && Keys.is(key, KeyCode.Special.ESCAPE)) {
                 layer.store.requestOpen(false, Reason.ESCAPE, true);
                 cx.preventDefault();
                 cx.stopPropagation();
@@ -516,8 +513,20 @@ public final class Dialog {
         }
     }
 
+    /** A dialog layer the coordinator shows, hides, and stacks. */
+    abstract static class LayerView extends PartView {
+        LayerView(App app) {
+            super(app);
+        }
+
+        final void showLayer(boolean visible, int zIndex) {
+            zIndex(zIndex);
+            super.visible(visible);
+        }
+    }
+
     /** Hosts the backdrop and popup; mount it on {@code app.root()}. Hidden while the dialog is closed. */
-    public static class Portal extends PartView {
+    public static class Portal extends LayerView {
         private final DialogStore store;
 
         public Portal(App app, Root root) {
@@ -538,11 +547,6 @@ public final class Dialog {
             return store;
         }
 
-        void showLayer(boolean visible, int zIndex) {
-            zIndex(zIndex);
-            super.visible(visible);
-        }
-
         @Override
         protected void onDestroy() {
             DialogCoordinator.existing(app()).ifPresent(coordinator -> coordinator.detach(store, this));
@@ -551,7 +555,7 @@ public final class Dialog {
     }
 
     /** The layer behind the popup; a primary release on it dismisses the topmost dialog ({@link Reason#OUTSIDE}). */
-    public static class Backdrop extends PartView {
+    public static class Backdrop extends LayerView {
         private final DialogStore store;
 
         public Backdrop(App app, Root root) {
@@ -563,11 +567,6 @@ public final class Dialog {
             this.store = Objects.requireNonNull(store, "store");
             visible(false);
             DialogCoordinator.forApp(app).setBackdrop(store, this);
-        }
-
-        void showLayer(boolean visible, int zIndex) {
-            zIndex(zIndex);
-            super.visible(visible);
         }
 
         @Override
@@ -592,7 +591,7 @@ public final class Dialog {
     }
 
     /** The dialog's content layer: focusable, and the scope Tab cycles through while it is topmost. */
-    public static class Popup extends PartView {
+    public static class Popup extends LayerView {
         private final DialogStore store;
         private final Set<Widget<?>> targets = new LinkedHashSet<>();
         private Widget<?> initialFocus;
@@ -611,11 +610,6 @@ public final class Dialog {
 
         public DialogStore store() {
             return store;
-        }
-
-        void showLayer(boolean visible, int zIndex) {
-            zIndex(zIndex);
-            super.visible(visible);
         }
 
         /** The widget focused first when the dialog opens. */

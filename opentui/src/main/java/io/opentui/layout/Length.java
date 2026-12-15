@@ -43,16 +43,12 @@ public record Length(int unit, float value) {
 
     /** The length native code reports; unknown units decode as {@link #UNDEFINED}. */
     public static Length decode(int unit, float value) {
-        if (unit == OpenTuiConstants.OT_UNIT_POINT) {
-            return cells(value);
-        }
-        if (unit == OpenTuiConstants.OT_UNIT_PERCENT) {
-            return percent(value);
-        }
-        if (unit == OpenTuiConstants.OT_UNIT_AUTO) {
-            return AUTO;
-        }
-        return UNDEFINED;
+        return switch (unit) {
+            case OpenTuiConstants.OT_UNIT_POINT -> cells(value);
+            case OpenTuiConstants.OT_UNIT_PERCENT -> percent(value);
+            case OpenTuiConstants.OT_UNIT_AUTO -> AUTO;
+            default -> UNDEFINED;
+        };
     }
 
     public boolean isUndefined() {

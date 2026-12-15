@@ -39,13 +39,16 @@ public record HostOptions(ContextOptions context, SessionOptions session, Termin
             "OPENTUI_NOTIFICATION_PROTOCOL", "OPENTUI_NOTIFICATIONS", "WT_SESSION", "STY", "WSL_DISTRO_NAME",
             "WSL_INTEROP");
 
+    private static final Duration DEFAULT_CAPABILITY_WINDOW = Duration.ofMillis(250);
+    private static final Duration DEFAULT_CLOSE_TIMEOUT = Duration.ofSeconds(1);
+
     /** Alternate screen, button mouse tracking, and the Kitty keyboard flags Core enables by default. */
     public static final TerminalOptions DEFAULT_TERMINAL = new TerminalOptions(true, MouseTracking.BUTTONS, false,
             KittyKeyboard.DISAMBIGUATE.or(KittyKeyboard.ALTERNATE_KEYS), false);
 
     public static final HostOptions DEFAULT = new HostOptions(ContextOptions.DEFAULT, SessionOptions.DEFAULT,
-            DEFAULT_TERMINAL, RemoteMode.AUTO, FORWARDED_ENVIRONMENT, Duration.ofMillis(250), Duration.ofSeconds(1),
-            null);
+            DEFAULT_TERMINAL, RemoteMode.AUTO, FORWARDED_ENVIRONMENT, DEFAULT_CAPABILITY_WINDOW,
+            DEFAULT_CLOSE_TIMEOUT, null);
 
     public HostOptions {
         context = Objects.requireNonNullElse(context, ContextOptions.DEFAULT);
@@ -53,8 +56,8 @@ public record HostOptions(ContextOptions context, SessionOptions session, Termin
         terminal = Objects.requireNonNullElse(terminal, DEFAULT_TERMINAL);
         remote = Objects.requireNonNullElse(remote, RemoteMode.AUTO);
         forwardedEnvNames = List.copyOf(Objects.requireNonNullElse(forwardedEnvNames, FORWARDED_ENVIRONMENT));
-        capabilityWindow = Objects.requireNonNullElse(capabilityWindow, Duration.ofMillis(250));
-        closeTimeout = Objects.requireNonNullElse(closeTimeout, Duration.ofSeconds(1));
+        capabilityWindow = Objects.requireNonNullElse(capabilityWindow, DEFAULT_CAPABILITY_WINDOW);
+        closeTimeout = Objects.requireNonNullElse(closeTimeout, DEFAULT_CLOSE_TIMEOUT);
         if (capabilityWindow.isNegative() || closeTimeout.isNegative()) {
             throw new IllegalArgumentException("host durations must not be negative");
         }

@@ -10,10 +10,12 @@ public enum SessionState {
     CANCELLED;
 
     static SessionState fromRaw(int raw) {
-        if (raw == OpenTuiConstants.OT_SESSION_OPEN) return OPEN;
-        if (raw == OpenTuiConstants.OT_SESSION_CLOSING) return CLOSING;
-        if (raw == OpenTuiConstants.OT_SESSION_CLOSED_STATE) return CLOSED;
-        if (raw == OpenTuiConstants.OT_SESSION_CANCELLED_STATE) return CANCELLED;
-        return FAILED;
+        return switch (raw) {
+            case OpenTuiConstants.OT_SESSION_OPEN -> OPEN;
+            case OpenTuiConstants.OT_SESSION_CLOSING -> CLOSING;
+            case OpenTuiConstants.OT_SESSION_CLOSED_STATE -> CLOSED;
+            case OpenTuiConstants.OT_SESSION_CANCELLED_STATE -> CANCELLED;
+            default -> FAILED;
+        };
     }
 }

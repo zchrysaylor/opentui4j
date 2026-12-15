@@ -20,11 +20,6 @@ public enum Display {
 
     /** The constant for a native value. */
     public static Display fromRaw(int raw) {
-        for (Display value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown Display " + raw);
+        return LayoutEnums.fromRaw(values(), Display::raw, raw, "Display");
     }
 }

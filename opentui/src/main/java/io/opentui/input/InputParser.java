@@ -16,6 +16,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -40,6 +41,8 @@ public final class InputParser implements AutoCloseable {
     private static final ValueLayout.OfShort U16 = ValueLayout.JAVA_SHORT_UNALIGNED;
     private static final ValueLayout.OfInt U32 = ValueLayout.JAVA_INT_UNALIGNED;
     private static final ValueLayout.OfLong U64 = ValueLayout.JAVA_LONG_UNALIGNED;
+
+    private static final byte[] EMPTY = new byte[0];
 
     private final Session session;
     private final Context ownedContext;
@@ -179,7 +182,7 @@ public final class InputParser implements AutoCloseable {
      * character is Alt keys, and anything else is a reply.
      */
     public void expire(long nowNs, List<InputItem> out) {
-        feed(new byte[0], 0, 0, nowNs, out);
+        feed(EMPTY, 0, 0, nowNs, out);
     }
 
     /** When to call {@link #expire(long, List)}, in the time base fed, or 0 when nothing partial waits. */
@@ -192,26 +195,27 @@ public final class InputParser implements AutoCloseable {
 
     /** Drops a partial sequence and paste, keeping the start of an expected reply, after the process resumed. */
     public void resume() {
-        ensureOpen();
-        try {
-            session.inputReset(OT_INPUT_RESET_KEEP_REPLY);
-        } catch (OpenTuiException error) {
-            stop(error);
-            return;
-        }
-        paste = null;
-        deadlineNs = 0;
+        inputReset(OT_INPUT_RESET_KEEP_REPLY);
     }
 
     /** Drops everything partial. */
     public void reset() {
+        inputReset(0);
+    }
+
+    private void inputReset(int flags) {
         ensureOpen();
         try {
-            session.inputReset(0);
+            session.inputReset(flags);
         } catch (OpenTuiException error) {
             stop(error);
             return;
         }
+        dropPartial();
+    }
+
+    /** Forgets a paste in progress and the partial sequence's deadline. */
+    private void dropPartial() {
         paste = null;
         deadlineNs = 0;
     }
@@ -223,8 +227,7 @@ public final class InputParser implements AutoCloseable {
                 && status != Status.WRONG_CONTEXT) {
             throw error;
         }
-        deadlineNs = 0;
-        paste = null;
+        dropPartial();
     }
 
     /** Whether {@link #close()} has run. */
@@ -250,8 +253,7 @@ public final class InputParser implements AutoCloseable {
         }
         arena.close();
         closed = true;
-        paste = null;
-        deadlineNs = 0;
+        dropPartial();
         try {
             if (ownedSession != null) {
                 ownedSession.close();
@@ -282,8 +284,7 @@ public final class InputParser implements AutoCloseable {
         byte[] text = span(record.get(U32, OtInputEvent.TEXT_OFFSET_OFFSET),
                 record.get(U32, OtInputEvent.TEXT_LEN_OFFSET), payloadLength);
         switch (kind) {
-            case OT_INPUT_KEY -> key(record, text, span(record.get(U32, OtInputEvent.RAW_OFFSET_OFFSET),
-                    record.get(U32, OtInputEvent.RAW_LEN_OFFSET), payloadLength), out);
+            case OT_INPUT_KEY -> key(record, text, raw(record, payloadLength), out);
             case OT_INPUT_MOUSE -> out.add(new InputItem.EventItem(new Event.Mouse(mouse(record))));
             case OT_INPUT_PASTE -> {
                 int flags = record.get(U8, OtInputEvent.FLAGS_OFFSET) & 0xff;
@@ -304,9 +305,14 @@ public final class InputParser implements AutoCloseable {
             }
             case OT_INPUT_FOCUS -> out.add(new InputItem.EventItem(
                     new Event.Focus((record.get(U8, OtInputEvent.ACTION_OFFSET) & 0xff) == OT_INPUT_FOCUS_IN)));
-            default -> out.add(new InputItem.ReplyItem(span(record.get(U32, OtInputEvent.RAW_OFFSET_OFFSET),
-                    record.get(U32, OtInputEvent.RAW_LEN_OFFSET), payloadLength)));
+            default -> out.add(new InputItem.ReplyItem(raw(record, payloadLength)));
         }
+    }
+
+    /** The bytes a record was parsed from. */
+    private byte[] raw(MemorySegment record, int payloadLength) {
+        return span(record.get(U32, OtInputEvent.RAW_OFFSET_OFFSET), record.get(U32, OtInputEvent.RAW_LEN_OFFSET),
+                payloadLength);
     }
 
     /** Pasted bytes as text: a leading byte order mark dropped, invalid UTF-8 replaced. */
@@ -323,7 +329,7 @@ public final class InputParser implements AutoCloseable {
             return new KeyCode.Other(code);
         }
         if (shift) {
-            String upper = Character.toString(code).toUpperCase(java.util.Locale.ROOT);
+            String upper = Character.toString(code).toUpperCase(Locale.ROOT);
             if (upper.codePointCount(0, upper.length()) == 1) {
                 return new KeyCode.Char(upper.codePointAt(0));
             }
@@ -376,18 +382,13 @@ public final class InputParser implements AutoCloseable {
             keyCode = character(code, shift);
         }
         KeyEventKind kind = KeyEventKind.fromNative(record.get(U8, OtInputEvent.ACTION_OFFSET) & 0xff);
-        boolean plain = !modifiers.hasCtrl() && !modifiers.hasAlt() && !modifiers.hasSuper() && !modifiers.hasMeta();
         out.add(new InputItem.EventItem(new Event.Key(
-                new KeyEvent(keyCode, kind, modifiers, textOf(keyCode, plain), kitty, typed))));
+                new KeyEvent(keyCode, kind, modifiers, KeyEvent.defaultText(keyCode, modifiers), kitty, typed))));
         rest.codePoints().forEach(cp -> {
             KeyCode next = new KeyCode.Char(cp);
             out.add(new InputItem.EventItem(new Event.Key(
-                    new KeyEvent(next, kind, modifiers, textOf(next, plain), kitty, typed))));
+                    new KeyEvent(next, kind, modifiers, KeyEvent.defaultText(next, modifiers), kitty, typed))));
         });
-    }
-
-    private static String textOf(KeyCode code, boolean plain) {
-        return plain && code instanceof KeyCode.Char character ? character.asString() : "";
     }
 
     private static MouseEvent mouse(MemorySegment record) {

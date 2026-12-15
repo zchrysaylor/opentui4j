@@ -2,13 +2,12 @@ package io.opentui.parts;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.opentui.app.App;
+import io.opentui.input.KeyEvent;
 import io.opentui.layout.Rect;
 import io.opentui.parts.primitive.Accordion;
 import io.opentui.parts.primitive.Button;
@@ -830,7 +829,7 @@ class TuiPartsTest {
         String screen = t.screenText();
         assertTrue(screen.contains("Volume: 50"), screen);
         assertTrue(screen.contains("●"), screen);
-        root.store().stepByKey(io.opentui.input.KeyEvent.fromShortcut("right"));
+        root.store().stepByKey(KeyEvent.fromShortcut("right"));
         assertTrue(t.screenText().contains("Volume: 55"));
         assertEquals(List.of(55.0), values);
     }
@@ -1239,8 +1238,6 @@ class TuiPartsTest {
         assertSame(regs.get(0), collection.tabStop().orElseThrow());
         collection.setDisabled(true);
         assertTrue(collection.tabStop().isEmpty());
-        assertNull(collection.tabStop().orElse(null));
-        assertNotEquals(0, regs.size());
     }
 
     @Test

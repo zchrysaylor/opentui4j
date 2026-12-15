@@ -10,10 +10,10 @@ import io.opentui.sys.OpenTuiStructs.OtEditorViewInfo;
 import io.opentui.sys.OpenTuiStructs.OtEditorViewport;
 import io.opentui.sys.OpenTuiStructs.OtSceneTextLine;
 import io.opentui.sys.OpenTuiSymbols;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
-import java.util.ArrayList;
+import java.lang.foreign.SegmentAllocator;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** A view of an {@link EditBuffer} with wrapping, scrolling, and selection. Close it before its buffer. */
 public final class EditorView extends NativeResource {
@@ -25,9 +25,10 @@ public final class EditorView extends NativeResource {
     }
 
     public static EditorView create(EditBuffer buffer, int width, int height) {
-        MemorySegment handle = Native.newHandle();
-        OpenTuiException.check("ot_editor_view_create",
-                OpenTuiSymbols.ot_editor_view_create(buffer.ctx(), buffer.h(), width, height, handle));
+        MemorySegment ctx = buffer.ctx();
+        MemorySegment buf = buffer.h();
+        MemorySegment handle = Native.createHandle(buffer.context(), "ot_editor_view_create",
+                out -> OpenTuiSymbols.ot_editor_view_create(ctx, buf, width, height, out));
         return new EditorView(buffer, handle);
     }
 
@@ -42,24 +43,32 @@ public final class EditorView extends NativeResource {
 
     /** Moves the viewport. {@code moveCursor} keeps the cursor inside it. */
     public void setViewport(EditorViewport viewport, boolean moveCursor) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditorViewport.allocate(arena);
-            raw.set(Native.U32, OtEditorViewport.X_OFFSET, viewport.x());
-            raw.set(Native.U32, OtEditorViewport.Y_OFFSET, viewport.y());
-            raw.set(Native.U32, OtEditorViewport.WIDTH_OFFSET, viewport.width());
-            raw.set(Native.U32, OtEditorViewport.HEIGHT_OFFSET, viewport.height());
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditorViewport.allocate(scratch);
+            viewport.writeTo(raw);
             OpenTuiException.check("ot_editor_view_set_viewport",
-                    OpenTuiSymbols.ot_editor_view_set_viewport(ctx(), h(), raw, 0, Native.bool(moveCursor)));
+                    OpenTuiSymbols.ot_editor_view_set_viewport(ctx, h, raw, 0, Native.bool(moveCursor)));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     public EditorViewport getViewport() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditorViewport.allocate(arena);
-            OpenTuiException.check("ot_editor_view_get_viewport", OpenTuiSymbols.ot_editor_view_get_viewport(ctx(), h(), raw));
-            return new EditorViewport(raw.get(Native.U32, OtEditorViewport.X_OFFSET),
-                    raw.get(Native.U32, OtEditorViewport.Y_OFFSET), raw.get(Native.U32, OtEditorViewport.WIDTH_OFFSET),
-                    raw.get(Native.U32, OtEditorViewport.HEIGHT_OFFSET));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditorViewport.allocate(scratch);
+            OpenTuiException.check("ot_editor_view_get_viewport",
+                    OpenTuiSymbols.ot_editor_view_get_viewport(ctx, h, raw));
+            return EditorViewport.readFrom(raw);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -108,22 +117,24 @@ public final class EditorView extends NativeResource {
 
     /** Replaces the selection with {@code text}, or inserts it at the cursor, as one undoable edit. */
     public void replaceSelection(String text) {
-        byte[] bytes = Native.utf8(text);
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment steps = Native.u32Out(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Native.withBytes(context, Native.utf8(text), (allocator, bytes, length) -> {
             OpenTuiException.check("ot_editor_view_replace_selection", OpenTuiSymbols.ot_editor_view_replace_selection(
-                    ctx(), h(), Native.bytes(arena, bytes), bytes.length, steps));
-        }
+                    ctx, h, bytes, length, Native.u32Out(allocator)));
+            return null;
+        });
     }
 
-    private boolean select(Arena arena, MemorySegment raw) {
-        MemorySegment changed = Native.u32Out(arena);
-        OpenTuiException.check("ot_editor_view_select", OpenTuiSymbols.ot_editor_view_select(ctx(), h(), raw, changed));
-        return Native.u32(changed) != 0;
+    private boolean select(MemorySegment raw) {
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.queryU32(context, "ot_editor_view_select",
+                changed -> OpenTuiSymbols.ot_editor_view_select(ctx, h, raw, changed)) != 0;
     }
 
-    static MemorySegment selection(Arena arena, int operation, SelectionColors colors) {
-        MemorySegment raw = OtEditorSelection.allocate(arena);
+    static MemorySegment selection(SegmentAllocator allocator, int operation, SelectionColors colors) {
+        MemorySegment raw = OtEditorSelection.allocate(allocator);
         raw.set(Native.U32, OtEditorSelection.OPERATION_OFFSET, operation);
         int flags = 0;
         if (colors != null && colors.fg() != null) {
@@ -138,13 +149,43 @@ public final class EditorView extends NativeResource {
         return raw;
     }
 
+    /** A local select-or-extend request between two viewport-local cells, shared with {@link TextView}. */
+    static MemorySegment localSelection(SegmentAllocator allocator, int anchorX, int anchorY, int focusX, int focusY,
+            boolean extend, SelectionUnit unit, SelectionColors colors) {
+        MemorySegment raw = selection(allocator,
+                extend ? OpenTuiConstants.OT_EDITOR_SELECT_LOCAL_UPDATE : OpenTuiConstants.OT_EDITOR_SELECT_LOCAL,
+                colors);
+        raw.set(Native.U32, OtEditorSelection.BEHAVIOR_OFFSET, unit.raw());
+        raw.set(Native.U32, OtEditorSelection.ANCHOR_X_OFFSET, anchorX);
+        raw.set(Native.U32, OtEditorSelection.ANCHOR_Y_OFFSET, anchorY);
+        raw.set(Native.U32, OtEditorSelection.FOCUS_X_OFFSET, focusX);
+        raw.set(Native.U32, OtEditorSelection.FOCUS_Y_OFFSET, focusY);
+        return raw;
+    }
+
+    /** Sends the document and then the local selection reset through {@code select}, shared with {@link TextView}. */
+    static void resetSelections(Context context, Consumer<MemorySegment> select) {
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            select.accept(selection(scratch, OpenTuiConstants.OT_EDITOR_SELECT_RESET, null));
+            select.accept(selection(scratch, OpenTuiConstants.OT_EDITOR_SELECT_LOCAL_RESET, null));
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
     /** Selects {@code start..end} in document display cells, one per newline. */
     public void setSelection(int start, int end, SelectionColors colors) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = selection(arena, OpenTuiConstants.OT_EDITOR_SELECT_SET, colors);
+        Scratch scratch = scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = selection(scratch, OpenTuiConstants.OT_EDITOR_SELECT_SET, colors);
             raw.set(Native.U32, OtEditorSelection.START_OFFSET, start);
             raw.set(Native.U32, OtEditorSelection.END_OFFSET, end);
-            select(arena, raw);
+            select(raw);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -158,67 +199,81 @@ public final class EditorView extends NativeResource {
      */
     public boolean selectLocal(int anchorX, int anchorY, int focusX, int focusY, boolean extend, SelectionUnit unit,
             boolean moveCursor, SelectionColors colors) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = selection(arena,
-                    extend ? OpenTuiConstants.OT_EDITOR_SELECT_LOCAL_UPDATE : OpenTuiConstants.OT_EDITOR_SELECT_LOCAL,
-                    colors);
-            raw.set(Native.U32, OtEditorSelection.BEHAVIOR_OFFSET, unit.raw());
-            raw.set(Native.U32, OtEditorSelection.ANCHOR_X_OFFSET, anchorX);
-            raw.set(Native.U32, OtEditorSelection.ANCHOR_Y_OFFSET, anchorY);
-            raw.set(Native.U32, OtEditorSelection.FOCUS_X_OFFSET, focusX);
-            raw.set(Native.U32, OtEditorSelection.FOCUS_Y_OFFSET, focusY);
+        Scratch scratch = scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = localSelection(scratch, anchorX, anchorY, focusX, focusY, extend, unit, colors);
             raw.set(Native.U32, OtEditorSelection.UPDATE_CURSOR_OFFSET, Native.bool(moveCursor));
-            return select(arena, raw);
+            return select(raw);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     public void resetSelection() {
-        try (Arena arena = Arena.ofConfined()) {
-            select(arena, selection(arena, OpenTuiConstants.OT_EDITOR_SELECT_RESET, null));
-            select(arena, selection(arena, OpenTuiConstants.OT_EDITOR_SELECT_LOCAL_RESET, null));
-        }
+        resetSelections(context, this::select);
     }
 
     /** Half-open selection bounds in document display cells, or {@code null}. */
     public TextRange selection() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditorViewInfo.allocate(arena);
-            OpenTuiException.check("ot_editor_view_get_selection", OpenTuiSymbols.ot_editor_view_get_selection(ctx(), h(), raw));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditorViewInfo.allocate(scratch);
+            OpenTuiException.check("ot_editor_view_get_selection",
+                    OpenTuiSymbols.ot_editor_view_get_selection(ctx, h, raw));
             if (raw.get(Native.U32, OtEditorViewInfo.SELECTION_PRESENT_OFFSET) == 0) {
                 return null;
             }
             return new TextRange(raw.get(Native.U32, OtEditorViewInfo.SELECTION_START_OFFSET),
                     raw.get(Native.U32, OtEditorViewInfo.SELECTION_END_OFFSET));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** The selected UTF-8 text. */
     public String selectedText() {
-        return Native.readString("ot_editor_view_get_selected_text", (bytes, capacity, length) ->
-                OpenTuiSymbols.ot_editor_view_get_selected_text(ctx(), h(), bytes, capacity, length));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.readString(context, "ot_editor_view_get_selected_text", (bytes, capacity, length) ->
+                OpenTuiSymbols.ot_editor_view_get_selected_text(ctx, h, bytes, capacity, length));
     }
 
     /** Text shown while the buffer is empty. Links are not supported. */
     public void setPlaceholder(List<Span> spans) {
-        try (Arena arena = Arena.ofConfined()) {
-            SpanEncoding encoded = SpanEncoding.encode(arena, spans, false);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            SpanEncoding encoded = SpanEncoding.encode(scratch, spans, false);
             OpenTuiException.check("ot_editor_view_set_placeholder", OpenTuiSymbols.ot_editor_view_set_placeholder(
-                    ctx(), h(), Native.bytes(arena, encoded.bytes), encoded.bytes.length, encoded.chunks,
-                    encoded.chunkCount));
+                    ctx, h, encoded.bytes, encoded.byteLength, encoded.chunks, encoded.chunkCount));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** Queries an {@code OT_EDITOR_POSITION_*} position. */
     public EditorPosition position(int query) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditorPosition.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditorPosition.allocate(scratch);
             OpenTuiException.check("ot_editor_view_get_position",
-                    OpenTuiSymbols.ot_editor_view_get_position(ctx(), h(), query, raw));
+                    OpenTuiSymbols.ot_editor_view_get_position(ctx, h, query, raw));
             return new EditorPosition(raw.get(Native.U32, OtEditorPosition.VISUAL_ROW_OFFSET),
                     raw.get(Native.U32, OtEditorPosition.VISUAL_COL_OFFSET),
                     raw.get(Native.U32, OtEditorPosition.LOGICAL_ROW_OFFSET),
                     raw.get(Native.U32, OtEditorPosition.LOGICAL_COL_OFFSET),
                     raw.get(Native.U32, OtEditorPosition.OFFSET_OFFSET));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
@@ -228,44 +283,59 @@ public final class EditorView extends NativeResource {
 
     /** The viewport's wrapped lines, from its first visible row. */
     public List<VisualLine> lines() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment measure = OtEditorMeasure.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment measure = OtEditorMeasure.allocate(scratch);
             OpenTuiException.check("ot_editor_view_get_lines",
-                    OpenTuiSymbols.ot_editor_view_get_lines(ctx(), h(), 0, MemorySegment.NULL, 0, measure));
+                    OpenTuiSymbols.ot_editor_view_get_lines(ctx, h, 0, MemorySegment.NULL, 0, measure));
             int count = measure.get(Native.U32, OtEditorMeasure.LINE_COUNT_OFFSET);
             if (count == 0) {
                 return List.of();
             }
-            MemorySegment lines = OtSceneTextLine.allocateArray(arena, count);
+            MemorySegment lines = OtSceneTextLine.allocateArray(scratch, count);
             OpenTuiException.check("ot_editor_view_get_lines",
-                    OpenTuiSymbols.ot_editor_view_get_lines(ctx(), h(), 0, lines, count, measure));
-            int filled = Math.min(count, measure.get(Native.U32, OtEditorMeasure.LINE_COUNT_OFFSET));
-            List<VisualLine> out = new ArrayList<>(filled);
-            for (int i = 0; i < filled; i++) {
-                out.add(Node.readLine(OtSceneTextLine.slice(lines, i)));
-            }
-            return List.copyOf(out);
+                    OpenTuiSymbols.ot_editor_view_get_lines(ctx, h, 0, lines, count, measure));
+            return VisualLine.readLines(lines,
+                    Math.min(count, measure.get(Native.U32, OtEditorMeasure.LINE_COUNT_OFFSET)));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** The rows and widest row, in that order, the text needs at {@code width} by {@code height} cells. */
     public int[] measure(int width, int height) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditorMeasure.allocate(arena);
-            OpenTuiException.check("ot_editor_view_measure", OpenTuiSymbols.ot_editor_view_measure(ctx(), h(), width, height, raw));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditorMeasure.allocate(scratch);
+            OpenTuiException.check("ot_editor_view_measure",
+                    OpenTuiSymbols.ot_editor_view_measure(ctx, h, width, height, raw));
             return new int[] {raw.get(Native.U32, OtEditorMeasure.LINE_COUNT_OFFSET),
                     raw.get(Native.U32, OtEditorMeasure.WIDTH_COLS_MAX_OFFSET)};
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** Wrapped lines inside the viewport and in total; {@code followCursor} scrolls to the cursor first. */
     public int[] lineCounts(boolean followCursor) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEditorViewInfo.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEditorViewInfo.allocate(scratch);
             OpenTuiException.check("ot_editor_view_get_info",
-                    OpenTuiSymbols.ot_editor_view_get_info(ctx(), h(), Native.bool(followCursor), raw));
+                    OpenTuiSymbols.ot_editor_view_get_info(ctx, h, Native.bool(followCursor), raw));
             return new int[] {raw.get(Native.U32, OtEditorViewInfo.VIRTUAL_LINE_COUNT_OFFSET),
                     raw.get(Native.U32, OtEditorViewInfo.TOTAL_VIRTUAL_LINE_COUNT_OFFSET)};
+        } finally {
+            scratch.reset(mark);
         }
     }
 

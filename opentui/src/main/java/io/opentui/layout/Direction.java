@@ -21,11 +21,6 @@ public enum Direction {
 
     /** The constant for a native value. */
     public static Direction fromRaw(int raw) {
-        for (Direction value : values()) {
-            if (value.raw == raw) {
-                return value;
-            }
-        }
-        throw new IllegalArgumentException("unknown Direction " + raw);
+        return LayoutEnums.fromRaw(values(), Direction::raw, raw, "Direction");
     }
 }

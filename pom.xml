@@ -145,7 +145,6 @@
                     <artifactId>maven-compiler-plugin</artifactId>
                     <version>3.14.0</version>
                     <configuration>
-                        <release>${maven.compiler.release}</release>
                         <compilerArgs>
                             <arg>-Xlint:all,-serial,-restricted,-this-escape</arg>
                         </compilerArgs>
@@ -160,14 +159,11 @@
                         <systemPropertyVariables>
                             <opentui.lib.dir>${opentui.lib.dir}</opentui.lib.dir>
                         </systemPropertyVariables>
-                        <environmentVariables>
-                            <OPENTUI_LIB_DIR>${opentui.lib.dir}</OPENTUI_LIB_DIR>
-                        </environmentVariables>
                     </configuration>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-source-plugin</artifactId>
+                    <artifactId>maven-resources-plugin</artifactId>
                     <version>3.3.1</version>
                 </plugin>
                 <plugin>
@@ -182,16 +178,5 @@
                 </plugin>
             </plugins>
         </pluginManagement>
-
-        <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-            </plugin>
-        </plugins>
     </build>
 </project>

@@ -1,15 +1,8 @@
 package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
-import io.opentui.app.Cx;
-import io.opentui.input.KeyEvent;
 import io.opentui.parts.PartView;
 import io.opentui.parts.PressDetails;
-import io.opentui.parts.Pressable;
-import io.opentui.parts.RovingCollection;
-import io.opentui.parts.RovingItemSupport;
-import io.opentui.parts.RovingMember;
-import io.opentui.parts.Store;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -26,10 +19,7 @@ public final class Checkbox {
     public record CheckboxState(boolean checked, boolean disabled, boolean focused, boolean tabbable) {}
 
     /** Framework-neutral checked state owner, controlled or uncontrolled. */
-    public static final class CheckboxStore extends Store<CheckboxState> {
-        private boolean controlled;
-        private BiConsumer<? super Boolean, ? super PressDetails> onCheckedChange;
-
+    public static final class CheckboxStore extends BinaryStore<CheckboxState> {
         /** An uncontrolled store, unchecked. */
         public CheckboxStore() {
             this(false);
@@ -43,80 +33,54 @@ public final class Checkbox {
         /** A controlled store: requests call the handler, and only {@link #setChecked(Boolean)} changes the state. */
         public static CheckboxStore controlled(boolean checked) {
             CheckboxStore store = new CheckboxStore(checked);
-            store.controlled = true;
+            store.setControlled(true);
             return store;
         }
 
         public boolean isControlled() {
-            return controlled;
-        }
-
-        /** Requests the opposite checked state for one press. */
-        public void requestToggle(PressDetails details) {
-            CheckboxState s = state();
-            if (s.disabled()) {
-                return;
-            }
-            boolean next = !s.checked();
-            if (!controlled) {
-                update(new CheckboxState(next, s.disabled(), s.focused(), s.tabbable()));
-            }
-            if (onCheckedChange != null) {
-                onCheckedChange.accept(next, details);
-            }
+            return controlled();
         }
 
         /** Sets a controlled checked state; {@code null} releases control at the current state. */
         public void setChecked(Boolean checked) {
-            if (checked == null) {
-                controlled = false;
-                return;
-            }
-            controlled = true;
-            syncChecked(checked);
-        }
-
-        void syncChecked(boolean checked) {
-            CheckboxState s = state();
-            update(new CheckboxState(checked, s.disabled(), s.focused(), s.tabbable()));
-        }
-
-        public void setDisabled(boolean disabled) {
-            CheckboxState s = state();
-            update(new CheckboxState(s.checked(), disabled, !disabled && s.focused(), s.tabbable()));
-        }
-
-        public void setFocused(boolean focused) {
-            CheckboxState s = state();
-            if (s.disabled() && focused) {
-                return;
-            }
-            update(new CheckboxState(s.checked(), s.disabled(), focused, s.tabbable()));
-        }
-
-        void setTabbable(boolean tabbable) {
-            CheckboxState s = state();
-            update(new CheckboxState(s.checked(), s.disabled(), s.focused(), tabbable));
+            setControlledOn(checked);
         }
 
         public void setOnCheckedChange(BiConsumer<? super Boolean, ? super PressDetails> handler) {
-            this.onCheckedChange = handler;
+            setOnChange(handler);
         }
 
-        void requestToggleNotifyOnly(boolean requested, PressDetails details) {
-            if (onCheckedChange != null) {
-                onCheckedChange.accept(requested, details);
-            }
+        @Override
+        boolean on(CheckboxState state) {
+            return state.checked();
+        }
+
+        @Override
+        boolean disabled(CheckboxState state) {
+            return state.disabled();
+        }
+
+        @Override
+        boolean focused(CheckboxState state) {
+            return state.focused();
+        }
+
+        @Override
+        boolean tabbable(CheckboxState state) {
+            return state.tabbable();
+        }
+
+        @Override
+        CheckboxState with(boolean on, boolean disabled, boolean focused, boolean tabbable) {
+            return new CheckboxState(on, disabled, focused, tabbable);
         }
     }
 
     /** The focusable, press-toggled checkbox. */
-    public static class Root extends Pressable<Root> implements RovingMember {
+    public static class Root extends BinaryRoot<Root, CheckboxState> {
         private final CheckboxStore store;
         private final CheckboxGroup group;
-        private final RovingItemSupport roving;
         private final String value;
-        private boolean ownDisabled;
 
         /** A standalone, uncontrolled checkbox. */
         public Root(App app) {
@@ -125,14 +89,11 @@ public final class Checkbox {
 
         /** A standalone checkbox over an existing store. */
         public Root(App app, CheckboxStore store) {
-            super(app);
-            this.store = Objects.requireNonNull(store, "store");
+            super(app, store);
+            this.store = store;
             this.group = null;
-            this.roving = null;
             this.value = null;
-            this.ownDisabled = store.state().disabled();
-            addCleanup(store.subscribe(state -> syncPressable()));
-            syncPressable();
+            initStandalone();
         }
 
         /** One item of {@code group}, checked while the group's value contains {@code value}. */
@@ -141,30 +102,21 @@ public final class Checkbox {
         }
 
         public Root(App app, CheckboxGroup group, String value, boolean disabled) {
-            super(app);
-            this.group = Objects.requireNonNull(group, "group");
-            this.value = Objects.requireNonNull(value, "value");
-            this.ownDisabled = disabled;
-            this.store = new CheckboxStore(group.store().isChecked(value));
-            this.store.controlled = true;
-            this.roving = new RovingItemSupport(this, group.collection(), value, disabled, () -> {
-                store.setTabbable(rovingTabbable());
-                syncPressable();
-            });
-            store.setTabbable(rovingTabbable());
-            addCleanup(group.store().subscribe(state -> syncFromGroup()));
-            addCleanup(store.subscribe(state -> syncPressable()));
-            syncFromGroup();
+            this(app, groupedStore(group, value), group, value, disabled);
         }
 
-        private boolean rovingTabbable() {
-            return roving != null && roving.isTabbable();
+        private Root(App app, CheckboxStore store, CheckboxGroup group, String value, boolean disabled) {
+            super(app, store);
+            this.store = store;
+            this.group = group;
+            this.value = value;
+            joinGroup(group.collection(), group.store(), value, disabled);
         }
 
-        private void syncFromGroup() {
-            store.syncChecked(group.store().isChecked(value));
-            store.setDisabled(ownDisabled || group.store().state().disabled());
-            syncPressable();
+        private static CheckboxStore groupedStore(CheckboxGroup group, String value) {
+            Objects.requireNonNull(group, "group");
+            Objects.requireNonNull(value, "value");
+            return CheckboxStore.controlled(group.store().isChecked(value));
         }
 
         public CheckboxStore store() {
@@ -199,13 +151,7 @@ public final class Checkbox {
         }
 
         public Root disabled(boolean disabled) {
-            ownDisabled = disabled;
-            if (group != null) {
-                roving.setDisabled(disabled);
-                store.setDisabled(disabled || group.store().state().disabled());
-            } else {
-                store.setDisabled(disabled);
-            }
+            setOwnDisabled(disabled);
             return this;
         }
 
@@ -226,68 +172,18 @@ public final class Checkbox {
         }
 
         @Override
-        public RovingCollection.ItemRegistration registration() {
-            return roving == null ? null : roving.registration();
+        boolean groupHas() {
+            return group.store().isChecked(value);
         }
 
         @Override
-        protected void handlePress(PressDetails details) {
-            if (group == null) {
-                store.requestToggle(details);
-                return;
-            }
-            boolean next = !group.store().isChecked(value);
+        boolean groupDisabled() {
+            return group.store().state().disabled();
+        }
+
+        @Override
+        void requestGroupToggle(PressDetails details) {
             group.store().requestToggle(value, details);
-            store.requestToggleNotifyOnly(next, details);
-        }
-
-        @Override
-        protected boolean handleUnclaimedKey(Cx cx, KeyEvent key) {
-            if (roving == null) {
-                return false;
-            }
-            return roving.collection().directionFor(key).map(roving::navigate).orElse(false);
-        }
-
-        @Override
-        protected boolean pressableDisabled() {
-            return store.state().disabled();
-        }
-
-        @Override
-        protected boolean pressableTabbable() {
-            return roving == null || roving.isTabbable();
-        }
-
-        @Override
-        protected void onFocusRequested() {
-            if (roving != null) {
-                roving.focusRequested();
-            }
-        }
-
-        @Override
-        protected void handleFocusChange(Cx cx, boolean focused) {
-            super.handleFocusChange(cx, focused);
-            if (roving != null) {
-                roving.focusChanged(focused);
-            }
-            store.setFocused(focused && isFocused());
-        }
-
-        @Override
-        protected void onVisibilityChanged(boolean visible, boolean hadFocus) {
-            if (roving != null) {
-                roving.visibilityChanged(hadFocus);
-            }
-        }
-
-        @Override
-        protected void onDestroy() {
-            if (roving != null) {
-                roving.destroyed();
-            }
-            super.onDestroy();
         }
     }
 

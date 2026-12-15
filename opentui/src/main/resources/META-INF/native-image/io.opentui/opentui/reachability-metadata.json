@@ -35,6 +35,13 @@
         "returnType": "jint",
         "parameterTypes": ["jint", "jint"],
         "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "jint"],
+        "options": {
           "captureCallState": true,
           "firstVariadicArg": 2
         }

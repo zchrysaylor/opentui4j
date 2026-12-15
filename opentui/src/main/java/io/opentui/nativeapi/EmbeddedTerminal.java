@@ -8,7 +8,6 @@ import io.opentui.sys.OpenTuiStructs.OtEmbeddedTerminalOptions;
 import io.opentui.sys.OpenTuiStructs.OtEmbeddedTerminalScrollbar;
 import io.opentui.sys.OpenTuiSymbols;
 import java.io.ByteArrayOutputStream;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -29,14 +28,19 @@ public final class EmbeddedTerminal extends NativeResource {
     }
 
     public static EmbeddedTerminal create(Context context, int cols, int rows, int maxScrollback) {
-        MemorySegment handle = Native.newHandle();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEmbeddedTerminalOptions.allocate(arena);
+        MemorySegment ctx = context.raw();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        MemorySegment handle;
+        try {
+            MemorySegment raw = OtEmbeddedTerminalOptions.allocate(scratch);
             raw.set(Native.U32, OtEmbeddedTerminalOptions.COLS_OFFSET, cols);
             raw.set(Native.U32, OtEmbeddedTerminalOptions.ROWS_OFFSET, rows);
             raw.set(Native.U32, OtEmbeddedTerminalOptions.MAX_SCROLLBACK_OFFSET, maxScrollback);
-            OpenTuiException.check("ot_embedded_terminal_create",
-                    OpenTuiSymbols.ot_embedded_terminal_create(context.raw(), raw, handle));
+            handle = Native.createHandle(context, "ot_embedded_terminal_create",
+                    out -> OpenTuiSymbols.ot_embedded_terminal_create(ctx, raw, out));
+        } finally {
+            scratch.reset(mark);
         }
         return new EmbeddedTerminal(context, handle);
     }
@@ -48,11 +52,17 @@ public final class EmbeddedTerminal extends NativeResource {
 
     /** Feeds program output. */
     public void write(byte[] bytes) {
-        try (Arena arena = Arena.ofConfined()) {
-            for (int offset = 0; offset < bytes.length; offset += INPUT_BYTES_MAX) {
-                int length = Math.min(INPUT_BYTES_MAX, bytes.length - offset);
-                OpenTuiException.check("ot_embedded_terminal_write", OpenTuiSymbols.ot_embedded_terminal_write(ctx(), h(),
-                        Native.bytes(arena, bytes, offset, length), length));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        for (int offset = 0; offset < bytes.length; offset += INPUT_BYTES_MAX) {
+            int length = Math.min(INPUT_BYTES_MAX, bytes.length - offset);
+            long mark = scratch.mark();
+            try {
+                OpenTuiException.check("ot_embedded_terminal_write", OpenTuiSymbols.ot_embedded_terminal_write(ctx, h,
+                        Native.bytes(scratch, bytes, offset, length), length));
+            } finally {
+                scratch.reset(mark);
             }
         }
     }
@@ -97,8 +107,10 @@ public final class EmbeddedTerminal extends NativeResource {
     }
 
     public String selectedText() {
-        return Native.readString("ot_embedded_terminal_get_selected_text", (bytes, capacity, length) ->
-                OpenTuiSymbols.ot_embedded_terminal_get_selected_text(ctx(), h(), bytes, capacity, length));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.readString(context, "ot_embedded_terminal_get_selected_text", (bytes, capacity, length) ->
+                OpenTuiSymbols.ot_embedded_terminal_get_selected_text(ctx, h, bytes, capacity, length));
     }
 
     /** Draws the visible screen into {@code target} with its top-left cell at a position. */
@@ -108,9 +120,14 @@ public final class EmbeddedTerminal extends NativeResource {
     }
 
     public TerminalCursor cursor() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEmbeddedTerminalCursor.allocate(arena);
-            OpenTuiException.check("ot_embedded_terminal_cursor_get", OpenTuiSymbols.ot_embedded_terminal_cursor_get(ctx(), h(), raw));
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEmbeddedTerminalCursor.allocate(scratch);
+            OpenTuiException.check("ot_embedded_terminal_cursor_get",
+                    OpenTuiSymbols.ot_embedded_terminal_cursor_get(ctx, h, raw));
             Color color = raw.get(Native.U32, OtEmbeddedTerminalCursor.COLOR_HAS_VALUE_OFFSET) != 0
                     ? Color.rgb(raw.get(Native.U32, OtEmbeddedTerminalCursor.COLOR_R_OFFSET) & 0xff,
                             raw.get(Native.U32, OtEmbeddedTerminalCursor.COLOR_G_OFFSET) & 0xff,
@@ -123,46 +140,66 @@ public final class EmbeddedTerminal extends NativeResource {
                     raw.get(Native.U32, OtEmbeddedTerminalCursor.BLINKING_OFFSET) != 0,
                     raw.get(Native.U32, OtEmbeddedTerminalCursor.WIDE_TAIL_OFFSET) != 0,
                     raw.get(Native.U32, OtEmbeddedTerminalCursor.STYLE_OFFSET), color);
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     public TerminalViewport viewport() {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment raw = OtEmbeddedTerminalScrollbar.allocate(arena);
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEmbeddedTerminalScrollbar.allocate(scratch);
             OpenTuiException.check("ot_embedded_terminal_scrollbar_get",
-                    OpenTuiSymbols.ot_embedded_terminal_scrollbar_get(ctx(), h(), raw));
+                    OpenTuiSymbols.ot_embedded_terminal_scrollbar_get(ctx, h, raw));
             return new TerminalViewport(raw.get(Native.U32, OtEmbeddedTerminalScrollbar.OFFSET_OFFSET),
                     raw.get(Native.U32, OtEmbeddedTerminalScrollbar.TOTAL_OFFSET),
                     raw.get(Native.U32, OtEmbeddedTerminalScrollbar.VISIBLE_OFFSET));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** Encodes a paste the way the program asked, such as bracketed paste. */
     public byte[] encodePaste(byte[] text) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment source = Native.bytes(arena, text);
-            return Native.readBytes("ot_embedded_terminal_encode_paste", (bytes, capacity, length) ->
-                    OpenTuiSymbols.ot_embedded_terminal_encode_paste(ctx(), h(), source, text.length, bytes, capacity,
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment source = Native.bytes(scratch, text);
+            return Native.readBytes(context, "ot_embedded_terminal_encode_paste", (bytes, capacity, length) ->
+                    OpenTuiSymbols.ot_embedded_terminal_encode_paste(ctx, h, source, text.length, bytes, capacity,
                             length));
+        } finally {
+            scratch.reset(mark);
         }
     }
 
     /** Encodes a focus change; empty when the program did not ask for focus reports. */
     public byte[] encodeFocus(boolean focused) {
-        return Native.readBytes("ot_embedded_terminal_encode_focus", (bytes, capacity, length) ->
-                OpenTuiSymbols.ot_embedded_terminal_encode_focus(ctx(), h(), Native.bool(focused), bytes, capacity,
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.readBytes(context, "ot_embedded_terminal_encode_focus", (bytes, capacity, length) ->
+                OpenTuiSymbols.ot_embedded_terminal_encode_focus(ctx, h, Native.bool(focused), bytes, capacity,
                         length));
     }
 
     /** The replies the program's queries produced, to send back to the program. */
     public byte[] drainResponses() {
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
         ByteArrayOutputStream responses = new ByteArrayOutputStream();
         boolean overflowed = false;
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment chunk = arena.allocate(4096, 8);
-            MemorySegment count = Native.u32Out(arena);
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment chunk = scratch.allocate(4096, 8);
+            MemorySegment count = Native.u32Out(scratch);
             while (true) {
-                int status = OpenTuiSymbols.ot_embedded_terminal_drain_responses(ctx(), h(), chunk, 4096, count);
+                int status = OpenTuiSymbols.ot_embedded_terminal_drain_responses(ctx, h, chunk, 4096, count);
                 // An overflow is reported once; the retained prefix is still there to drain.
                 if (status == OpenTuiConstants.OT_OUTPUT_BACKPRESSURE && !overflowed) {
                     overflowed = true;
@@ -175,6 +212,8 @@ public final class EmbeddedTerminal extends NativeResource {
                     return responses.toByteArray();
                 }
             }
+        } finally {
+            scratch.reset(mark);
         }
     }
 }

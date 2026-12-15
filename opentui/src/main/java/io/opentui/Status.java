@@ -77,7 +77,7 @@ public enum Status {
     /** The status named by {@code code}, or {@link #UNKNOWN}. */
     public static Status fromCode(int code) {
         for (Status status : VALUES) {
-            if (status != UNKNOWN && status.code == code) {
+            if (status.code == code) {
                 return status;
             }
         }

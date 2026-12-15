@@ -17,10 +17,18 @@ import io.opentui.input.MouseEventKind;
 import io.opentui.input.Shortcut;
 import io.opentui.input.TerminalReply;
 import io.opentui.term.SignalKind;
+import io.opentui.term.StderrCapture;
 import io.opentui.term.Terminal;
 import io.opentui.term.TerminalSize;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 class InputAndTermTest {
@@ -318,5 +326,62 @@ class InputAndTermTest {
         assertTrue(SignalKind.TERM.isTermination());
         assertFalse(SignalKind.WINCH.isTermination());
         assertEquals("WINCH", SignalKind.WINCH.signalName());
+    }
+
+    @Test
+    void stderrCaptureRedirectsDrainsWithoutLossAndRestores() throws Exception {
+        if (!Terminal.isSupported()) {
+            return;
+        }
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        BlockingQueue<String> lines = new LinkedBlockingQueue<>();
+        AtomicBoolean first = new AtomicBoolean(true);
+
+        StderrCapture capture = StderrCapture.start(line -> {
+            if (first.compareAndSet(true, false)) {
+                entered.countDown();
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            lines.add(line);
+        });
+        String kept;
+        // Write straight to OS fd 2 (FileDescriptor.err), because Maven Surefire replaces System.err with its own stream.
+        FileOutputStream rawStderr = new FileOutputStream(FileDescriptor.err);
+        try {
+            // Concurrent second capture is rejected.
+            assertThrows(IllegalStateException.class, () -> StderrCapture.start(s -> {}));
+
+            rawStderr.write("capture-first\n".getBytes(StandardCharsets.UTF_8));
+            rawStderr.flush();
+            assertTrue(entered.await(5, TimeUnit.SECONDS), "reader saw the first line");
+
+            // Written while reader is busy; stop() must drain it into kept bytes without invoking onLine.
+            rawStderr.write("capture-second\r\n".getBytes(StandardCharsets.UTF_8));
+            rawStderr.flush();
+            kept = new String(capture.stop(), StandardCharsets.UTF_8);
+            // stop() is idempotent.
+            assertEquals(0, capture.stop().length);
+        } finally {
+            release.countDown();
+            capture.close();
+        }
+        assertTrue(kept.contains("capture-first"), kept);
+        assertTrue(kept.contains("capture-second"), kept);
+        assertEquals("capture-first", lines.poll(5, TimeUnit.SECONDS));
+        assertNull(lines.poll(100, TimeUnit.MILLISECONDS));
+
+        // After restoration, a subsequent capture starts and captures normally.
+        BlockingQueue<String> secondLines = new LinkedBlockingQueue<>();
+        try (StderrCapture again = StderrCapture.start(secondLines::add)) {
+            rawStderr.write("after-restore\n".getBytes(StandardCharsets.UTF_8));
+            rawStderr.flush();
+            assertEquals("after-restore", secondLines.poll(5, TimeUnit.SECONDS));
+            assertTrue(new String(again.stop(), StandardCharsets.UTF_8).contains("after-restore"));
+        }
     }
 }

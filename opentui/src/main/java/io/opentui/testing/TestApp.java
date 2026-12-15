@@ -58,6 +58,16 @@ public final class TestApp implements AutoCloseable {
         return render().row(y);
     }
 
+    /** The most recent text copied to the clipboard in this headless app, or {@code null}. */
+    public String lastCopiedText() {
+        return app.lastCopiedText();
+    }
+
+    /** The text currently selected by mouse drag across selectable widgets, or {@code null}. */
+    public String selectedText() {
+        return app.selectedText();
+    }
+
     private void ensureFrame() {
         if (app.needsRender() || app.lastCapture() == null) {
             render();
@@ -72,11 +82,8 @@ public final class TestApp implements AutoCloseable {
 
     /** Presses the key a shortcut names, such as {@code "ctrl+c"}, {@code "tab"}, or {@code "shift+tab"}. */
     public void pressKey(String shortcut) {
-        KeyEvent key = KeyEvent.fromShortcut(shortcut);
-        if (key.code() == KeyCode.Special.TAB && key.modifiers().hasShift()) {
-            key = new KeyEvent(KeyCode.Special.BACK_TAB, key.modifiers());
-        }
-        sendKey(key);
+        // The parsed shortcut is normalized, so "shift+tab" already gives BACK_TAB.
+        sendKey(KeyEvent.fromShortcut(shortcut));
     }
 
     /** Types text, one key per character; {@code '\n'} is Enter and {@code '\t'} is Tab. */

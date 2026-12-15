@@ -3,6 +3,7 @@ package io.opentui.widget;
 import io.opentui.app.App;
 import io.opentui.nativeapi.Hooks;
 import io.opentui.nativeapi.NodeKind;
+import io.opentui.style.Alignment;
 import io.opentui.style.Attributes;
 import io.opentui.style.Color;
 import io.opentui.theme.Theme;
@@ -87,8 +88,7 @@ public class LineNumbers extends Widget<LineNumbers> {
     /** The line shown on the gutter's first row. */
     public LineNumbers scrollOffset(int offset) {
         scrollOffset = Math.max(0, offset);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public int scrollOffset() {
@@ -112,8 +112,7 @@ public class LineNumbers extends Widget<LineNumbers> {
     /** Shows no number for a line. */
     public LineNumbers hideNumber(int line) {
         numbers.put(line, Integer.MIN_VALUE);
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public LineNumbers clearLineNumbers() {
@@ -157,21 +156,18 @@ public class LineNumbers extends Widget<LineNumbers> {
         } else {
             lineColors.put(line, color);
         }
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public LineNumbers clearLineColors() {
         lineColors.clear();
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** The line drawn in the active color, or -1 for none. */
     public LineNumbers activeLine(int line) {
         activeLine = line;
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public int activeLine() {
@@ -180,41 +176,40 @@ public class LineNumbers extends Widget<LineNumbers> {
 
     public LineNumbers fg(Color color) {
         fg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public LineNumbers activeFg(Color color) {
         activeFg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public LineNumbers gutterBg(Color color) {
         gutterBg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     public LineNumbers activeBg(Color color) {
         activeBg = Objects.requireNonNull(color, "color");
-        requestRender();
-        return this;
+        return rendered();
     }
 
     /** The text of one gutter row, without colors. */
     public String rowText(int line) {
-        int signWidth = signWidth();
+        return rowText(line, signWidth(), digits());
+    }
+
+    private String rowText(int line, int signWidth, int digits) {
         StringBuilder text = new StringBuilder(" ");
         if (signWidth > 0) {
             LineSign sign = signs.get(line);
-            text.append(Cells.fit(sign == null ? "" : sign.text(), signWidth, io.opentui.style.Alignment.LEFT))
+            text.append(Cells.fit(sign == null ? "" : sign.text(), signWidth, Alignment.LEFT))
                     .append(' ');
         }
         Integer number = numbers.get(line);
         String shown = number == null ? Integer.toString(startNumber + line)
                 : number == Integer.MIN_VALUE ? "" : Integer.toString(number);
-        text.append(Cells.fit(shown, digits(), io.opentui.style.Alignment.RIGHT));
+        text.append(Cells.fit(shown, digits, Alignment.RIGHT));
         text.append(" ".repeat(paddingRight));
         return text.toString();
     }
@@ -227,6 +222,7 @@ public class LineNumbers extends Widget<LineNumbers> {
             painter.clear(gutterBg);
         }
         int signWidth = signWidth();
+        int digits = digits();
         for (int row = 0; row < height; row++) {
             int line = scrollOffset + row;
             if (line >= lineCount) {
@@ -239,7 +235,7 @@ public class LineNumbers extends Widget<LineNumbers> {
             } else if (active && activeBg.a() > 0) {
                 painter.fillRect(0, row, width, 1, activeBg);
             }
-            String text = rowText(line);
+            String text = rowText(line, signWidth, digits);
             painter.drawText(text, 0, row, active ? activeFg : fg, null, Attributes.NONE);
             LineSign sign = signs.get(line);
             if (sign != null && sign.color() != null && signWidth > 0) {

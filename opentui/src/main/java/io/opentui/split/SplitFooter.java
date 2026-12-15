@@ -338,8 +338,7 @@ public final class SplitFooter {
         }
         reset(seedRows());
         clearTransition();
-        seedPending = false;
-        seedUntilNs = 0;
+        endSeed();
     }
 
     /** Host driving: retire the first frame's wait after polling. */
@@ -404,11 +403,7 @@ public final class SplitFooter {
         if (session.rendererState().framePending()) {
             return;
         }
-        if (accepted >= 0) {
-            int count = accepted;
-            accepted = -1;
-            complete(count);
-        }
+        completeAccepted();
         applyPending();
     }
 
@@ -417,20 +412,9 @@ public final class SplitFooter {
         if (session.rendererState().framePending()) {
             return Drain.WAIT;
         }
-        if (accepted >= 0) {
-            int count = accepted;
-            accepted = -1;
-            complete(count);
-        }
-        if (replay != null && replay.remaining == 0) {
-            try {
-                applyReplay();
-            } catch (OpenTuiException error) {
-                if (error.status() == Status.OUTPUT_BACKPRESSURE) {
-                    return Drain.WAIT;
-                }
-                throw error;
-            }
+        completeAccepted();
+        if (!tryApplyReplay()) {
+            return Drain.WAIT;
         }
         if (queue.isEmpty() || splitHeight == 0) {
             return Drain.DONE;
@@ -454,15 +438,8 @@ public final class SplitFooter {
 
     /** Host driving: applies a mode change that waited, once nothing is queued. */
     public void applyPending() {
-        if (replay != null && replay.remaining == 0) {
-            try {
-                applyReplay();
-            } catch (OpenTuiException error) {
-                if (error.status() == Status.OUTPUT_BACKPRESSURE) {
-                    return;
-                }
-                throw error;
-            }
+        if (!tryApplyReplay()) {
+            return;
         }
         if (!queue.isEmpty() || accepted >= 0 || pendingMode == null) {
             return;
@@ -510,11 +487,9 @@ public final class SplitFooter {
         terminalWidth = width;
         terminalHeight = height;
         splitHeight = nextSplit;
-        if (nextSplit > 0) {
-            force = true;
-        }
         clearTransition();
         if (nextSplit > 0) {
+            force = true;
             sync();
         }
         return rendererSize();
@@ -523,8 +498,7 @@ public final class SplitFooter {
     /** Host driving: the terminal was suspended. */
     public void suspended() {
         writable = false;
-        seedPending = false;
-        seedUntilNs = 0;
+        endSeed();
     }
 
     /** Host driving: before resuming, since native resume needs no deferred transition. */
@@ -640,6 +614,27 @@ public final class SplitFooter {
         return count;
     }
 
+    /** Completes the snapshots of the frame accepted last, if any. */
+    private void completeAccepted() {
+        if (accepted >= 0) {
+            int count = accepted;
+            accepted = -1;
+            complete(count);
+        }
+    }
+
+    /** Counts {@code count} snapshots out of those a replay waits for. */
+    private void replayed(int count) {
+        if (replay != null) {
+            replay.remaining = Math.max(0, replay.remaining - count);
+        }
+    }
+
+    private void endSeed() {
+        seedPending = false;
+        seedUntilNs = 0;
+    }
+
     private void complete(int count) {
         sync();
         int width = Math.max(1, terminalWidth);
@@ -648,9 +643,7 @@ public final class SplitFooter {
             tailColumn = tailAfter(queued, tailColumn, width);
             queued.snapshot().close();
         }
-        if (replay != null) {
-            replay.remaining = Math.max(0, replay.remaining - count);
-        }
+        replayed(count);
         commitLimit = COMMITS_PER_FRAME;
         transition = null;
     }
@@ -670,9 +663,7 @@ public final class SplitFooter {
             if (queued != null) {
                 queued.snapshot().close();
             }
-            if (replay != null) {
-                replay.remaining = Math.max(0, replay.remaining - 1);
-            }
+            replayed(1);
         }
         return true;
     }
@@ -682,14 +673,29 @@ public final class SplitFooter {
         applyPending();
     }
 
+    /** Applies a replay whose earlier snapshots are out; false while output pushes back. */
+    private boolean tryApplyReplay() {
+        if (replay == null || replay.remaining != 0) {
+            return true;
+        }
+        try {
+            applyReplay();
+        } catch (OpenTuiException error) {
+            if (error.status() == Status.OUTPUT_BACKPRESSURE) {
+                return false;
+            }
+            throw error;
+        }
+        return true;
+    }
+
     private void applyReplay() {
         if (replay == null) {
             return;
         }
         String bytes = "\u001b[r\u001b[0m\u001b[H\u001b[2J" + (replay.clearSavedLines ? "\u001b[3J" : "") + "\u001b[H";
         session.write(ascii(bytes));
-        seedPending = false;
-        seedUntilNs = 0;
+        endSeed();
         clearTransition();
         reset(0);
         replay = null;
