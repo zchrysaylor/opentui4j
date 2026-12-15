@@ -3,7 +3,7 @@
  * Generates Java 27 FFM bindings for OpenTUI's checked C ABI (opentui.h)
  * from OpenTUI's compiler-verified native-abi.generated.ts metadata.
  *
- * Outputs into opentui-sys/src/main/java/io/opentui/sys/:
+ * Outputs into opentui4j-sys/src/main/java/io/github/zchrysaylor/opentui4j/sys/:
  *   - OpenTuiConstants.java
  *   - OpenTuiStructs.java
  *   - OpenTuiSymbols.java
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(here, "..");
-const outDir = resolve(rootDir, "opentui-sys/src/main/java/io/opentui/sys");
+const outDir = resolve(rootDir, "opentui4j-sys/src/main/java/io/github/zchrysaylor/opentui4j/sys");
 mkdirSync(outDir, { recursive: true });
 
 const abiPath =
@@ -105,7 +105,7 @@ function uniqueSigs(sigs) {
 {
   const lines = [
     "// Generated from OpenTUI opentui.h (ABI v2). Do not edit manually.",
-    "package io.opentui.sys;",
+    "package io.github.zchrysaylor.opentui4j.sys;",
     "",
     "/**",
     " * Raw C ABI constants from {@code opentui.h}.",
@@ -121,7 +121,7 @@ function uniqueSigs(sigs) {
       lines.push(`    public static final int ${name} = ${value};`);
     }
   }
-  const headerPath = resolve(rootDir, "opentui-sys/src/main/resources/META-INF/opentui/opentui.h");
+  const headerPath = resolve(rootDir, "opentui4j-sys/src/main/resources/META-INF/opentui/opentui.h");
   const headerSha256 = createHash("sha256").update(readFileSync(headerPath)).digest("hex");
   lines.push(`    /** SHA-256 of the opentui.h header these bindings were generated from. */`);
   lines.push(`    public static final String OPENTUI_HEADER_SHA256 = "${headerSha256}";`);
@@ -135,7 +135,7 @@ function uniqueSigs(sigs) {
 {
   const lines = [
     "// Generated from OpenTUI opentui.h (ABI v2). Do not edit manually.",
-    "package io.opentui.sys;",
+    "package io.github.zchrysaylor.opentui4j.sys;",
     "",
     "import java.lang.foreign.MemoryLayout;",
     "import java.lang.foreign.MemorySegment;",
@@ -249,7 +249,7 @@ function uniqueSigs(sigs) {
 {
   const lines = [
     "// Generated from OpenTUI opentui.h (ABI v2). Do not edit manually.",
-    "package io.opentui.sys;",
+    "package io.github.zchrysaylor.opentui4j.sys;",
     "",
     "import java.lang.foreign.FunctionDescriptor;",
     "import java.lang.foreign.Linker;",
@@ -360,7 +360,7 @@ function uniqueSigs(sigs) {
   writeFileSync(resolve(outDir, "OpenTuiSymbols.java"), lines.join("\n"));
 
   // Expose holder class names to the GraalVM Native Image metadata block below.
-  globalThis.__opentuiHolderClasses = holderNames.map((h) => `io.opentui.sys.OpenTuiSymbols$${h}`);
+  globalThis.__opentuiHolderClasses = holderNames.map((h) => `io.github.zchrysaylor.opentui4j.sys.OpenTuiSymbols$${h}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +369,7 @@ function uniqueSigs(sigs) {
 {
   const niDir = resolve(
     rootDir,
-    "opentui-sys/src/main/resources/META-INF/native-image/io.opentui/opentui-sys"
+    "opentui4j-sys/src/main/resources/META-INF/native-image/io.github.zchrysaylor/opentui4j-sys"
   );
   mkdirSync(niDir, { recursive: true });
 
@@ -396,9 +396,9 @@ function uniqueSigs(sigs) {
   writeFileSync(resolve(niDir, "reachability-metadata.json"), metadata);
 
   const runtimeInitClasses = [
-    "io.opentui.sys.OpenTuiLibrary",
+    "io.github.zchrysaylor.opentui4j.sys.OpenTuiLibrary",
     ...globalThis.__opentuiHolderClasses,
-    "io.opentui.sys.OpenTuiCallbacks",
+    "io.github.zchrysaylor.opentui4j.sys.OpenTuiCallbacks",
   ].join(",");
 
   writeFileSync(

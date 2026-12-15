@@ -12,7 +12,7 @@ from the following open-source projects:
 ================================================================================
 Source: https://github.com/anomalyco/opentui
 License: MIT License (native distribution also bundles third-party components;
-         see opentui-sys/src/main/resources/META-INF/opentui/ for full notices,
+         see opentui4j-sys/src/main/resources/META-INF/opentui/ for full notices,
          including decode-only FFmpeg under LGPL-2.1-or-later, Yoga, Zig, LLVM,
          zlib, libwebp, wuffs, lcms2, stb, Ghostty, gdtoa, and mingw-w64)
 
@@ -45,7 +45,7 @@ Source: https://github.com/tuiparts/tuiparts (https://tuiparts.sh)
 Author: Matt Simpson
 License: MIT License
 
-The opentui-parts module is a Java port of @tuiparts/core primitives, theme
+The opentui4j-parts module is a Java port of @tuiparts/core primitives, theme
 definitions, and component recipes.
 
 MIT License

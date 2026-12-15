@@ -4,12 +4,12 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>io.opentui</groupId>
+    <groupId>io.github.zchrysaylor</groupId>
     <artifactId>opentui4j-parent</artifactId>
     <version>0.9.17</version>
     <packaging>pom</packaging>
 
-    <name>opentui4j</name>
+    <name>opentui4j-parent</name>
     <description>Java 27 FFM bindings for OpenTUI Core and tuiparts.sh primitives/recipes.</description>
     <url>https://github.com/zchrysaylor/opentui4j</url>
 
@@ -21,10 +21,10 @@
     </licenses>
 
     <modules>
-        <module>opentui-sys</module>
-        <module>opentui</module>
-        <module>opentui-parts</module>
-        <module>opentui-examples</module>
+        <module>opentui4j-sys</module>
+        <module>opentui4j</module>
+        <module>opentui4j-parts</module>
+        <module>opentui4j-examples</module>
     </modules>
 
     <properties>
@@ -105,18 +105,18 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>io.opentui</groupId>
-                <artifactId>opentui-sys</artifactId>
+                <groupId>io.github.zchrysaylor</groupId>
+                <artifactId>opentui4j-sys</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.opentui</groupId>
-                <artifactId>opentui</artifactId>
+                <groupId>io.github.zchrysaylor</groupId>
+                <artifactId>opentui4j</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.opentui</groupId>
-                <artifactId>opentui-parts</artifactId>
+                <groupId>io.github.zchrysaylor</groupId>
+                <artifactId>opentui4j-parts</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
