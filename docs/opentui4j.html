@@ -290,6 +290,7 @@ td code{font-size:11.5px}
 }
 .callout p{font:400 12.8px/1.62 var(--body);margin:0;color:var(--faint)}
 .callout p+p{margin-top:.6em}
+.callout a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .refs{
  display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;
  margin:2em 0 0;padding-top:14px;
@@ -829,7 +830,7 @@ ${snippet('README.md (adapted from HelloExample.java)','Minimal OpenTUI Core app
     });
     app.run();
 }`)}
-${callout('Rust & tuiparts.sh lineage','The split between <code>opentui-sys</code> and <code>opentui</code> mirrors OpenTUI’s Rust crates directly—down to single-thread <code>Context</code> confinement, <code>Draft</code>/<code>Recorder</code> frame stepping, <code>SplitFooter</code> scrollback, and <code>AppProxy</code> concurrency. On top of Core, <code>opentui-parts</code> ports <code>@tuiparts/core</code>.')}
+${callout('Attribution & lineage','The split between <code>opentui-sys</code> and <code>opentui</code> mirrors <a href="https://github.com/anomalyco/opentui" target="_blank" rel="noopener">OpenTUI</a>’s Rust crates directly—down to single-thread <code>Context</code> confinement, <code>Draft</code>/<code>Recorder</code> frame stepping, <code>SplitFooter</code> scrollback, and <code>AppProxy</code> concurrency (MIT License, Copyright © 2025 opentui). On top of Core, <code>opentui-parts</code> ports <a href="https://github.com/tuiparts/tuiparts" target="_blank" rel="noopener">tuiparts.sh</a> (<code>@tuiparts/core</code> primitives, themes, and recipes by Matt Simpson, MIT License). <code>opentui4j</code> is an independent Java project and is not affiliated with or endorsed by OpenTUI (Anomaly) or tuiparts.sh.')}
 ${table(['Module','Depends on','Owns'],[
 ['<code>opentui-sys</code>','JDK FFM only','Generated constants, struct offsets, 293 downcalls, 3 upcalls, library loader, GraalVM foreign metadata'],
 ['<code>opentui</code>','<code>opentui-sys</code>','<code>nativeapi</code>, <code>term</code>, <code>input</code>, <code>host</code>, <code>app</code>, <code>layout</code>, <code>style</code>, <code>animation</code>, <code>post</code>, <code>widget</code>, <code>split</code>, <code>testing</code>'],

@@ -11,7 +11,7 @@
 
     <name>opentui4j</name>
     <description>Java 27 FFM bindings for OpenTUI Core and tuiparts.sh primitives/recipes.</description>
-    <url>https://github.com/anomalyco/opentui</url>
+    <url>https://github.com/zchrysaylor/opentui4j</url>
 
     <licenses>
         <license>

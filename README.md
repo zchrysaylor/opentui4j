@@ -154,6 +154,14 @@ To regenerate `opentui-sys` after updating OpenTUI's `opentui.h` / ABI metadata:
 bun scripts/generate-abi.mjs /path/to/opentui/packages/core/src/native-abi.generated.ts
 ```
 
-## Licensing
+## Attribution & Licensing
 
-`opentui4j` is MIT-licensed. The OpenTUI native library (`libopentui`) includes third-party components (including decode-only FFmpeg under LGPL-2.1-or-later, Yoga, Zig, LLVM, zlib, libwebp, wuffs, lcms2, stb, Ghostty). All required upstream license notices are bundled in `opentui-sys/src/main/resources/META-INF/opentui/` and in the downloaded native archive.
+`opentui4j` is an independent Java project licensed under the [MIT License](LICENSE). It is not affiliated with or endorsed by OpenTUI (Anomaly) or tuiparts.sh.
+
+This project builds on and ports work from:
+
+- **[OpenTUI](https://github.com/anomalyco/opentui)** (`Copyright (c) 2025 opentui`, MIT License) — `opentui-sys` binds OpenTUI's C ABI (`opentui.h`) and `opentui` mirrors OpenTUI's Rust binding architecture. The OpenTUI native library (`libopentui`) also bundles third-party components (including decode-only FFmpeg under LGPL-2.1-or-later, Yoga, Zig, LLVM, zlib, libwebp, wuffs, lcms2, stb, Ghostty, gdtoa, and mingw-w64); all required upstream notices are bundled in `opentui-sys/src/main/resources/META-INF/opentui/` and in the downloaded native archive.
+- **[tuiparts.sh](https://tuiparts.sh)** ([github.com/tuiparts/tuiparts](https://github.com/tuiparts/tuiparts), by Matt Simpson, MIT License) — `opentui-parts` is a Java port of `@tuiparts/core` primitives, themes, and component recipes.
+- **[OpenMono](https://github.com/anomalyco/openmono)** (SIL Open Font License 1.1) — embedded as the display/code typeface in [`docs/opentui4j.html`](docs/opentui4j.html).
+
+See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full license texts and copyright notices.

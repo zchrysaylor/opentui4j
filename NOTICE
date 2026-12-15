@@ -1,0 +1,80 @@
+opentui4j
+Copyright (c) 2026 Zachary Alan Saylor
+
+opentui4j is an independent Java project and is not affiliated with or endorsed
+by OpenTUI (Anomaly) or tuiparts.sh.
+
+This repository incorporates designs, APIs, ports, headers, or bundled assets
+from the following open-source projects:
+
+================================================================================
+1. OpenTUI (Core C ABI, Rust binding architecture, and native library)
+================================================================================
+Source: https://github.com/anomalyco/opentui
+License: MIT License (native distribution also bundles third-party components;
+         see opentui-sys/src/main/resources/META-INF/opentui/ for full notices,
+         including decode-only FFmpeg under LGPL-2.1-or-later, Yoga, Zig, LLVM,
+         zlib, libwebp, wuffs, lcms2, stb, Ghostty, gdtoa, and mingw-w64)
+
+MIT License
+
+Copyright (c) 2025 opentui
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+2. tuiparts.sh (@tuiparts/core primitives, themes, and recipes)
+================================================================================
+Source: https://github.com/tuiparts/tuiparts (https://tuiparts.sh)
+Author: Matt Simpson
+License: MIT License
+
+The opentui-parts module is a Java port of @tuiparts/core primitives, theme
+definitions, and component recipes.
+
+MIT License
+
+Copyright (c) Matt Simpson / tuiparts contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+3. OpenMono Kinky (embedded in docs/opentui4j.html)
+================================================================================
+Source: https://github.com/anomalyco/openmono
+Copyright 2015-2026 Renzhi Li (Belleve Invis);
+Copyright 2025 Ahmed Hatem;
+Copyright 2026 Anomaly.
+License: SIL Open Font License, Version 1.1 (https://openfontlicense.org/)
