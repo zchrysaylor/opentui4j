@@ -53,14 +53,19 @@ abstract class BinaryStore<S> extends Store<S> {
         notifyOnly(next, details);
     }
 
-    /** Sets a controlled state; {@code null} releases control at the current state. */
+    /** Sets a controlled state; {@code null} or {@link #release()} releases control at the current state. */
     final void setControlledOn(Boolean on) {
         if (on == null) {
-            controlled = false;
+            release();
             return;
         }
         controlled = true;
         syncOn(on);
+    }
+
+    /** Releases controlled ownership so the store manages its own state again. */
+    public void release() {
+        controlled = false;
     }
 
     final void syncOn(boolean on) {

@@ -10,9 +10,9 @@ import io.opentui.app.App;
 import io.opentui.parts.theme.ThemeModeSetting;
 import io.opentui.parts.theme.ThemeStore;
 import io.opentui.parts.theme.Themes;
+import io.opentui.renderable.Renderable;
+import io.opentui.renderable.TabSelectRenderable;
 import io.opentui.testing.TestApp;
-import io.opentui.widget.TabSelect;
-import io.opentui.widget.Widget;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -49,24 +49,24 @@ class ExamplesSmokeTest {
         }
     }
 
-    private static <W extends Widget<?>> W find(App app, Class<W> type) {
-        return find(app, widget -> type.isInstance(widget), type);
+    private static <R extends Renderable<?>> R find(App app, Class<R> type) {
+        return find(app, renderable -> type.isInstance(renderable), type);
     }
 
-    private static Widget<?> findById(App app, String id) {
-        return find(app, widget -> id.equals(widget.id()), Widget.class);
+    private static Renderable<?> findById(App app, String id) {
+        return find(app, renderable -> id.equals(renderable.id()), Renderable.class);
     }
 
-    private static <W> W find(App app, Predicate<Widget<?>> match, Class<W> type) {
-        Deque<Widget<?>> pending = new ArrayDeque<>(List.of(app.root()));
+    private static <R> R find(App app, Predicate<Renderable<?>> match, Class<R> type) {
+        Deque<Renderable<?>> pending = new ArrayDeque<>(List.of(app.root()));
         while (!pending.isEmpty()) {
-            Widget<?> widget = pending.removeFirst();
-            if (match.test(widget)) {
-                return type.cast(widget);
+            Renderable<?> renderable = pending.removeFirst();
+            if (match.test(renderable)) {
+                return type.cast(renderable);
             }
-            pending.addAll(widget.children());
+            pending.addAll(renderable.children());
         }
-        return fail("no matching widget");
+        return fail("no matching renderable");
     }
 
     // ---- Hello ------------------------------------------------------------------------------------------------------
@@ -111,7 +111,7 @@ class ExamplesSmokeTest {
     void showcaseRendersEveryTab() {
         try (TestApp t = TestApp.create(WIDTH, HEIGHT)) {
             ShowcaseExample.build(t.app());
-            TabSelect tabs = find(t.app(), TabSelect.class);
+            TabSelectRenderable tabs = find(t.app(), TabSelectRenderable.class);
             assertTrue(tabs.isFocused(), "the tab bar starts focused");
             assertOnScreen(t, "opentui4j", "Form", "Data", "Code & Diff", "Markdown",
                     "Tab: focus", "Left/Right: switch tabs", "q: quit");
@@ -124,7 +124,7 @@ class ExamplesSmokeTest {
             // Data
             t.pressKey("right");
             assertEquals(1, tabs.selectedIndex());
-            assertOnScreen(t, "Widgets", "Widget", "Kind", "Lines", "Status", "TabSelect", "Markdown", "Log",
+            assertOnScreen(t, "Renderables", "Renderable", "Kind", "Lines", "Status", "TabSelect", "Markdown", "Log",
                     "Switched to tab Data");
 
             // Code & Diff
@@ -183,11 +183,11 @@ class ExamplesSmokeTest {
             assertEquals(Themes.TERMINAL, theme.activeName());
 
             // Dialog: open from its trigger, trap focus inside, Escape dismisses and restores focus.
-            Widget<?> trigger = findById(t.app(), TuiPartsExample.DIALOG_TRIGGER_ID);
+            Renderable<?> trigger = findById(t.app(), TuiPartsExample.DIALOG_TRIGGER_ID);
             trigger.focus();
             t.pressKey("enter");
             assertOnScreen(t, TuiPartsExample.DIALOG_TITLE, "Escape dismisses", "Don't ask again", "Deploy", "Cancel");
-            Widget<?> popup = findById(t.app(), TuiPartsExample.DIALOG_POPUP_ID);
+            Renderable<?> popup = findById(t.app(), TuiPartsExample.DIALOG_POPUP_ID);
             for (int i = 0; i < 4; i++) {
                 assertNotNull(t.app().focused());
                 assertTrue(t.app().focused().isWithin(popup), "focus stays inside the dialog");

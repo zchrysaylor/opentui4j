@@ -2,7 +2,7 @@ package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
 import io.opentui.input.KeyEvent;
-import io.opentui.parts.PartView;
+import io.opentui.parts.PartBox;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.RovingCollection;
 import io.opentui.parts.Store;
@@ -121,7 +121,7 @@ public final class Radio {
     }
 
     /** Shown while its radio is checked; put the mark inside it. */
-    public static class Indicator extends PartView {
+    public static class Indicator extends PartBox<Indicator> {
         private final RadioStore store;
 
         public Indicator(App app, Root root) {

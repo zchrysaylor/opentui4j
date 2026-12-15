@@ -1,18 +1,18 @@
 package io.opentui.parts.recipe;
 
 import io.opentui.app.App;
-import io.opentui.parts.PartView;
+import io.opentui.parts.PartBox;
 import io.opentui.parts.theme.ThemeStore;
 import io.opentui.parts.theme.Tokens;
+import io.opentui.renderable.TextRenderable;
 import io.opentui.style.Color;
-import io.opentui.widget.Text;
 import java.util.Objects;
 
 /**
  * A small status label, as the registry's {@code badge} recipe: a padded box whose colors follow its variant and the
  * active theme, restyling live when the theme changes.
  */
-public class Badge extends PartView {
+public class Badge extends PartBox<Badge> {
 
     /** The badge's color role. */
     public enum Variant {
@@ -27,7 +27,7 @@ public class Badge extends PartView {
         WARNING
     }
 
-    private final Text text;
+    private final TextRenderable text;
     private final ThemeStore theme;
     private Variant variant;
 
@@ -35,14 +35,14 @@ public class Badge extends PartView {
         super(app);
         this.theme = Objects.requireNonNull(theme, "theme");
         this.variant = Objects.requireNonNull(variant, "variant");
-        this.text = new Text(app, label);
+        this.text = new TextRenderable(app, label);
         row();
         add(text);
         apply(theme.get());
         addCleanup(theme.subscribe(this::apply));
     }
 
-    public Text label() {
+    public TextRenderable label() {
         return text;
     }
 

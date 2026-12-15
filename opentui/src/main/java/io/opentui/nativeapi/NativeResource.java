@@ -70,7 +70,11 @@ abstract class NativeResource implements AutoCloseable {
         return NativeHandle.read(handle, 0);
     }
 
-    /** The raw 16-byte {@code ot_handle} segment, for calls this layer does not wrap. */
+    /**
+     * The raw 16-byte {@code ot_handle} segment, for calls this layer does not wrap. The segment is backed by the
+     * Context's pooled handle table and recycled on {@link #close()}; do not retain it past the resource's lifetime
+     * (use {@link #nativeHandle()} for an immutable value copy).
+     */
     public final MemorySegment rawHandle() {
         return h();
     }

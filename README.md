@@ -2,22 +2,29 @@
 
 # opentui4j
 
-Java 27 bindings for [OpenTUI](https://github.com/anomalyco/opentui) Core and [tuiparts.sh](https://github.com/tuiparts/tuiparts), built directly on OpenTUI's checked C ABI (`opentui.h`, v0.9.17) via the finalized Java Foreign Function & Memory API (`java.lang.foreign`) — zero JNI glue code, zero JavaScript runtime.
+Java 25+ bindings for [OpenTUI](https://github.com/anomalyco/opentui) Core and [tuiparts.sh](https://github.com/tuiparts/tuiparts), built directly on OpenTUI's checked C ABI (`opentui.h`, v0.9.17) via the finalized Java Foreign Function & Memory API (`java.lang.foreign`) — zero JNI glue code, zero JavaScript runtime.
 
-Modeled directly on OpenTUI's Rust bindings (`opentui-sys` + `opentui`), plus a full Java port of `@tuiparts/core` primitives, theme store, and styled recipes.
+## Naming & Mental Model
+
+`opentui4j` keeps the vocabulary of `@opentui/core` (TypeScript) and `@tuiparts/core` so you do not have to relearn primitives when moving from TypeScript to Java:
+
+- **`io.opentui.renderable.*` (`opentui`)** mirrors `@opentui/core`: `Renderable`, `AbstractBoxRenderable`, `BoxRenderable`, `TextRenderable`, `EditBufferRenderable`, `InputRenderable`, `TextareaRenderable`, `ScrollBoxRenderable`, `SelectRenderable`, `TabSelectRenderable`, `SliderRenderable`, `TableRenderable`, `LineNumberRenderable`, `CodeRenderable`, `DiffRenderable`, `MarkdownRenderable`, `ImageRenderable`, `TerminalRenderable`, `FrameBufferRenderable`, and `CustomRenderable`.
+- **`io.opentui.parts.*` (`opentui-parts`)** mirrors `@tuiparts/core`: `PartBox`, `RovingGroupBox`, `Pressable`, `Button`, `Checkbox`, `CheckboxGroup`, `Switch`, `Toggle`, `ToggleGroup`, `Radio`, `RadioGroup`, `Collapsible`, `Accordion`, `Tabs` (`Tabs.Root`, `Tabs.List`, `Tabs.Tab`, `Tabs.Panel`), `Slider`, `NumberField` (`NumberField.Input`), `Dialog` (`Dialog.Portal`, `Dialog.Backdrop`, `Dialog.Popup`), `Input`, `Textarea`, `Badge`, and `Recipes`.
+- Because core classes use the `*Renderable` suffix while parts use short names (`Input`, `Textarea`, `Slider`), both packages can be imported together without name collisions.
+- Fluent event registration methods (`onKey`, `onMouse`, `onMouseDown`, `onFocus`, `onHover`, `onResize`, `onChange`, `onInput`, `onCommit`, `onSubmit`, `onCursorChange`, `onSelect`, `onScroll`) all return `this` (`SELF`) for chaining, while paired `add*Handler(...)` methods return a `HandlerId` for `removeHandler(HandlerId)`.
 
 ## Modules
 
 | Maven Artifact | Purpose |
 | --- | --- |
-| `io.opentui:opentui-sys` | Raw Java 27 FFM bindings generated from `opentui.h` (857 constants, 102 verified C struct layouts, 293 downcall symbols, upcall callback stubs, native library loader with `opentui.h` SHA-256 verification + classpath platform-JAR extraction, and third-party license notices). |
-| `io.opentui:opentui` | Safe Java Core framework: single-thread-confined `Context`, `Session` (including `drainStdout`), `Node`, `Draft`/`Capture`, `Recorder`, `Buffer`, `EditBuffer`/`EditorView`, `TextBuffer`/`TextView`, `MarkdownDoc`, `ImageResource`, `EmbeddedTerminal`, `ClipboardService`, FFM POSIX terminal backend, `Host`, `SplitFooter`/`Scrollback`, `App` event loop, bounded `AppProxy` + virtual-thread `App.spawn(...)`, `Animation`/`Timeline`, `ColorMatrix` post-processing, all Core widgets (`View`, `Text`, `Input`, `Textarea`, `Slider`, `ScrollBox`, `Select`, `TabSelect`, `Table`, `LineNumbers`, `Code`, `Diff`, `Markdown`, `ImageView`, `TerminalView`, `Custom`/`Painter`, `FrameBuffer`), and headless `TestApp`. |
-| `io.opentui:opentui-parts` | Complete Java port of [tuiparts.sh](https://github.com/tuiparts/tuiparts): `Pressable`, `RovingCollection`, `ThemeStore` + 6 built-in themes (`terminal`, `catppuccin`, `cobaltDeep`, `gruvbox`, `rosePine`, `ascii`), all 15 Primitives (`Button`, `Checkbox`, `CheckboxGroup`, `Switch`, `Toggle`, `ToggleGroup`, `Radio`/`RadioGroup`, `Collapsible`, `Accordion`, `Tabs`, `SliderPart`, `NumberField`, `Dialog`, `InputPart`, `TextareaPart`), `Badge`, and all 16 theme-reactive `Recipes`. |
+| `io.opentui:opentui-sys` | Raw Java 25+ FFM bindings generated from `opentui.h` (857 constants, 102 verified C struct layouts, 293 downcall symbols, upcall callback stubs, native library loader with `opentui.h` SHA-256 verification + classpath platform-JAR extraction, and third-party license notices). |
+| `io.opentui:opentui` | Safe Java Core framework: single-thread-confined `Context`, `Session` (including `drainStdout`), `Node`, `Draft`/`Capture`, `Recorder`, `Buffer`, `EditBuffer`/`EditorView`, `TextBuffer`/`TextView`, `MarkdownDoc`, `ImageResource`, `EmbeddedTerminal`, `ClipboardService`, FFM POSIX terminal backend, `Host`, `SplitFooter`/`Scrollback`, `App` event loop (`onKeyCapture`/`onKeyPrepend`/`onKey`/`onKeyPress`/`onKeyRelease`, `onPastePrepend`/`onPasteCapture`/`onPaste`, `onFocusChange`, `onLayoutChange`, `onThemeModeChange`, `setCursorHidden` & cursor helpers, `requestLive`/`dropLive`, `idle()`, `Cx.target()`), bounded `AppProxy` + virtual-thread `App.spawn(...)`, `Animation`/`Timeline`, `ColorMatrix` post-processing, all Core renderables (`io.opentui.renderable.*`), and headless `TestApp`. |
+| `io.opentui:opentui-parts` | Complete Java port of [tuiparts.sh](https://github.com/tuiparts/tuiparts): `PartBox`, `RovingGroupBox`, `Pressable`, `RovingCollection`, `ThemeStore` + 6 built-in themes (`terminal`, `catppuccin`, `cobaltDeep`, `gruvbox`, `rosePine`, `ascii`), all 16 Primitives (`Button`, `Checkbox`, `CheckboxGroup`, `Switch`, `Toggle`, `ToggleGroup`, `Radio`, `RadioGroup`, `Collapsible`, `Accordion`, `Tabs`, `Slider`, `NumberField`, `Dialog`, `Input`, `Textarea`), `Badge`, and all 16 theme-reactive `Recipes`. |
 | `io.opentui:opentui-examples` | Runnable interactive CLI examples (`HelloExample`, `ShowcaseExample`, `TuiPartsExample`). |
 
 ## Prerequisites
 
-- **JDK 25+ / JDK 27** (e.g. `brew install openjdk` or `brew install graalvm` for Native Image builds)
+- **JDK 25+** (e.g. `brew install openjdk` or `brew install graalvm` for Native Image builds)
 - **Apache Maven 3.10+** (or use the included `./mvnw` wrapper)
 - **OpenTUI native library (`v0.9.17`)** for your platform (`libopentui.dylib`, `libopentui.so`, or `opentui.dll`)
 
@@ -49,7 +56,7 @@ To install the artifacts into your local `~/.m2` repository for use in your own 
 # Minimal centered card + counter button + live event status
 ./mvnw -pl opentui-examples exec:exec -Dexample.main=io.opentui.examples.HelloExample
 
-# Full Core widgets showcase (Form, Table/ScrollBox, Code/LineNumbers/Diff, Markdown)
+# Full Core renderables showcase (Form, Table/ScrollBox, Code/LineNumbers/Diff, Markdown)
 ./mvnw -pl opentui-examples exec:exec -Dexample.main=io.opentui.examples.ShowcaseExample
 
 # Full tuiparts.sh showcase (6 live themes, dark/light switch, all controls & modal Dialog)
@@ -60,7 +67,7 @@ To install the artifacts into your local `~/.m2` repository for use in your own 
 
 Both `opentui-sys` and `opentui` ship pre-configured GraalVM Native Image metadata (`META-INF/native-image/io.opentui/.../reachability-metadata.json` and `native-image.properties`) covering all 293 OpenTUI FFM downcalls, 3 upcalls, POSIX libc FFM calls, and signal handlers.
 
-With GraalVM 25 on your `PATH` (e.g. `export JAVA_HOME=/opt/homebrew/opt/graalvm/libexec/graalvm.jdk/Contents/Home && export PATH="$JAVA_HOME/bin:$PATH"`):
+With GraalVM 25+ on your `PATH` (e.g. `export JAVA_HOME=/opt/homebrew/opt/graalvm/libexec/graalvm.jdk/Contents/Home && export PATH="$JAVA_HOME/bin:$PATH"`):
 
 ```bash
 # Build standalone HelloExample binary -> opentui-examples/target/opentui-hello
@@ -79,7 +86,7 @@ With GraalVM 25 on your `PATH` (e.g. `export JAVA_HOME=/opt/homebrew/opt/graalvm
 
 The `-Pnative` profile embeds the host platform's `libopentui` inside the executable (`META-INF/opentui/native/<platform>/`) so the resulting binary runs anywhere with zero environment variables and no Java installation. On first run it extracts `libopentui` atomically into a versioned cache directory; subsequent runs reuse it in O(1). You can also ship `libopentui` side-by-side next to the binary (or in `./lib/`) without embedding it.
 
-## Using in Your Java 27 CLI
+## Using in Your Java CLI
 
 Add `opentui` (and optionally `opentui-parts`) to your `pom.xml`:
 
@@ -107,19 +114,19 @@ java --enable-native-access=ALL-UNNAMED -Dopentui.lib.dir=/path/to/opentui-nativ
 ```java
 import io.opentui.app.App;
 import io.opentui.app.AppOptions;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.TextRenderable;
 import io.opentui.style.BorderStyle;
 import io.opentui.style.Color;
-import io.opentui.widget.Text;
-import io.opentui.widget.View;
 
 public class MyCli {
     public static void main(String[] args) {
         try (App app = App.create(AppOptions.defaults().withTitle("My CLI"))) {
-            View card = new View(app)
+            BoxRenderable card = new BoxRenderable(app)
                 .border(BorderStyle.ROUNDED)
                 .title(" Hello ")
                 .padding(1, 2)
-                .child(new Text(app, "Hello from Java 27 + OpenTUI! Press q to quit.").fg(Color.CYAN));
+                .child(new TextRenderable(app, "Hello from Java + OpenTUI! Press q to quit.").fg(Color.CYAN));
             app.root().add(card);
             app.onKey((cx, key) -> {
                 if (key.isPress() && key.matches("q")) {
@@ -134,7 +141,13 @@ public class MyCli {
 
 ### Headless Testing (No TTY Required)
 
+Inside a JUnit 5 test:
+
 ```java
+import io.opentui.parts.recipe.Recipes;
+import io.opentui.testing.TestApp;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 try (TestApp t = TestApp.create(60, 12)) {
     Recipes ui = new Recipes();
     var checkbox = ui.checkbox(t.app(), "Enable turbo mode", false, null);
@@ -160,7 +173,7 @@ bun scripts/generate-abi.mjs /path/to/opentui/packages/core/src/native-abi.gener
 
 This project builds on and ports work from:
 
-- **[OpenTUI](https://github.com/anomalyco/opentui)** (`Copyright (c) 2025 opentui`, MIT License) — `opentui-sys` binds OpenTUI's C ABI (`opentui.h`) and `opentui` mirrors OpenTUI's Rust binding architecture. The OpenTUI native library (`libopentui`) also bundles third-party components (including decode-only FFmpeg under LGPL-2.1-or-later, Yoga, Zig, LLVM, zlib, libwebp, wuffs, lcms2, stb, Ghostty, gdtoa, and mingw-w64); all required upstream notices are bundled in `opentui-sys/src/main/resources/META-INF/opentui/` and in the downloaded native archive.
+- **[OpenTUI](https://github.com/anomalyco/opentui)** (`Copyright (c) 2025 opentui`, MIT License) — `opentui-sys` binds OpenTUI's C ABI (`opentui.h`) and `opentui` provides idiomatic Java Core renderables and runtime APIs matching `@opentui/core`. The OpenTUI native library (`libopentui`) also bundles third-party components (including decode-only FFmpeg under LGPL-2.1-or-later, Yoga, Zig, LLVM, zlib, libwebp, wuffs, lcms2, stb, Ghostty, gdtoa, and mingw-w64); all required upstream notices are bundled in `opentui-sys/src/main/resources/META-INF/opentui/` and in the downloaded native archive.
 - **[tuiparts.sh](https://tuiparts.sh)** ([github.com/tuiparts/tuiparts](https://github.com/tuiparts/tuiparts), by Matt Simpson, MIT License) — `opentui-parts` is a Java port of `@tuiparts/core` primitives, themes, and component recipes.
 - **[OpenMono](https://github.com/anomalyco/openmono)** (SIL Open Font License 1.1) — embedded as the display/code typeface in [`docs/opentui4j.html`](docs/opentui4j.html).
 

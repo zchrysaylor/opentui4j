@@ -1,7 +1,7 @@
 package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
-import io.opentui.parts.PartView;
+import io.opentui.parts.PartBox;
 import io.opentui.parts.PressDetails;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -188,7 +188,7 @@ public final class Checkbox {
     }
 
     /** Shown while its checkbox is checked; put the mark inside it. */
-    public static class Indicator extends PartView {
+    public static class Indicator extends PartBox<Indicator> {
         private final CheckboxStore store;
 
         public Indicator(App app, Root root) {

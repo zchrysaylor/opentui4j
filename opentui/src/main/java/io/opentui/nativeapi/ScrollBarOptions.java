@@ -20,10 +20,18 @@ public record ScrollBarOptions(int policy, int placement, int thickness, int gap
     /** An automatic one-cell inset bar without arrows, in transparent colors (native defaults). */
     public static final ScrollBarOptions AUTO = new ScrollBarOptions(OpenTuiConstants.OT_SCENE_SCROLL_BAR_AUTO,
             OpenTuiConstants.OT_SCENE_SCROLL_BAR_INSET, 1, 0, false, Color.TRANSPARENT, Color.TRANSPARENT);
+    /** An automatic one-cell overlay bar without arrows, in transparent colors. */
+    public static final ScrollBarOptions OVERLAY = AUTO.withPlacement(OpenTuiConstants.OT_SCENE_SCROLL_BAR_OVERLAY);
     /** A bar that never shows. */
     public static final ScrollBarOptions NEVER = AUTO.withPolicy(OpenTuiConstants.OT_SCENE_SCROLL_BAR_NEVER);
 
     public ScrollBarOptions {
+        if (!ScrollBarPolicy.isValid(policy)) {
+            throw new IllegalArgumentException("invalid scroll bar policy: " + policy);
+        }
+        if (!ScrollBarPlacement.isValid(placement)) {
+            throw new IllegalArgumentException("invalid scroll bar placement: " + placement);
+        }
         Objects.requireNonNull(thumb, "thumb");
         Objects.requireNonNull(track, "track");
         thickness = Math.clamp(thickness, 1, 255);
@@ -32,6 +40,30 @@ public record ScrollBarOptions(int policy, int placement, int thickness, int gap
 
     public ScrollBarOptions withPolicy(int value) {
         return new ScrollBarOptions(value, placement, thickness, gap, arrows, thumb, track);
+    }
+
+    public ScrollBarOptions withPolicy(ScrollBarPolicy value) {
+        return withPolicy(Objects.requireNonNull(value, "policy").raw());
+    }
+
+    public ScrollBarOptions withPlacement(int value) {
+        return new ScrollBarOptions(policy, value, thickness, gap, arrows, thumb, track);
+    }
+
+    public ScrollBarOptions withPlacement(ScrollBarPlacement value) {
+        return withPlacement(Objects.requireNonNull(value, "placement").raw());
+    }
+
+    public ScrollBarOptions withThickness(int value) {
+        return new ScrollBarOptions(policy, placement, value, gap, arrows, thumb, track);
+    }
+
+    public ScrollBarOptions withGap(int value) {
+        return new ScrollBarOptions(policy, placement, thickness, value, arrows, thumb, track);
+    }
+
+    public ScrollBarOptions withArrows(boolean value) {
+        return new ScrollBarOptions(policy, placement, thickness, gap, value, thumb, track);
     }
 
     public ScrollBarOptions withColors(Color thumbColor, Color trackColor) {

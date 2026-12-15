@@ -2,7 +2,7 @@ package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
 import io.opentui.app.Cx;
-import io.opentui.parts.PartView;
+import io.opentui.parts.PartBox;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.Pressable;
 import io.opentui.parts.Store;
@@ -53,15 +53,20 @@ public final class Switch {
             }
         }
 
-        /** Sets a controlled checked state; {@code null} releases control. */
+        /** Sets a controlled checked state; {@code null} or {@link #release()} releases control. */
         public void setChecked(Boolean checked) {
             if (checked == null) {
-                controlled = false;
+                release();
                 return;
             }
             controlled = true;
             SwitchState s = state();
             update(new SwitchState(checked, s.disabled(), s.focused()));
+        }
+
+        /** Releases controlled ownership so the store manages its own checked state again. */
+        public void release() {
+            controlled = false;
         }
 
         public void setDisabled(boolean disabled) {
@@ -147,7 +152,7 @@ public final class Switch {
     }
 
     /** The switch's thumb: always mounted, re-rendering on every state change. */
-    public static class Thumb extends PartView {
+    public static class Thumb extends PartBox<Thumb> {
         private final SwitchStore store;
 
         public Thumb(App app, Root root) {

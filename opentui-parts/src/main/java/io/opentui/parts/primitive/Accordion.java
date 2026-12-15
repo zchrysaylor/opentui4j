@@ -2,10 +2,10 @@ package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
 import io.opentui.parts.Orientation;
-import io.opentui.parts.PartView;
+import io.opentui.parts.PartBox;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.RovingCollection;
-import io.opentui.parts.RovingGroupView;
+import io.opentui.parts.RovingGroupBox;
 import io.opentui.parts.Store;
 import java.util.List;
 import java.util.Objects;
@@ -70,15 +70,20 @@ public final class Accordion {
             }
         }
 
-        /** Sets a controlled value; {@code null} releases control. */
+        /** Sets a controlled value; {@code null} or {@link #release()} releases control. */
         public void setValue(List<String> value) {
             if (value == null) {
-                controlled = false;
+                release();
                 return;
             }
             controlled = true;
             AccordionState s = state();
             update(new AccordionState(GroupSupport.normalize(value, s.multiple()), s.multiple(), s.disabled()));
+        }
+
+        /** Releases controlled ownership so the store manages its own open items again. */
+        public void release() {
+            controlled = false;
         }
 
         public void setMultiple(boolean multiple) {
@@ -98,7 +103,7 @@ public final class Accordion {
     }
 
     /** The accordion's ownership boundary and trigger collection. */
-    public static class Root extends RovingGroupView {
+    public static class Root extends RovingGroupBox<Root> {
         private final AccordionStore store;
 
         public Root(App app) {
@@ -149,7 +154,7 @@ public final class Accordion {
     }
 
     /** One section: holds its value and disabled flag for its trigger and panel. */
-    public static class Item extends PartView {
+    public static class Item extends PartBox<Item> {
         private final Root root;
         private final String value;
         private boolean disabled;
@@ -257,7 +262,7 @@ public final class Accordion {
     }
 
     /** Visible while its item is open. */
-    public static class Panel extends PartView {
+    public static class Panel extends PartBox<Panel> {
         private final Item item;
 
         public Panel(App app, Item item) {

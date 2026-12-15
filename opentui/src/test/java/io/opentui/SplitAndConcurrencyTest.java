@@ -23,13 +23,13 @@ import io.opentui.nativeapi.PumpResult;
 import io.opentui.nativeapi.RenderOutcome;
 import io.opentui.nativeapi.Session;
 import io.opentui.nativeapi.WidthMethod;
+import io.opentui.renderable.TextRenderable;
 import io.opentui.split.Scrollback;
 import io.opentui.split.SplitControl;
 import io.opentui.split.SplitFooter;
 import io.opentui.split.SplitSnapshot;
 import io.opentui.term.TerminalSize;
 import io.opentui.testing.TestApp;
-import io.opentui.widget.Text;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -103,7 +103,7 @@ class SplitAndConcurrencyTest {
             try (TestApp test = TestApp.create(10, 2)) {
                 Context context = test.app().context();
                 Session session = test.app().session();
-                Text text = new Text(test.app(), "node");
+                TextRenderable text = new TextRenderable(test.app(), "node");
                 test.root().add(text);
                 test.render();
                 Node node = text.node();
@@ -145,7 +145,7 @@ class SplitAndConcurrencyTest {
         @Test
         void widgetsUsedFromAWorkerThreadFail() throws Exception {
             try (TestApp test = TestApp.create(20, 2)) {
-                Text text = new Text(test.app(), "ui");
+                TextRenderable text = new TextRenderable(test.app(), "ui");
                 test.root().add(text);
                 test.render();
                 assertInstanceOf(WrongThreadException.class, onAnotherThread(() -> text.node().markDirty()));
@@ -176,7 +176,7 @@ class SplitAndConcurrencyTest {
         void spawnDeliversTheResultOnTheUiThread() throws Exception {
             try (TestApp test = TestApp.create(20, 2)) {
                 App app = test.app();
-                Text status = new Text(app, "waiting");
+                TextRenderable status = new TextRenderable(app, "waiting");
                 test.root().add(status);
                 assertEquals("waiting", test.row(0).stripTrailing());
 
@@ -215,7 +215,7 @@ class SplitAndConcurrencyTest {
                         () -> failing.get(5, TimeUnit.SECONDS));
                 assertInstanceOf(IllegalStateException.class, failed.getCause());
 
-                Text done = new Text(app, "-");
+                TextRenderable done = new TextRenderable(app, "-");
                 test.root().add(done);
                 CompletableFuture<Void> runnable = app.spawn(() -> { }, cx -> done.text("done"));
                 await(() -> app.proxy().hasPending());
@@ -273,7 +273,7 @@ class SplitAndConcurrencyTest {
         @Test
         void scrollbackRendersWidgetsIntoSnapshots() {
             try (TestApp test = TestApp.create(30, 3); Scrollback scrollback = Scrollback.create(test.app())) {
-                Text line = new Text(scrollback.app(), "hello scrollback");
+                TextRenderable line = new TextRenderable(scrollback.app(), "hello scrollback");
                 try (SplitSnapshot snapshot = scrollback.snapshot(line, 30)) {
                     assertEquals(30, snapshot.width());
                     assertEquals(1, snapshot.height());
@@ -282,13 +282,13 @@ class SplitAndConcurrencyTest {
                     assertEquals("hello scrollback", snapshot.buffer().capture().row(0).stripTrailing());
                     assertEquals(16, snapshot.buffer().rowWidths(30)[0], "unwritten trailing cells are trimmed");
                 }
-                Text block = new Text(scrollback.app(), "one\ntwo\nthree");
+                TextRenderable block = new TextRenderable(scrollback.app(), "one\ntwo\nthree");
                 try (SplitSnapshot snapshot = scrollback.snapshot(block)) {
                     assertEquals(30, snapshot.width(), "the parent renderer's width by default");
                     assertEquals(3, snapshot.height(), "as tall as the content");
                     assertEquals("one\ntwo\nthree", snapshot.buffer().capture().text());
                 }
-                Text foreign = new Text(test.app(), "wrong app");
+                TextRenderable foreign = new TextRenderable(test.app(), "wrong app");
                 assertThrows(OpenTuiException.class, () -> scrollback.snapshot(foreign, 10));
             }
         }
@@ -296,7 +296,7 @@ class SplitAndConcurrencyTest {
         @Test
         void draftsCopyIntoBuffers() {
             try (TestApp test = TestApp.create(12, 2)) {
-                test.root().add(new Text(test.app(), "copied"));
+                test.root().add(new TextRenderable(test.app(), "copied"));
                 Buffer buffer = Buffer.create(test.app().context(), 12, 2, WidthMethod.UNICODE);
                 try (Draft draft = test.app().paint()) {
                     draft.copyToBuffer(buffer);
@@ -315,7 +315,7 @@ class SplitAndConcurrencyTest {
                 assertTrue(session.splitControl(SplitControl.SYNC, 7) >= 0);
                 assertThrows(OpenTuiException.class, () -> session.splitControl(SplitControl.SYNC, 1, 2, 3, 4, 5, 6, 7));
 
-                try (SplitSnapshot snapshot = scrollback.snapshot(new Text(scrollback.app(), "above the footer"))) {
+                try (SplitSnapshot snapshot = scrollback.snapshot(new TextRenderable(scrollback.app(), "above the footer"))) {
                     RenderOutcome outcome = session.renderSplit(null, List.of(snapshot), 7, false);
                     assertTrue(outcome.accepted(), outcome.toString());
                     assertTrue(drainOutput(session).contains("above the footer"));
@@ -336,7 +336,7 @@ class SplitAndConcurrencyTest {
             try (TestApp test = TestApp.create(40, 3); Scrollback scrollback = Scrollback.create(test.app())) {
                 App app = test.app();
                 Session session = app.session();
-                app.root().add(new Text(app, "footer"));
+                app.root().add(new TextRenderable(app, "footer"));
                 SplitFooter footer = SplitFooter.create(session, new TerminalSize(40, 10), 3);
                 assertSame(footer, SplitFooter.of(session).orElseThrow());
                 assertSame(footer, app.splitFooter().orElseThrow());
@@ -344,7 +344,7 @@ class SplitAndConcurrencyTest {
                 assertEquals(3, footer.footerHeight());
                 assertTrue(footer.isSplit());
 
-                SplitSnapshot first = scrollback.snapshot(new Text(scrollback.app(), "first entry"), 40);
+                SplitSnapshot first = scrollback.snapshot(new TextRenderable(scrollback.app(), "first entry"), 40);
                 footer.write(first);
                 footer.writeLine("second entry");
                 assertEquals(2, footer.queuedCount());

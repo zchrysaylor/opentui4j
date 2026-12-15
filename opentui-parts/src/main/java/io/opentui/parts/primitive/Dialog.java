@@ -9,12 +9,12 @@ import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
 import io.opentui.input.MouseEventKind;
 import io.opentui.parts.Keys;
-import io.opentui.parts.PartView;
+import io.opentui.parts.PartBox;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.Pressable;
 import io.opentui.parts.Store;
-import io.opentui.widget.Text;
-import io.opentui.widget.Widget;
+import io.opentui.renderable.Renderable;
+import io.opentui.renderable.TextRenderable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -152,14 +151,19 @@ public final class Dialog {
             return requestOpen(open, Reason.PROGRAMMATIC, false);
         }
 
-        /** Sets a controlled open state; {@code null} releases control. */
+        /** Sets a controlled open state; {@code null} or {@link #release()} releases control. */
         public void setControlledOpen(Boolean open) {
             if (open == null) {
-                controlled = false;
+                release();
                 return;
             }
             controlled = true;
             apply(open);
+        }
+
+        /** Releases controlled ownership so the store manages its own open state again. */
+        public void release() {
+            controlled = false;
         }
 
         public void setOnOpenChange(BiConsumer<? super Boolean, ? super DialogOpenChangeDetails> handler) {
@@ -206,17 +210,15 @@ public final class Dialog {
         Portal portal;
         Popup popup;
         Backdrop backdrop;
-        Widget<?> capturedFocus;
+        Renderable<?> capturedFocus;
 
         Layer(DialogStore store) {
             this.store = store;
         }
     }
 
-    /** Coordinates the dialog layers of one app. */
-    static final class DialogCoordinator {
-        private static final Map<App, DialogCoordinator> COORDINATORS = new WeakHashMap<>();
-
+    /** Coordinates the dialog layers of one app; stored per-app via {@link App#attachment} for thread safety and GC. */
+    static final class DialogCoordinator implements AutoCloseable {
         private final App app;
         private final Map<DialogStore, Layer> registrations = new LinkedHashMap<>();
         private final List<Layer> openLayers = new ArrayList<>();
@@ -227,11 +229,21 @@ public final class Dialog {
         }
 
         static DialogCoordinator forApp(App app) {
-            return COORDINATORS.computeIfAbsent(app, DialogCoordinator::new);
+            return app.attachment(DialogCoordinator.class, DialogCoordinator::new);
         }
 
         static Optional<DialogCoordinator> existing(App app) {
-            return Optional.ofNullable(COORDINATORS.get(app));
+            return app.findAttachment(DialogCoordinator.class);
+        }
+
+        @Override
+        public void close() {
+            if (keyHandler != null && !app.isClosed()) {
+                app.removeHandler(keyHandler);
+            }
+            keyHandler = null;
+            openLayers.clear();
+            registrations.clear();
         }
 
         /** The open dialogs' stores, bottom first. */
@@ -254,7 +266,7 @@ public final class Dialog {
             if (layer == null || layer.portal != portal) {
                 return;
             }
-            remove(layer, false);
+            remove(layer, !app.isClosed());
             registrations.remove(store);
             releaseIfUnused();
         }
@@ -296,7 +308,7 @@ public final class Dialog {
             releaseIfUnused();
         }
 
-        void setRestorationTarget(DialogStore store, Widget<?> target) {
+        void setRestorationTarget(DialogStore store, Renderable<?> target) {
             layerFor(store).capturedFocus = target;
         }
 
@@ -334,7 +346,7 @@ public final class Dialog {
                 return;
             }
             boolean wasTop = index == openLayers.size() - 1;
-            Widget<?> target = layer.capturedFocus;
+            Renderable<?> target = layer.capturedFocus;
             openLayers.remove(index);
             syncAll();
             if (restoreFocus && wasTop) {
@@ -361,7 +373,7 @@ public final class Dialog {
                 cx.stopPropagation();
                 return;
             }
-            if (Keys.isTab(key) && layer.popup != null) {
+            if ((Keys.plain(key) || Keys.shiftOnly(key)) && Keys.isTab(key) && layer.popup != null) {
                 layer.popup.moveFocus(Keys.isBackTab(key) ? -1 : 1);
                 cx.preventDefault();
                 cx.stopPropagation();
@@ -396,7 +408,7 @@ public final class Dialog {
             }
         }
 
-        private boolean isLiveFocusTarget(Widget<?> target) {
+        private boolean isLiveFocusTarget(Renderable<?> target) {
             return !target.isDestroyed() && target.isAttached() && target.isShown() && target.isFocusable();
         }
 
@@ -414,7 +426,7 @@ public final class Dialog {
                 app.removeHandler(keyHandler);
             }
             keyHandler = null;
-            COORDINATORS.remove(app);
+            app.removeAttachment(DialogCoordinator.class);
         }
     }
 
@@ -426,7 +438,7 @@ public final class Dialog {
     // ---- parts ---------------------------------------------------------------------------------------------------
 
     /** The ownership boundary: it holds the store; destroying it releases a store it created. */
-    public static class Root extends PartView {
+    public static class Root extends PartBox<Root> {
         private final DialogStore store;
 
         public Root(App app) {
@@ -475,6 +487,7 @@ public final class Dialog {
     /** Opens the dialog on press; focus returns here when it closes. */
     public static class Trigger extends Pressable<Trigger> {
         private final DialogStore store;
+        private boolean disabled;
 
         public Trigger(App app, Root root) {
             this(app, root.store());
@@ -489,9 +502,24 @@ public final class Dialog {
             return store;
         }
 
+        public Trigger disabled(boolean disabled) {
+            this.disabled = disabled;
+            syncPressable();
+            return this;
+        }
+
+        public boolean isDisabled() {
+            return disabled;
+        }
+
+        @Override
+        protected boolean pressableDisabled() {
+            return disabled;
+        }
+
         @Override
         public boolean press() {
-            if (isDestroyed()) {
+            if (isDestroyed() || pressableDisabled()) {
                 return false;
             }
             return open();
@@ -514,8 +542,8 @@ public final class Dialog {
     }
 
     /** A dialog layer the coordinator shows, hides, and stacks. */
-    abstract static class LayerView extends PartView {
-        LayerView(App app) {
+    abstract static class LayerBox<SELF extends LayerBox<SELF>> extends PartBox<SELF> {
+        LayerBox(App app) {
             super(app);
         }
 
@@ -526,7 +554,7 @@ public final class Dialog {
     }
 
     /** Hosts the backdrop and popup; mount it on {@code app.root()}. Hidden while the dialog is closed. */
-    public static class Portal extends LayerView {
+    public static class Portal extends LayerBox<Portal> {
         private final DialogStore store;
 
         public Portal(App app, Root root) {
@@ -555,7 +583,7 @@ public final class Dialog {
     }
 
     /** The layer behind the popup; a primary release on it dismisses the topmost dialog ({@link Reason#OUTSIDE}). */
-    public static class Backdrop extends LayerView {
+    public static class Backdrop extends LayerBox<Backdrop> {
         private final DialogStore store;
 
         public Backdrop(App app, Root root) {
@@ -591,10 +619,10 @@ public final class Dialog {
     }
 
     /** The dialog's content layer: focusable, and the scope Tab cycles through while it is topmost. */
-    public static class Popup extends LayerView {
+    public static class Popup extends LayerBox<Popup> {
         private final DialogStore store;
-        private final Set<Widget<?>> targets = new LinkedHashSet<>();
-        private Widget<?> initialFocus;
+        private final Set<Renderable<?>> targets = new LinkedHashSet<>();
+        private Renderable<?> initialFocus;
 
         public Popup(App app, Root root) {
             this(app, root.store());
@@ -612,18 +640,18 @@ public final class Dialog {
             return store;
         }
 
-        /** The widget focused first when the dialog opens. */
-        public Popup initialFocus(Widget<?> target) {
+        /** The renderable focused first when the dialog opens. */
+        public Popup initialFocus(Renderable<?> target) {
             this.initialFocus = target;
             return this;
         }
 
-        public Widget<?> initialFocus() {
+        public Renderable<?> initialFocus() {
             return initialFocus;
         }
 
         /** Adds a focus target beyond the focusable descendants; the returned action removes it. */
-        public Runnable registerFocusable(Widget<?> target, boolean initial) {
+        public Runnable registerFocusable(Renderable<?> target, boolean initial) {
             targets.add(target);
             if (initial) {
                 initialFocus = target;
@@ -643,8 +671,8 @@ public final class Dialog {
 
         /** Moves focus one target forward ({@code 1}) or back ({@code -1}), wrapping. */
         public void moveFocus(int direction) {
-            List<Widget<?>> live = liveTargets();
-            Widget<?> current = app().focused();
+            List<Renderable<?>> live = liveTargets();
+            Renderable<?> current = app().focused();
             int index = live.indexOf(current);
             if (index < 0) {
                 app().focus(direction > 0 ? live.getFirst() : live.getLast());
@@ -655,15 +683,15 @@ public final class Dialog {
         }
 
         /** The focus targets in order: the initial one first, then descendants and registered ones. */
-        public List<Widget<?>> liveTargets() {
-            LinkedHashSet<Widget<?>> all = new LinkedHashSet<>();
+        public List<Renderable<?>> liveTargets() {
+            LinkedHashSet<Renderable<?>> all = new LinkedHashSet<>();
             collect(this, all);
-            for (Widget<?> target : targets) {
+            for (Renderable<?> target : targets) {
                 if (isLiveDescendant(target)) {
                     all.add(target);
                 }
             }
-            List<Widget<?>> ordered = new ArrayList<>(all);
+            List<Renderable<?>> ordered = new ArrayList<>(all);
             if (initialFocus != null && isLiveDescendant(initialFocus)) {
                 ordered.remove(initialFocus);
                 ordered.addFirst(initialFocus);
@@ -674,8 +702,8 @@ public final class Dialog {
             return ordered;
         }
 
-        private void collect(Widget<?> parent, Set<Widget<?>> out) {
-            for (Widget<?> child : parent.children()) {
+        private void collect(Renderable<?> parent, Set<Renderable<?>> out) {
+            for (Renderable<?> child : parent.children()) {
                 if (child.isDestroyed() || !child.isVisible()) {
                     continue;
                 }
@@ -686,11 +714,11 @@ public final class Dialog {
             }
         }
 
-        private boolean isLiveDescendant(Widget<?> target) {
+        private boolean isLiveDescendant(Renderable<?> target) {
             if (target.isDestroyed() || !target.isFocusable()) {
                 return false;
             }
-            for (Widget<?> current = target; current != null; current = current.parent()) {
+            for (Renderable<?> current = target; current != null; current = current.parent()) {
                 if (current == this) {
                     return true;
                 }
@@ -713,6 +741,7 @@ public final class Dialog {
     public static class Close extends Pressable<Close> {
         private final DialogStore store;
         private Reason reason;
+        private boolean disabled;
 
         public Close(App app, Root root) {
             this(app, root.store(), Reason.CLOSE);
@@ -740,9 +769,24 @@ public final class Dialog {
             return this;
         }
 
+        public Close disabled(boolean disabled) {
+            this.disabled = disabled;
+            syncPressable();
+            return this;
+        }
+
+        public boolean isDisabled() {
+            return disabled;
+        }
+
+        @Override
+        protected boolean pressableDisabled() {
+            return disabled;
+        }
+
         @Override
         public boolean press() {
-            return !isDestroyed() && store.requestOpen(false, reason, true);
+            return !isDestroyed() && !pressableDisabled() && store.requestOpen(false, reason, true);
         }
 
         @Override
@@ -752,14 +796,14 @@ public final class Dialog {
     }
 
     /** Semantic title text; content and appearance stay caller-owned. */
-    public static class Title extends Text {
+    public static class Title extends TextRenderable {
         public Title(App app, String content) {
             super(app, content);
         }
     }
 
     /** Semantic description text; content and appearance stay caller-owned. */
-    public static class Description extends Text {
+    public static class Description extends TextRenderable {
         public Description(App app, String content) {
             super(app, content);
         }

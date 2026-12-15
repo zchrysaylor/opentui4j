@@ -6,7 +6,7 @@ import java.util.function.Consumer;
 
 /**
  * A thread-safe handle to an {@link App}: background threads (HTTP, database, CLI workers) post work that runs on the
- * app's single event loop thread, where widgets may be changed safely. Posting wakes the loop.
+ * app's single event loop thread, where renderables may be changed safely. Posting wakes the loop.
  *
  * <p>The queue is bounded ({@link #PROXY_CAPACITY} by default), so a runaway producer cannot exhaust memory while the
  * loop is busy: a post to a full queue is rejected and returns {@code false}, and the caller decides whether to retry,
@@ -16,6 +16,7 @@ public final class AppProxy {
     /** How many posted actions wait at most. */
     public static final int PROXY_CAPACITY = 1024;
 
+    private final Object lock = new Object();
     private final ArrayBlockingQueue<Consumer<Cx>> queue;
     private volatile Runnable waker;
     private volatile boolean closed;
@@ -46,10 +47,13 @@ public final class AppProxy {
      */
     public boolean post(Consumer<Cx> action) {
         Objects.requireNonNull(action, "action");
-        if (closed || !queue.offer(action)) {
-            return false;
+        Runnable wake;
+        synchronized (lock) {
+            if (closed || !queue.offer(action)) {
+                return false;
+            }
+            wake = waker;
         }
-        Runnable wake = waker;
         if (wake != null) {
             wake.run();
         }
@@ -77,16 +81,22 @@ public final class AppProxy {
     }
 
     void setWaker(Runnable waker) {
-        this.waker = waker;
+        synchronized (lock) {
+            this.waker = closed ? null : waker;
+        }
     }
 
     Consumer<Cx> poll() {
-        return queue.poll();
+        synchronized (lock) {
+            return queue.poll();
+        }
     }
 
     void close() {
-        closed = true;
-        waker = null;
-        queue.clear();
+        synchronized (lock) {
+            closed = true;
+            waker = null;
+            queue.clear();
+        }
     }
 }

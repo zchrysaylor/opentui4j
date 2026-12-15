@@ -19,8 +19,8 @@ import io.opentui.parts.theme.ThemeModeSetting;
 import io.opentui.parts.theme.ThemeStore;
 import io.opentui.parts.theme.Themes;
 import io.opentui.parts.theme.Tokens;
-import io.opentui.widget.Text;
-import io.opentui.widget.View;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.TextRenderable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -59,18 +59,18 @@ public final class TuiPartsExample {
     public static void build(App app, ThemeStore theme) {
         theme.setMode(ThemeModeSetting.DARK);
         Recipes ui = new Recipes(theme);
-        View root = app.root();
+        BoxRenderable root = app.root();
         root.column();
 
         // Plain texts restyled together on each theme change.
         List<Consumer<Tokens.Colors>> restyles = new ArrayList<>();
-        Text status = new Text(app, "Ready.");
+        TextRenderable status = new TextRenderable(app, "Ready.");
         restyles.add(c -> status.fg(c.mutedForeground()));
         Consumer<String> report = status::text;
 
         // ---- header --------------------------------------------------------------------------------------------
-        Text title = new Text(app, "tuiparts.sh").bold();
-        Text subtitle = new Text(app, "· opentui4j recipes");
+        TextRenderable title = new TextRenderable(app, "tuiparts.sh").bold();
+        TextRenderable subtitle = new TextRenderable(app, "· opentui4j recipes");
         restyles.add(c -> {
             title.fg(c.primary());
             subtitle.fg(c.mutedForeground());
@@ -78,7 +78,7 @@ public final class TuiPartsExample {
         Badge themeBadge = ui.badge(app, themeLabel(theme), Badge.Variant.DEFAULT);
         Badge modeBadge = ui.badge(app, modeLabel(theme), Badge.Variant.SECONDARY);
         Badge hint = ui.badge(app, "t: next theme", Badge.Variant.OUTLINE);
-        View titleRow = new View(app).row().gap(1).alignItems(Align.CENTER)
+        BoxRenderable titleRow = new BoxRenderable(app).row().gap(1).alignItems(Align.CENTER)
                 .children(title, subtitle, themeBadge, modeBadge, hint);
 
         ToggleGroup themePicker = ui.toggleGroup(app,
@@ -95,12 +95,12 @@ public final class TuiPartsExample {
             theme.setMode(checked ? ThemeModeSetting.LIGHT : ThemeModeSetting.DARK);
             report.accept("Mode: " + modeLabel(theme));
         });
-        Text pickerLabel = new Text(app, "Theme");
+        TextRenderable pickerLabel = new TextRenderable(app, "Theme");
         restyles.add(c -> pickerLabel.fg(c.mutedForeground()));
-        View pickerRow = new View(app).row().gap(2).alignItems(Align.CENTER)
+        BoxRenderable pickerRow = new BoxRenderable(app).row().gap(2).alignItems(Align.CENTER)
                 .children(pickerLabel, themePicker, lightSwitch);
 
-        View header = new View(app).column().children(titleRow, pickerRow);
+        BoxRenderable header = new BoxRenderable(app).column().children(titleRow, pickerRow);
 
         // ---- tabs ----------------------------------------------------------------------------------------------
         Tabs.Root tabs = ui.tabs(app, List.of(
@@ -112,7 +112,7 @@ public final class TuiPartsExample {
         tabs.onValueChange((value, details) -> report.accept("Tab: " + value));
 
         // ---- dialog --------------------------------------------------------------------------------------------
-        View dialogBody = new View(app).column().gap(1).children(
+        BoxRenderable dialogBody = new BoxRenderable(app).column().gap(1).children(
                 ui.checkbox(app, "Don't ask again", false, (checked, d) -> report.accept("Don't ask again: " + checked)),
                 ui.button(app, "Deploy", Recipes.Variant.PRIMARY, details -> report.accept("Deployed!")));
         Recipes.DialogHandle dialog = ui.dialog(app, "Open dialog", DIALOG_TITLE,
@@ -122,11 +122,11 @@ public final class TuiPartsExample {
         dialog.root().onOpenChange((open, details) ->
                 report.accept(open ? "Dialog opened" : "Dialog closed (" + details.reason() + ")"));
 
-        Text footer = new Text(app, "Tab: focus · Enter/Space: press · t: theme · Esc: close dialog · q: quit");
+        TextRenderable footer = new TextRenderable(app, "Tab: focus · Enter/Space: press · t: theme · Esc: close dialog · q: quit");
         restyles.add(c -> footer.fg(c.mutedForeground()));
-        View bottom = new View(app).column().children(status, footer);
+        BoxRenderable bottom = new BoxRenderable(app).column().children(status, footer);
 
-        View main = new View(app).column().grow(1).padding(0, 1).gap(1)
+        BoxRenderable main = new BoxRenderable(app).column().grow(1).padding(0, 1).gap(1)
                 .children(header, tabs, dialog.root(), bottom);
         // The portal floats over everything, so it mounts on the app root, last.
         root.add(main, dialog.portal());
@@ -168,20 +168,20 @@ public final class TuiPartsExample {
 
     // ---- panels -------------------------------------------------------------------------------------------------
 
-    private static View controlsPanel(App app, Recipes ui, Consumer<String> report) {
-        View buttons = new View(app).row().gap(1).children(
+    private static BoxRenderable controlsPanel(App app, Recipes ui, Consumer<String> report) {
+        BoxRenderable buttons = new BoxRenderable(app).row().gap(1).children(
                 ui.button(app, "Primary", Recipes.Variant.PRIMARY, d -> report.accept("Pressed Primary")),
                 ui.button(app, "Secondary", Recipes.Variant.SECONDARY, d -> report.accept("Pressed Secondary")),
                 ui.button(app, "Outline", Recipes.Variant.OUTLINE, d -> report.accept("Pressed Outline")),
                 ui.button(app, "Destructive", Recipes.Variant.DESTRUCTIVE, d -> report.accept("Pressed Destructive")));
 
-        View toggles = new View(app).column().children(
+        BoxRenderable toggles = new BoxRenderable(app).column().children(
                 ui.checkbox(app, "Accept terms", false,
                         (checked, d) -> report.accept("Terms accepted: " + checked)),
                 ui.switchControl(app, "Notifications", true,
                         (checked, d) -> report.accept("Notifications: " + checked)));
 
-        View groups = new View(app).row().gap(4).children(
+        BoxRenderable groups = new BoxRenderable(app).row().gap(4).children(
                 ui.checkboxGroup(app,
                         List.of(new Item("email", "Email"), new Item("sms", "SMS"), new Item("push", "Push"),
                                 new Item("fax", "Fax", true)),
@@ -193,31 +193,31 @@ public final class TuiPartsExample {
                         List.of(new Item("b", "Bold"), new Item("i", "Italic"), new Item("u", "Underline")),
                         List.of("b"), true, Orientation.HORIZONTAL, values -> report.accept("Format: " + values)));
 
-        return new View(app).column().gap(1).children(buttons, toggles, groups);
+        return new BoxRenderable(app).column().gap(1).children(buttons, toggles, groups);
     }
 
-    private static View inputsPanel(App app, Recipes ui, Consumer<String> report) {
+    private static BoxRenderable inputsPanel(App app, Recipes ui, Consumer<String> report) {
         var name = ui.input(app, "Project name", null).width(32);
         name.onSubmit((cx, value) -> report.accept("Project: " + value));
         var notes = ui.textarea(app, "Release notes…", null).width(48);
-        return new View(app).column().gap(1).children(
+        return new BoxRenderable(app).column().gap(1).children(
                 ui.slider(app, "Volume", 0, 100, 40, 5, value -> report.accept("Volume: " + Decimals.format(value))),
                 ui.numberField(app, "Replicas", 1.0, 10.0, 3, 1, value -> report.accept("Replicas: " + value)),
                 name,
                 notes);
     }
 
-    private static View disclosurePanel(App app, Recipes ui, List<Consumer<Tokens.Colors>> restyles) {
-        Text details = new Text(app, "Collapsibles show and hide one region of content.");
-        Text one = new Text(app, "Primitives are unstyled, accessible building blocks.");
-        Text two = new Text(app, "Recipes style primitives with the active theme's tokens.");
-        Text three = new Text(app, "A ThemeStore resolves base, theme, mode, and overrides.");
+    private static BoxRenderable disclosurePanel(App app, Recipes ui, List<Consumer<Tokens.Colors>> restyles) {
+        TextRenderable details = new TextRenderable(app, "Collapsibles show and hide one region of content.");
+        TextRenderable one = new TextRenderable(app, "Primitives are unstyled, accessible building blocks.");
+        TextRenderable two = new TextRenderable(app, "Recipes style primitives with the active theme's tokens.");
+        TextRenderable three = new TextRenderable(app, "A ThemeStore resolves base, theme, mode, and overrides.");
         restyles.add(c -> List.of(details, one, two, three).forEach(text -> text.fg(c.foreground())));
         Collapsible.Root collapsible = ui.collapsible(app, "What is a collapsible?", details, true);
         Accordion.Root accordion = ui.accordion(app, List.of(
                 new AccordionSection("primitives", "Primitives", one),
                 new AccordionSection("recipes", "Recipes", two),
                 new AccordionSection("themes", "Themes", three)), List.of("recipes"), false);
-        return new View(app).column().gap(1).children(collapsible, accordion);
+        return new BoxRenderable(app).column().gap(1).children(collapsible, accordion);
     }
 }

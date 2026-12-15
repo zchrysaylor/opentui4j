@@ -4,7 +4,7 @@ import io.opentui.app.App;
 import io.opentui.parts.Orientation;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.RovingCollection;
-import io.opentui.parts.RovingGroupView;
+import io.opentui.parts.RovingGroupBox;
 import io.opentui.parts.Store;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -15,7 +15,7 @@ import java.util.function.Consumer;
  * the checked item (or the first enabled one); every arrow key, Home, and End move focus and select, skipping disabled
  * and hidden items.
  */
-public class RadioGroup extends RovingGroupView {
+public class RadioGroup extends RovingGroupBox<RadioGroup> {
 
     /** Observable group state; {@code value} is the checked item's value, or {@code null}. */
     public record RadioGroupState(String value, boolean disabled, Orientation orientation) {

@@ -2,7 +2,7 @@ package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
 import io.opentui.app.Cx;
-import io.opentui.parts.PartView;
+import io.opentui.parts.PartBox;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.Pressable;
 import io.opentui.parts.Store;
@@ -56,14 +56,19 @@ public final class Collapsible {
             }
         }
 
-        /** Sets a controlled open state; {@code null} releases control. */
+        /** Sets a controlled open state; {@code null} or {@link #release()} releases control. */
         public void setOpen(Boolean open) {
             if (open == null) {
-                controlled = false;
+                release();
                 return;
             }
             controlled = true;
             update(new CollapsibleState(open, state().disabled()));
+        }
+
+        /** Releases controlled ownership so the store manages its own open state again. */
+        public void release() {
+            controlled = false;
         }
 
         public void setDisabled(boolean disabled) {
@@ -76,7 +81,7 @@ public final class Collapsible {
     }
 
     /** The ownership boundary: it holds the store its trigger and panel share. */
-    public static class Root extends PartView {
+    public static class Root extends PartBox<Root> {
         private final CollapsibleStore store;
 
         public Root(App app) {
@@ -163,7 +168,7 @@ public final class Collapsible {
     }
 
     /** Visible exactly while the collapsible is open. */
-    public static class Panel extends PartView {
+    public static class Panel extends PartBox<Panel> {
         private final CollapsibleStore store;
 
         public Panel(App app, Root root) {

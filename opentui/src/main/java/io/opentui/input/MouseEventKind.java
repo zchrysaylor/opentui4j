@@ -10,6 +10,10 @@ public enum MouseEventKind {
     MOVE,
     /** Motion with a pressed button. */
     DRAG,
+    /** Sent to a captured renderable when a drag ends on button release. */
+    DRAG_END,
+    /** Sent to the renderable under the pointer when a drag ends on button release. */
+    DROP,
     SCROLL_UP,
     SCROLL_DOWN,
     SCROLL_LEFT,

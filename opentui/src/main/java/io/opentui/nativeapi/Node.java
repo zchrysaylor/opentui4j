@@ -16,6 +16,7 @@ import io.opentui.sys.OpenTuiStructs.OtSceneHooks;
 import io.opentui.sys.OpenTuiStructs.OtSceneLayout;
 import io.opentui.sys.OpenTuiStructs.OtScenePaintOptions;
 import io.opentui.sys.OpenTuiStructs.OtSceneScrollBarOptions;
+import io.opentui.sys.OpenTuiStructs.OtSceneScrollBarState;
 import io.opentui.sys.OpenTuiStructs.OtSceneScrollOptions;
 import io.opentui.sys.OpenTuiStructs.OtSceneScrollState;
 import io.opentui.sys.OpenTuiStructs.OtSceneSliderOptions;
@@ -57,6 +58,8 @@ public final class Node extends NativeResource {
     private Rect cachedPaintLayout;
     private long cachedYogaRev = -1;
     private Rect cachedYogaLayout;
+    private long cachedContentRev = -1;
+    private Rect cachedContentLayout;
 
     private Node(Session session, MemorySegment handle, NodeKind kind, int num) {
         super(session.context(), handle);
@@ -231,6 +234,7 @@ public final class Node extends NativeResource {
             case PUBLIC -> rev == cachedPublicRev ? cachedPublicLayout : null;
             case PAINT -> rev == cachedPaintRev ? cachedPaintLayout : null;
             case YOGA -> rev == cachedYogaRev ? cachedYogaLayout : null;
+            case CONTENT -> rev == cachedContentRev ? cachedContentLayout : null;
         };
     }
 
@@ -250,6 +254,10 @@ public final class Node extends NativeResource {
             case YOGA -> {
                 cachedYogaRev = rev;
                 cachedYogaLayout = rect;
+            }
+            case CONTENT -> {
+                cachedContentRev = rev;
+                cachedContentLayout = rect;
             }
         }
     }
@@ -784,6 +792,64 @@ public final class Node extends NativeResource {
         }
     }
 
+    /**
+     * Submits a scroll request ({@code OT_SCENE_SCROLL_REQUEST_INTO_VIEW}, {@code ANCHOR}, or {@code LAYOUT}) for a
+     * descendant {@code target} (or {@code null} to clear an anchor / request layout).
+     */
+    public ScrollState scrollRequest(int kind, Node target, int align, int inset) {
+        if (!ScrollRequestKind.isValid(kind)) {
+            throw new IllegalArgumentException("invalid scroll request kind: " + kind);
+        }
+        if (kind == OpenTuiConstants.OT_SCENE_SCROLL_REQUEST_INTO_VIEW) {
+            Objects.requireNonNull(target, "target");
+            if (!ScrollAlign.isValid(align)) {
+                throw new IllegalArgumentException("invalid scroll align: " + align);
+            }
+            if (inset < 0) {
+                throw new IllegalArgumentException("scroll inset must be non-negative: " + inset);
+            }
+        } else {
+            if (align != 0 || inset != 0) {
+                throw new IllegalArgumentException("align and inset must be 0 for ANCHOR and LAYOUT requests");
+            }
+            if (kind == OpenTuiConstants.OT_SCENE_SCROLL_REQUEST_LAYOUT && target != null) {
+                throw new IllegalArgumentException("target must be null for LAYOUT scroll requests");
+            }
+        }
+        session.flushStaged();
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        MemorySegment targetHandle = target == null ? MemorySegment.NULL : target.h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtSceneScrollState.allocate(scratch);
+            OpenTuiException.check("ot_scene_scroll_request",
+                    OpenTuiSymbols.ot_scene_scroll_request(ctx, h, kind, targetHandle, align, inset, raw));
+            session.bumpLayoutRevision();
+            return readScroll(raw);
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
+    /** Scrolls to bring descendant {@code target} into view using the given alignment and non-negative inset. */
+    public ScrollState scrollIntoView(Node target, ScrollAlign align, int inset) {
+        Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(align, "align");
+        return scrollRequest(OpenTuiConstants.OT_SCENE_SCROLL_REQUEST_INTO_VIEW, target, align.raw(), inset);
+    }
+
+    /** Anchors the scroll viewport to descendant {@code target}, or clears the anchor with {@code null}. */
+    public ScrollState scrollAnchor(Node target) {
+        return scrollRequest(OpenTuiConstants.OT_SCENE_SCROLL_REQUEST_ANCHOR, target, 0, 0);
+    }
+
+    /** Requests a layout-driven scroll adjustment on the next frame. */
+    public ScrollState requestLayoutScroll() {
+        return scrollRequest(OpenTuiConstants.OT_SCENE_SCROLL_REQUEST_LAYOUT, null, 0, 0);
+    }
+
     public ScrollState scrollState() {
         session.flushStaged();
         MemorySegment ctx = ctx();
@@ -806,13 +872,28 @@ public final class Node extends NativeResource {
             content[i] = raw.get(Native.F64, OtSceneScrollState.CONTENT_OFFSET + 8L * i);
             viewport[i] = raw.get(Native.F64, OtSceneScrollState.VIEWPORT_OFFSET + 8L * i);
         }
+        ScrollBarState horizontal = readScrollBar(OtSceneScrollState.barsAt(raw, 0));
+        ScrollBarState vertical = readScrollBar(OtSceneScrollState.barsAt(raw, 1));
         return new ScrollState(raw.get(Native.U32, OtSceneScrollState.STUCK_OFFSET) != 0,
                 raw.get(Native.U32, OtSceneScrollState.CHANGES_OFFSET),
                 raw.get(Native.U64, OtSceneScrollState.GENERATION_OFFSET),
                 raw.get(Native.F64, OtSceneScrollState.OFFSET_OFFSET),
                 raw.get(Native.F64, OtSceneScrollState.OFFSET_OFFSET + 8),
                 raw.get(Native.F64, OtSceneScrollState.MAX_OFFSET),
-                raw.get(Native.F64, OtSceneScrollState.MAX_OFFSET + 8), content, viewport);
+                raw.get(Native.F64, OtSceneScrollState.MAX_OFFSET + 8), content, viewport, horizontal, vertical);
+    }
+
+    private static ScrollBarState readScrollBar(MemorySegment bar) {
+        double[] track = new double[4];
+        double[] startArrow = new double[4];
+        double[] endArrow = new double[4];
+        for (int i = 0; i < 4; i++) {
+            track[i] = OtSceneScrollBarState.trackAt(bar, i);
+            startArrow[i] = OtSceneScrollBarState.startArrowAt(bar, i);
+            endArrow[i] = OtSceneScrollBarState.endArrowAt(bar, i);
+        }
+        return new ScrollBarState(OtSceneScrollBarState.visible(bar) != 0, track, startArrow, endArrow,
+                OtSceneScrollBarState.thumbStart(bar), OtSceneScrollBarState.thumbSize(bar));
     }
 
     // ---- bound views -------------------------------------------------------------------------------------------------

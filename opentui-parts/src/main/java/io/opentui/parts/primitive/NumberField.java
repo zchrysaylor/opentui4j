@@ -9,11 +9,11 @@ import io.opentui.input.MouseEvent;
 import io.opentui.parts.Cleanups;
 import io.opentui.parts.Decimals;
 import io.opentui.parts.Keys;
-import io.opentui.parts.PartView;
+import io.opentui.parts.PartBox;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.Pressable;
 import io.opentui.parts.Store;
-import io.opentui.widget.Input;
+import io.opentui.renderable.InputRenderable;
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 
 /**
  * A numeric field, as tuiparts' {@code @tuiparts/core/number-field}: {@link Root} owns a {@link NumberFieldStore};
- * {@link InputField} edits a draft (committed, clamped, and reformatted on Enter or blur) and steps with Up / Down
+ * {@link Input} edits a draft (committed, clamped, and reformatted on Enter or blur) and steps with Up / Down
  * (Shift or Page Up / Page Down for the large step) and Home / End to finite bounds; {@link Increment} and
  * {@link Decrement} step on press; {@link ScrubArea} changes the value by one step per cell of horizontal drag.
  * Arithmetic is decimal-safe.
@@ -392,7 +392,7 @@ public final class NumberField {
     }
 
     /** The field's ownership boundary. */
-    public static class Root extends PartView {
+    public static class Root extends PartBox<Root> {
         private final NumberFieldStore store;
 
         public Root(App app) {
@@ -443,16 +443,15 @@ public final class NumberField {
         }
     }
 
-    /** The editable draft: an {@link Input} kept in step with the store. */
-    public static class InputField extends Input {
+    /** The editable draft: an {@link io.opentui.parts.primitive.Input} kept in step with the store. */
+    public static class Input extends io.opentui.parts.primitive.Input {
         private final NumberFieldStore store;
-        private final Cleanups cleanups = new Cleanups();
 
-        public InputField(App app, Root root) {
+        public Input(App app, Root root) {
             this(app, root.store());
         }
 
-        public InputField(App app, NumberFieldStore store) {
+        public Input(App app, NumberFieldStore store) {
             super(app);
             this.store = Objects.requireNonNull(store, "store");
             super.value(store.state().draft());
@@ -461,7 +460,7 @@ public final class NumberField {
                     super.value(store.state().draft());
                 }
             });
-            cleanups.add(store.subscribe(state -> sync()));
+            addCleanup(store.subscribe(state -> sync()));
             sync();
         }
 
@@ -476,10 +475,6 @@ public final class NumberField {
             if (isDisabled() != s.disabled()) {
                 super.disabled(s.disabled());
             }
-            if (s.disabled() && isFocused()) {
-                app().blur();
-            }
-            focusable(!s.disabled());
         }
 
         public NumberFieldStore store() {
@@ -491,16 +486,14 @@ public final class NumberField {
         }
 
         @Override
-        public InputField focus() {
-            if (!store.state().disabled()) {
-                super.focus();
-            }
+        public Input focus() {
+            super.focus();
             return this;
         }
 
         @Override
         protected boolean handleKey(Cx cx, KeyEvent key) {
-            if (store.state().disabled()) {
+            if (isDisabled()) {
                 return false;
             }
             if (store.stepByKey(key)) {
@@ -518,7 +511,7 @@ public final class NumberField {
 
         @Override
         protected boolean handlePaste(Cx cx, String text) {
-            if (store.state().disabled() || store.state().readOnly()) {
+            if (isDisabled() || store.state().readOnly()) {
                 return false;
             }
             return super.handlePaste(cx, text);
@@ -532,11 +525,16 @@ public final class NumberField {
                 store.commitInput();
             }
         }
+    }
 
-        @Override
-        protected void onDestroy() {
-            cleanups.run();
-            super.onDestroy();
+    /** Backwards-compatible alias for {@link Input}. */
+    public static class InputField extends Input {
+        public InputField(App app, Root root) {
+            super(app, root);
+        }
+
+        public InputField(App app, NumberFieldStore store) {
+            super(app, store);
         }
     }
 
@@ -598,7 +596,7 @@ public final class NumberField {
     }
 
     /** Changes the value by one step per cell of horizontal primary-button drag. */
-    public static class ScrubArea extends PartView {
+    public static class ScrubArea extends PartBox<ScrubArea> {
         private final NumberFieldStore store;
         private int originX;
 

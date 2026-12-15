@@ -13,6 +13,10 @@ public record CursorUpdate(CursorPosition position, CursorStyle style, Boolean b
         MousePointer mousePointer) {
     public static final CursorUpdate NONE = new CursorUpdate(null, null, null, null, null);
 
+    /**
+     * Positions the terminal cursor at 1-based coordinates {@code (x, y)} (native code clamps values below 1 to 1 and
+     * rejects values above 65536).
+     */
     public static CursorUpdate at(int x, int y, boolean visible) {
         return NONE.withPosition(new CursorPosition(x, y, visible));
     }

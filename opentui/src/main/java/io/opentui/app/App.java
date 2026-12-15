@@ -3,20 +3,26 @@ package io.opentui.app;
 import io.opentui.host.Host;
 import io.opentui.input.Event;
 import io.opentui.input.KeyEvent;
+import io.opentui.input.KeyEventKind;
 import io.opentui.input.Modifiers;
 import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
 import io.opentui.input.MouseEventKind;
 import io.opentui.layout.Rect;
+import io.opentui.nativeapi.Capabilities;
 import io.opentui.nativeapi.CapabilityFlags;
 import io.opentui.nativeapi.Capture;
 import io.opentui.nativeapi.ClipboardOutcome;
 import io.opentui.nativeapi.ClipboardSelection;
 import io.opentui.nativeapi.ClipboardService;
 import io.opentui.nativeapi.Context;
+import io.opentui.nativeapi.CursorStyle;
+import io.opentui.nativeapi.CursorUpdate;
 import io.opentui.nativeapi.Draft;
 import io.opentui.nativeapi.FrameOptions;
 import io.opentui.nativeapi.HostRequest;
+import io.opentui.nativeapi.MousePointer;
+import io.opentui.nativeapi.MouseTracking;
 import io.opentui.nativeapi.OutputTicket;
 import io.opentui.nativeapi.PaintSlot;
 import io.opentui.nativeapi.PumpResult;
@@ -29,14 +35,15 @@ import io.opentui.nativeapi.WidthMethod;
 import io.opentui.post.ColorMatrix;
 import io.opentui.post.Filter;
 import io.opentui.split.SplitFooter;
+import io.opentui.style.Color;
 import io.opentui.term.StderrCapture;
 import io.opentui.term.Terminal;
 import io.opentui.term.TerminalSize;
 import io.opentui.theme.Theme;
 import io.opentui.theme.ThemeMode;
-import io.opentui.widget.Painter;
-import io.opentui.widget.View;
-import io.opentui.widget.Widget;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.Painter;
+import io.opentui.renderable.Renderable;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -49,7 +56,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -62,21 +71,33 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * An OpenTUI application: a native Session with a retained widget tree under {@link #root()}, focus, hover, and
+ * An OpenTUI application: a native Session with a retained renderable tree under {@link #root()}, focus, hover, and
  * pointer capture, event dispatch, timers, ticks, post-processing filters, and the event loop.
  *
  * <p>{@link #create(AppOptions)} makes an app for the process's terminal, which {@link #run()} takes over.
  * {@link #headless(int, int, AppOptions)} makes one without a terminal, driven by {@link #dispatch(Event)} and
  * {@link #renderCapture()}, with a manual clock that {@link #advanceTime(Duration)} moves: tests run the same engine.
  *
- * <p>An app and its widgets belong to the thread that created it. Other threads use {@link #proxy()}.
+ * <p>An app and its renderables belong to the thread that created it. Other threads use {@link #proxy()}.
  */
 public final class App implements AutoCloseable {
 
-    /** Called when the screen changes size. */
+    /** Called when the screen or a renderable changes size. */
     @FunctionalInterface
     public interface ResizeHandler {
         void onResize(Cx cx, int width, int height);
+    }
+
+    /** Called when the root layout solves during a frame. */
+    @FunctionalInterface
+    public interface LayoutChangeHandler {
+        void onLayoutChange(Cx cx, int width, int height);
+    }
+
+    /** Called when keyboard focus moves between renderables (either may be {@code null}). */
+    @FunctionalInterface
+    public interface FocusChangeHandler {
+        void onFocusChange(Cx cx, Renderable<?> previous, Renderable<?> current);
     }
 
     private static final int TURN_WORK_MAX = 4096;
@@ -91,7 +112,7 @@ public final class App implements AutoCloseable {
     private record FinishedClipboard(BiConsumer<Cx, ClipboardOutcome> onDone, ClipboardOutcome outcome) {}
 
     private static final class TextSelection {
-        final Widget<?> anchor;
+        final Renderable<?> anchor;
         final int anchorOffsetX;
         final int anchorOffsetY;
         final int anchorScreenX;
@@ -101,10 +122,10 @@ public final class App implements AutoCloseable {
         final SelectionUnit unit;
         boolean dragging;
         boolean start;
-        final List<Widget<?>> containers = new ArrayList<>();
-        List<Widget<?>> touched = List.of();
+        final List<Renderable<?>> containers = new ArrayList<>();
+        List<Renderable<?>> touched = List.of();
 
-        TextSelection(Widget<?> anchor, int anchorX, int anchorY, SelectionUnit unit, Widget<?> container) {
+        TextSelection(Renderable<?> anchor, int anchorX, int anchorY, SelectionUnit unit, Renderable<?> container) {
             this.anchor = anchor;
             Rect rect = anchor.layout();
             this.anchorOffsetX = anchorX - rect.x();
@@ -155,18 +176,20 @@ public final class App implements AutoCloseable {
     private Host host;
     private Theme theme;
     private ThemeMode detectedThemeMode;
-    private final View root;
+    private final BoxRenderable root;
 
-    private final Map<Integer, Widget<?>> registry = new HashMap<>();
+    private final Map<Integer, Renderable<?>> registry = new HashMap<>();
+    private final Map<Class<?>, Object> attachments = new HashMap<>();
     private int nextNum = 1;
-    private Widget<?> focused;
-    private List<Widget<?>> hovered = List.of();
-    private Widget<?> mouseCapture;
+    private Renderable<?> focused;
+    private List<Renderable<?>> hovered = List.of();
+    private Renderable<?> mouseCapture;
+    private boolean mouseDragged;
     private TextSelection selection;
     private long lastClickNs = Long.MIN_VALUE;
     private int lastClickX;
     private int lastClickY;
-    private int lastClickWidget;
+    private int lastClickRenderable;
     private int lastClickCount;
 
     private ClipboardService clipboardService;
@@ -179,20 +202,26 @@ public final class App implements AutoCloseable {
     private final Handlers<KeyEvent> keyCapture = new Handlers<>();
     private final Handlers<KeyEvent> keyHandlers = new Handlers<>();
     private final Handlers<MouseEvent> mouseHandlers = new Handlers<>();
+    private final Handlers<String> pasteCapture = new Handlers<>();
     private final Handlers<String> pasteHandlers = new Handlers<>();
+    private final Handlers<Renderable<?>[]> focusChangeHandlers = new Handlers<>();
     private final Handlers<String> selectionHandlers = new Handlers<>();
     private final Handlers<String> stderrHandlers = new Handlers<>();
     private final Handlers<int[]> resizeHandlers = new Handlers<>();
+    private final Handlers<int[]> layoutChangeHandlers = new Handlers<>();
     private final Handlers<Boolean> terminalFocusHandlers = new Handlers<>();
+    private final Handlers<ThemeMode> themeModeHandlers = new Handlers<>();
     private final Handlers<Tick> tickHandlers = new Handlers<>();
 
     /** Armed timers in the order they were set, which breaks ties between equal deadlines. */
     private final List<Timer> timers = new ArrayList<>();
     private final ArrayDeque<Consumer<Cx>> deferred = new ArrayDeque<>();
     private final AppProxy proxy = new AppProxy();
+    private final Set<CompletableFuture<?>> pendingSpawns = ConcurrentHashMap.newKeySet();
     /** Runs {@link #spawn} tasks, one virtual thread each; created on first use, shut down by {@link #close()}. */
     private ExecutorService spawner;
     private final Map<Filter, Long> filters = new LinkedHashMap<>();
+    private final List<CompletableFuture<Void>> idleWaiters = new ArrayList<>();
 
     private final long startNs = System.nanoTime();
     private boolean manualClock;
@@ -201,12 +230,19 @@ public final class App implements AutoCloseable {
 
     private int width;
     private int height;
+    private int maxFps;
+    private int liveRequests;
     private boolean dirty = true;
     private boolean quit;
     private boolean suspendRequested;
-    private Consumer<Cx> pendingRelease;
+    private final ArrayDeque<Consumer<Cx>> pendingReleases = new ArrayDeque<>();
+    private boolean running;
     private boolean closed;
+    private boolean cursorHidden;
+    private CursorUpdate explicitCursor;
     private boolean inFrame;
+    private boolean draining;
+    private int destroyDepth;
     private int dispatchDepth;
     private long frameNumber;
     private long tickFrame;
@@ -217,6 +253,7 @@ public final class App implements AutoCloseable {
 
     private App(AppOptions options, Session session, boolean headless, boolean ownsContext, ThemeMode detectedMode) {
         this.options = Objects.requireNonNull(options, "options");
+        this.maxFps = Math.max(1, options.maxFps());
         this.session = session;
         this.context = session.context();
         this.headless = headless;
@@ -232,7 +269,7 @@ public final class App implements AutoCloseable {
         var renderer = session.rendererState();
         this.width = renderer.width();
         this.height = renderer.height();
-        this.root = View.createRoot(this);
+        this.root = BoxRenderable.createRoot(this);
     }
 
     // ---- creation ----------------------------------------------------------------------------------------------------
@@ -264,7 +301,7 @@ public final class App implements AutoCloseable {
 
     /**
      * An app without a terminal, with a screen of {@code width} by {@code height} cells (zero counts as one) and a
-     * manual clock starting at zero. Frames are painted with {@link #renderCapture()}; input comes from
+     * manual clock starting at {@code 1 ns}. Frames are painted with {@link #renderCapture()}; input comes from
      * {@link #dispatch(Event)}.
      */
     public static App headless(int width, int height, AppOptions options) {
@@ -337,10 +374,11 @@ public final class App implements AutoCloseable {
     /**
      * Applies a detected terminal color-scheme mode: when {@link AppOptions#lightTheme()} is configured and no custom
      * theme was set via {@link #setTheme(Theme)}, switches between {@link AppOptions#lightTheme()} and
-     * {@link AppOptions#theme()}.
+     * {@link AppOptions#theme()}, and notifies {@link #onThemeModeChange(BiConsumer)} listeners.
      */
     public void applyThemeMode(ThemeMode mode) {
         Objects.requireNonNull(mode, "mode");
+        boolean modeChanged = this.detectedThemeMode != mode;
         this.detectedThemeMode = mode;
         if (options.lightTheme() != null && (theme == options.theme() || theme == options.lightTheme())) {
             Theme next = mode == ThemeMode.LIGHT ? options.lightTheme() : options.theme();
@@ -349,6 +387,9 @@ public final class App implements AutoCloseable {
                 syncSelectionColors();
                 requestRender();
             }
+        }
+        if (modeChanged && !themeModeHandlers.isEmpty()) {
+            themeModeHandlers.emit(new Cx(this), mode);
         }
     }
 
@@ -384,7 +425,7 @@ public final class App implements AutoCloseable {
     }
 
     /** The root container, which fills the screen. */
-    public View root() {
+    public BoxRenderable root() {
         return root;
     }
 
@@ -400,6 +441,33 @@ public final class App implements AutoCloseable {
         return new TerminalSize(width, height);
     }
 
+    /** Detected terminal capabilities from the native session. */
+    public Capabilities capabilities() {
+        return session.capabilities();
+    }
+
+    /** Queries the terminal's pixel resolution asynchronously (response updates native capabilities). */
+    public void queryPixelResolution() {
+        if (!session.isClosed()) {
+            session.queryPixelResolution();
+        }
+    }
+
+    /** Queries the terminal's theme/palette colors asynchronously. */
+    public void queryThemeColors() {
+        if (!session.isClosed()) {
+            session.queryThemeColors();
+        }
+    }
+
+    /** Switches terminal mouse tracking mode at runtime. */
+    public void setMouseTracking(MouseTracking mode) {
+        Objects.requireNonNull(mode, "mode");
+        if (!session.isClosed()) {
+            session.setMouseTracking(mode);
+        }
+    }
+
     /** How the terminal measures character widths, as native code detected it. */
     public WidthMethod widthMethod() {
         try {
@@ -408,6 +476,31 @@ public final class App implements AutoCloseable {
         } catch (RuntimeException error) {
             return WidthMethod.UNICODE;
         }
+    }
+
+    /**
+     * Returns the per-app attachment for {@code key}, creating it once with {@code factory} if absent.
+     * Any {@link AutoCloseable} attachment is closed when the app closes.
+     */
+    @SuppressWarnings("unchecked")
+    public <T> T attachment(Class<T> key, Function<App, T> factory) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(factory, "factory");
+        return (T) attachments.computeIfAbsent(key, ignored -> Objects.requireNonNull(factory.apply(this), "attachment"));
+    }
+
+    /** Returns the per-app attachment for {@code key} if present, without creating one. */
+    @SuppressWarnings("unchecked")
+    public <T> Optional<T> findAttachment(Class<T> key) {
+        Objects.requireNonNull(key, "key");
+        return Optional.ofNullable((T) attachments.get(key));
+    }
+
+    /** Removes the per-app attachment for {@code key}, returning the previous value or {@code null}. */
+    @SuppressWarnings("unchecked")
+    public <T> T removeAttachment(Class<T> key) {
+        Objects.requireNonNull(key, "key");
+        return (T) attachments.remove(key);
     }
 
     /** Frames painted so far. */
@@ -449,6 +542,8 @@ public final class App implements AutoCloseable {
         Objects.requireNonNull(onSuccess, "onSuccess");
         checkOpen();
         CompletableFuture<T> future = new CompletableFuture<>();
+        pendingSpawns.add(future);
+        future.whenComplete((ignored, error) -> pendingSpawns.remove(future));
         try {
             spawner().execute(() -> runSpawned(backgroundTask, onSuccess, onError, future));
         } catch (RejectedExecutionException closing) {
@@ -537,49 +632,158 @@ public final class App implements AutoCloseable {
         }
     }
 
-    // ---- widget registry (used by widgets) -----------------------------------------------------------------------------
+    /**
+     * Suppresses or restores the terminal cursor across the app (including any focused {@code EditBufferRenderable}),
+     * useful while a modal or full-screen overlay covers an active editor without blurring it.
+     */
+    public void setCursorHidden(boolean hidden) {
+        if (this.cursorHidden == hidden) {
+            return;
+        }
+        this.cursorHidden = hidden;
+        if (focused != null && !focused.isDestroyed()) {
+            focused.syncCursor();
+        }
+        if (hidden) {
+            applyCursorUpdate(CursorUpdate.at(0, 0, false));
+        } else if (explicitCursor != null) {
+            applyCursorUpdate(explicitCursor);
+        }
+        requestRender();
+    }
 
-    /** A new node number for a widget. Used by {@link Widget}'s constructor. */
+    /** Whether app-wide cursor hiding is active. */
+    public boolean isCursorHidden() {
+        return cursorHidden;
+    }
+
+    /** Positions the terminal cursor using 1-based cell coordinates (native code clamps values below 1 to 1). */
+    public void setCursorPosition(int x, int y, boolean visible) {
+        CursorUpdate update = CursorUpdate.at(x, y, visible);
+        explicitCursor = mergeExplicitCursor(update);
+        if (!cursorHidden) {
+            applyCursorUpdate(update);
+        }
+        requestRender();
+    }
+
+    /** Sets the terminal cursor shape and blink state. */
+    public void setCursorStyle(CursorStyle style, boolean blinking) {
+        Objects.requireNonNull(style, "style");
+        CursorUpdate update = CursorUpdate.NONE.withStyle(style).withBlinking(blinking);
+        explicitCursor = mergeExplicitCursor(update);
+        if (!cursorHidden) {
+            applyCursorUpdate(update);
+        }
+        requestRender();
+    }
+
+    /** Sets the terminal cursor color. */
+    public void setCursorColor(Color color) {
+        Objects.requireNonNull(color, "color");
+        CursorUpdate update = CursorUpdate.NONE.withColor(color);
+        explicitCursor = mergeExplicitCursor(update);
+        if (!cursorHidden) {
+            applyCursorUpdate(update);
+        }
+        requestRender();
+    }
+
+    /** Sets the terminal mouse pointer shape. */
+    public void setMousePointer(MousePointer pointer) {
+        Objects.requireNonNull(pointer, "pointer");
+        CursorUpdate update = CursorUpdate.NONE.withMousePointer(pointer);
+        explicitCursor = mergeExplicitCursor(update);
+        applyCursorUpdate(update);
+        requestRender();
+    }
+
+    private CursorUpdate mergeExplicitCursor(CursorUpdate patch) {
+        if (explicitCursor == null) {
+            return patch;
+        }
+        return new CursorUpdate(
+                patch.position() != null ? patch.position() : explicitCursor.position(),
+                patch.style() != null ? patch.style() : explicitCursor.style(),
+                patch.blinking() != null ? patch.blinking() : explicitCursor.blinking(),
+                patch.color() != null ? patch.color() : explicitCursor.color(),
+                patch.mousePointer() != null ? patch.mousePointer() : explicitCursor.mousePointer());
+    }
+
+    private void applyCursorUpdate(CursorUpdate update) {
+        if (session.isClosed()) {
+            return;
+        }
+        if (inFrame) {
+            defer(cx -> {
+                if (!closed && !session.isClosed()) {
+                    session.setCursor(update);
+                }
+            });
+        } else {
+            session.setCursor(update);
+        }
+    }
+
+    // ---- renderable registry (used by renderables) -------------------------------------------------------------------
+
+    /** A new node number for a renderable. Used by {@link Renderable}'s constructor. */
     public int allocateNum() {
         checkOpen();
         return nextNum++;
     }
 
-    /** Makes a widget findable by its node number for hit tests. Used by {@link Widget}'s constructor. */
-    public void register(Widget<?> widget) {
-        if (widget.app() != this) {
-            throw new IllegalArgumentException("the widget belongs to another app");
+    /** Makes a renderable findable by its node number for hit tests. Used by {@link Renderable}'s constructor. */
+    public void register(Renderable<?> renderable) {
+        if (renderable.app() != this) {
+            throw new IllegalArgumentException("the renderable belongs to another app");
         }
-        registry.put(widget.num(), widget);
+        registry.put(renderable.num(), renderable);
     }
 
-    /** Forgets a destroyed widget. */
-    public void unregister(Widget<?> widget) {
-        registry.remove(widget.num(), widget);
-        hovered = hovered.stream().filter(w -> w != widget).toList();
-        if (mouseCapture == widget) {
+    /** Forgets a destroyed renderable. */
+    public void unregister(Renderable<?> renderable) {
+        registry.remove(renderable.num(), renderable);
+        hovered = hovered.stream().filter(w -> w != renderable).toList();
+        if (mouseCapture == renderable) {
             mouseCapture = null;
         }
-        if (focused == widget) {
+        if (focused == renderable) {
             focused = null;
         }
-        selectionSubtreeRemoved(widget);
+        selectionSubtreeRemoved(renderable);
     }
 
-    /** The live widget with node number {@code num}, or {@code null}. */
-    public Widget<?> lookup(int num) {
+    /** The live renderable with node number {@code num}, or {@code null}. */
+    public Renderable<?> lookup(int num) {
         return num == 0 ? null : registry.get(num);
     }
 
+    /** Marks the start of a renderable subtree teardown so deferred focus handlers wait until destruction completes. */
+    public void beginDestroy() {
+        destroyDepth++;
+    }
+
+    /** Balances {@link #beginDestroy()} and flushes queued focus/deferred notifications at the outermost level. */
+    public void endDestroy() {
+        if (destroyDepth > 0) {
+            destroyDepth--;
+        }
+        if (destroyDepth == 0 && dispatchDepth == 0 && !inFrame && !draining && !closed) {
+            drainDeferred();
+        }
+    }
+
     /** Clears focus, pointer capture, and hover that a removed or hidden subtree held. */
-    public void subtreeRemoved(Widget<?> subtree) {
+    public void subtreeRemoved(Renderable<?> subtree) {
         if (focused != null && focused.isWithin(subtree)) {
             setFocus(null);
         }
         if (mouseCapture != null && mouseCapture.isWithin(subtree)) {
             mouseCapture = null;
+            mouseDragged = false;
         }
-        hovered = hovered.stream().filter(widget -> !widget.isWithin(subtree)).toList();
+        hovered = hovered.stream().filter(renderable -> !renderable.isWithin(subtree)).toList();
         selectionSubtreeRemoved(subtree);
     }
 
@@ -590,9 +794,64 @@ public final class App implements AutoCloseable {
         dirty = true;
     }
 
-    /** Whether the app wants a frame: something changed, a tick handler is registered, or a filter animates. */
+    /**
+     * Requests continuous rendering at up to {@link #maxFps()} until paired with {@link #dropLive()}, mirroring
+     * {@code @opentui/core}'s {@code requestLive()} / {@code dropLive()}.
+     */
+    public void requestLive() {
+        liveRequests++;
+        requestRender();
+    }
+
+    /** Releases one {@link #requestLive()} hold. */
+    public void dropLive() {
+        if (liveRequests > 0) {
+            liveRequests--;
+        }
+    }
+
+    /** Whether at least one {@link #requestLive()} hold is active. */
+    public boolean isLive() {
+        return liveRequests > 0;
+    }
+
+    /** Current frame-rate cap in frames per second. */
+    public int maxFps() {
+        return maxFps;
+    }
+
+    /** Updates the frame-rate cap at runtime (clamped to at least 1). */
+    public void setMaxFps(int fps) {
+        this.maxFps = Math.max(1, fps);
+    }
+
+    /** Whether the app wants a frame: something changed, live mode is active, a tick handler is registered, or a filter animates. */
     public boolean needsRender() {
-        return dirty || !tickHandlers.isEmpty() || filters.keySet().stream().anyMatch(Filter::animated);
+        return dirty || liveRequests > 0 || !tickHandlers.isEmpty() || filters.keySet().stream().anyMatch(Filter::animated);
+    }
+
+    /**
+     * Returns a future that completes once no frame is pending (immediately if idle, otherwise after the next
+     * completed frame), mirroring {@code @opentui/core}'s {@code renderer.idle()}.
+     */
+    public CompletableFuture<Void> idle() {
+        if (closed || (!needsRender() && !inFrame)) {
+            return CompletableFuture.completedFuture(null);
+        }
+        CompletableFuture<Void> waiter = new CompletableFuture<>();
+        idleWaiters.add(waiter);
+        return waiter;
+    }
+
+    private void notifyIdleIfReady() {
+        if (idleWaiters.isEmpty() || needsRender()) {
+            return;
+        }
+        List<CompletableFuture<Void>> ready = List.copyOf(idleWaiters);
+        idleWaiters.clear();
+        for (CompletableFuture<Void> waiter : ready) {
+            waiter.complete(null);
+        }
     }
 
     /** Ends the event loop after the current turn. */
@@ -626,8 +885,7 @@ public final class App implements AutoCloseable {
     /**
      * Restores the terminal after the current turn, runs {@code task} while another program owns it (such as an
      * external editor), and sets the terminal up again when {@code task} returns. Without a running terminal (as in
-     * headless apps and tests), defers {@code task} with the terminal untouched. A second call before the first runs
-     * replaces it.
+     * headless apps and tests), defers {@code task} with the terminal untouched. Multiple calls queue in order.
      */
     public void releaseTerminal(Consumer<Cx> task) {
         Objects.requireNonNull(task, "task");
@@ -635,7 +893,7 @@ public final class App implements AutoCloseable {
             defer(task);
             return;
         }
-        pendingRelease = task;
+        pendingReleases.addLast(task);
         host.wake();
     }
 
@@ -656,32 +914,79 @@ public final class App implements AutoCloseable {
 
     // ---- handlers ----------------------------------------------------------------------------------------------------
 
-    /** Runs for keys no focused widget stopped, before the default Tab and Ctrl+C handling. */
+    /**
+     * Runs for keys no focused renderable stopped, before the default Tab and Ctrl+C handling.
+     *
+     * <p>Note for {@code @opentui/core} TypeScript users: TS's {@code renderer.keyInput.on("keypress")} runs
+     * <em>before</em> the focused renderable, which corresponds to {@link #onKeyCapture(BiConsumer)} or
+     * {@link #onKeyPrepend(BiConsumer)}. {@code onKey} receives press, repeat, and (when Kitty release reporting is
+     * active) release events; use {@link #onKeyPress(BiConsumer)} / {@link #onKeyRelease(BiConsumer)} or
+     * {@link KeyEvent#matches(String)} to filter by kind.
+     */
     public HandlerId onKey(BiConsumer<Cx, KeyEvent> handler) {
         return keyHandlers.add(handler);
     }
 
+    /** Runs for non-release key events (press and repeat) no focused renderable stopped. */
+    public HandlerId onKeyPress(BiConsumer<Cx, KeyEvent> handler) {
+        Objects.requireNonNull(handler, "handler");
+        return keyHandlers.add((cx, key) -> {
+            if (key.kind() != KeyEventKind.RELEASE) {
+                handler.accept(cx, key);
+            }
+        });
+    }
+
+    /** Runs for key release events no focused renderable stopped (when Kitty release reporting is enabled). */
+    public HandlerId onKeyRelease(BiConsumer<Cx, KeyEvent> handler) {
+        Objects.requireNonNull(handler, "handler");
+        return keyHandlers.add((cx, key) -> {
+            if (key.kind() == KeyEventKind.RELEASE) {
+                handler.accept(cx, key);
+            }
+        });
+    }
+
     /**
-     * Runs before any widget sees a key, newest first, as a dialog's Escape and Tab interception needs. Stopping
-     * propagation keeps the key from widgets and the defaults.
+     * Runs before any renderable sees a key, newest first, as a dialog's Escape and Tab interception needs. Stopping
+     * propagation keeps the key from renderables and the defaults.
      */
     public HandlerId onKeyPrepend(BiConsumer<Cx, KeyEvent> handler) {
         return keyCapture.prepend(handler);
     }
 
-    /** Runs before any widget sees a key, in registration order. */
+    /** Runs before any renderable sees a key, in registration order (matches {@code @opentui/core} {@code keyInput}). */
     public HandlerId onKeyCapture(BiConsumer<Cx, KeyEvent> handler) {
         return keyCapture.add(handler);
     }
 
-    /** Runs for mouse events no widget stopped. */
+    /** Runs for mouse events no renderable stopped. */
     public HandlerId onMouse(BiConsumer<Cx, MouseEvent> handler) {
         return mouseHandlers.add(handler);
     }
 
-    /** Runs for pastes no focused widget stopped. */
+    /** Runs for pastes no focused renderable stopped. */
     public HandlerId onPaste(BiConsumer<Cx, String> handler) {
         return pasteHandlers.add(handler);
+    }
+
+    /**
+     * Runs before any renderable sees a paste event, newest first. Stopping propagation keeps the paste from focused
+     * renderables and {@link #onPaste} handlers.
+     */
+    public HandlerId onPastePrepend(BiConsumer<Cx, String> handler) {
+        return pasteCapture.prepend(handler);
+    }
+
+    /** Runs before any renderable sees a paste event, in registration order. */
+    public HandlerId onPasteCapture(BiConsumer<Cx, String> handler) {
+        return pasteCapture.add(handler);
+    }
+
+    /** Runs whenever keyboard focus moves between renderables (either {@code previous} or {@code current} may be {@code null}). */
+    public HandlerId onFocusChange(FocusChangeHandler handler) {
+        Objects.requireNonNull(handler, "handler");
+        return focusChangeHandlers.add((cx, pair) -> handler.onFocusChange(cx, pair[0], pair[1]));
     }
 
     /**
@@ -705,9 +1010,30 @@ public final class App implements AutoCloseable {
         return resizeHandlers.add((cx, size) -> handler.onResize(cx, size[0], size[1]));
     }
 
+    /**
+     * Runs during a frame right after the root's Yoga layout solves, before per-node refresh and painting; enables
+     * {@link io.opentui.nativeapi.Hooks#LAYOUT_CHANGED} on the root node (and disables it automatically when the last
+     * handler is removed).
+     *
+     * <p>Inside this callback, default {@link Renderable#layout()} ({@code Observation.PUBLIC}) still holds the
+     * previous frame's geometry; use {@link Renderable#layout(io.opentui.nativeapi.Observation)} with
+     * {@code Observation.PAINT} or {@code Observation.YOGA} to read the newly solved geometry immediately. Mutating
+     * layout inside the callback triggers another solve round (bounded by {@code FrameOptions.maxLayoutRounds}).
+     */
+    public HandlerId onLayoutChange(LayoutChangeHandler handler) {
+        Objects.requireNonNull(handler, "handler");
+        root.enableLayoutChangedHook();
+        return layoutChangeHandlers.add((cx, size) -> handler.onLayoutChange(cx, size[0], size[1]));
+    }
+
     /** Runs when the terminal window gains ({@code true}) or loses focus. */
     public HandlerId onTerminalFocus(BiConsumer<Cx, Boolean> handler) {
         return terminalFocusHandlers.add(handler);
+    }
+
+    /** Runs when the terminal's detected dark/light color scheme changes via {@link #applyThemeMode(ThemeMode)}. */
+    public HandlerId onThemeModeChange(BiConsumer<Cx, ThemeMode> handler) {
+        return themeModeHandlers.add(handler);
     }
 
     /** Runs before every frame; while any is registered, the app paints continuously at up to its frame rate. */
@@ -719,6 +1045,12 @@ public final class App implements AutoCloseable {
 
     public boolean removeHandler(HandlerId id) {
         // Ids are unique across lists, so at most one list holds it.
+        if (layoutChangeHandlers.remove(id)) {
+            if (layoutChangeHandlers.isEmpty() && !root.isDestroyed()) {
+                root.disableLayoutChangedHook();
+            }
+            return true;
+        }
         for (Handlers<?> handlers : allHandlers()) {
             if (handlers.remove(id)) {
                 return true;
@@ -728,8 +1060,9 @@ public final class App implements AutoCloseable {
     }
 
     private List<Handlers<?>> allHandlers() {
-        return List.of(keyCapture, keyHandlers, mouseHandlers, pasteHandlers, selectionHandlers, stderrHandlers,
-                resizeHandlers, terminalFocusHandlers, tickHandlers);
+        return List.of(keyCapture, keyHandlers, mouseHandlers, pasteCapture, pasteHandlers, focusChangeHandlers,
+                selectionHandlers, stderrHandlers, resizeHandlers, layoutChangeHandlers, terminalFocusHandlers,
+                themeModeHandlers, tickHandlers);
     }
 
     // ---- clipboard & selection ---------------------------------------------------------------------------------------
@@ -887,7 +1220,12 @@ public final class App implements AutoCloseable {
             }
         }
         for (FinishedClipboard done : finished) {
-            done.onDone().accept(new Cx(this), done.outcome());
+            dispatchDepth++;
+            try {
+                done.onDone().accept(new Cx(this), done.outcome());
+            } finally {
+                dispatchDepth--;
+            }
         }
         if (!finished.isEmpty()) {
             drainDeferred();
@@ -930,15 +1268,15 @@ public final class App implements AutoCloseable {
             return null;
         }
         List<SelectedPiece> pieces = new ArrayList<>();
-        for (Widget<?> widget : selection.touched) {
-            if (widget.isDestroyed()) {
+        for (Renderable<?> renderable : selection.touched) {
+            if (renderable.isDestroyed()) {
                 continue;
             }
-            String text = widget.selectedText();
+            String text = renderable.selectedText();
             if (text == null || text.isEmpty()) {
                 continue;
             }
-            Rect rect = widget.layout();
+            Rect rect = renderable.layout();
             String[] lines = text.split("\n", -1);
             for (int row = 0; row < lines.length; row++) {
                 pieces.add(new SelectedPiece(rect.y() + row, rect.x(), lines[row]));
@@ -961,6 +1299,12 @@ public final class App implements AutoCloseable {
         return out.isEmpty() ? null : out.toString();
     }
 
+    /** Resets multi-click streak tracking without clearing an active selection (used by headless test clicks). */
+    public void resetClickStreak() {
+        lastClickCount = 0;
+        lastClickNs = Long.MIN_VALUE;
+    }
+
     /** Clears the active mouse text selection, if any. */
     public void clearSelection() {
         lastClickCount = 0;
@@ -971,16 +1315,16 @@ public final class App implements AutoCloseable {
         TextSelection current = selection;
         selection = null;
         if (current != null) {
-            for (Widget<?> widget : current.touched) {
-                if (!widget.isDestroyed()) {
-                    widget.dispatchClearSelection();
+            for (Renderable<?> renderable : current.touched) {
+                if (!renderable.isDestroyed()) {
+                    renderable.dispatchClearSelection();
                 }
             }
             requestRender();
         }
     }
 
-    private void selectionSubtreeRemoved(Widget<?> subtree) {
+    private void selectionSubtreeRemoved(Renderable<?> subtree) {
         if (selection == null) {
             return;
         }
@@ -988,21 +1332,21 @@ public final class App implements AutoCloseable {
             clearSelection();
             return;
         }
-        List<Widget<?>> kept = new ArrayList<>(selection.touched.size());
-        for (Widget<?> widget : selection.touched) {
-            if (widget.isDestroyed() || widget.isWithin(subtree)) {
-                if (!widget.isDestroyed()) {
-                    widget.dispatchClearSelection();
+        List<Renderable<?>> kept = new ArrayList<>(selection.touched.size());
+        for (Renderable<?> renderable : selection.touched) {
+            if (renderable.isDestroyed() || renderable.isWithin(subtree)) {
+                if (!renderable.isDestroyed()) {
+                    renderable.dispatchClearSelection();
                 }
             } else {
-                kept.add(widget);
+                kept.add(renderable);
             }
         }
         selection.touched = kept;
         selection.containers.removeIf(c -> c.isDestroyed() || c.isWithin(subtree));
     }
 
-    private boolean selectionMouse(MouseEvent event, Widget<?> hit) {
+    private boolean selectionMouse(MouseEvent event, Renderable<?> hit) {
         if (event.kind() == MouseEventKind.DOWN && event.button() == MouseButton.LEFT) {
             boolean ctrl = event.modifiers().contains(Modifiers.CTRL);
             if (selection != null) {
@@ -1012,7 +1356,7 @@ public final class App implements AutoCloseable {
                 return false;
             }
             if (!ctrl) {
-                Widget<?> selectable = findSelectable(hit);
+                Renderable<?> selectable = findSelectable(hit);
                 if (selectable == null) {
                     return false;
                 }
@@ -1030,7 +1374,7 @@ public final class App implements AutoCloseable {
         return false;
     }
 
-    private void finishSelectionDrag(MouseEvent event, Widget<?> hit) {
+    private void finishSelectionDrag(MouseEvent event, Renderable<?> hit) {
         if (event.kind() != MouseEventKind.UP || event.button() != MouseButton.LEFT || !isSelecting()) {
             return;
         }
@@ -1044,8 +1388,8 @@ public final class App implements AutoCloseable {
         }
     }
 
-    private static Widget<?> findSelectable(Widget<?> hit) {
-        for (Widget<?> current = hit; current != null; current = current.parent()) {
+    private static Renderable<?> findSelectable(Renderable<?> hit) {
+        for (Renderable<?> current = hit; current != null; current = current.parent()) {
             if (current.isSelectable()) {
                 return current;
             }
@@ -1053,9 +1397,9 @@ public final class App implements AutoCloseable {
         return null;
     }
 
-    private SelectionUnit clickUnit(Widget<?> widget, int x, int y) {
+    private SelectionUnit clickUnit(Renderable<?> renderable, int x, int y) {
         long now = nowNs();
-        int count = lastClickCount > 0 && lastClickWidget == widget.num()
+        int count = lastClickCount > 0 && lastClickRenderable == renderable.num()
                 && now - lastClickNs <= CLICK_REPEAT_NS
                 && Math.abs(lastClickX - x) <= 1 && Math.abs(lastClickY - y) <= 1
                 ? Math.min(3, lastClickCount + 1)
@@ -1063,7 +1407,7 @@ public final class App implements AutoCloseable {
         lastClickNs = now;
         lastClickX = x;
         lastClickY = y;
-        lastClickWidget = widget.num();
+        lastClickRenderable = renderable.num();
         lastClickCount = count;
         return switch (count) {
             case 1 -> SelectionUnit.CELL;
@@ -1072,14 +1416,14 @@ public final class App implements AutoCloseable {
         };
     }
 
-    private void startSelection(Widget<?> widget, int x, int y, SelectionUnit unit) {
+    private void startSelection(Renderable<?> renderable, int x, int y, SelectionUnit unit) {
         clearSelectionState();
-        Widget<?> container = widget.parent() != null ? widget.parent() : root;
-        selection = new TextSelection(widget, x, y, unit, container);
+        Renderable<?> container = renderable.parent() != null ? renderable.parent() : root;
+        selection = new TextSelection(renderable, x, y, unit, container);
         notifySelection();
     }
 
-    private void updateSelection(Widget<?> hit, int x, int y) {
+    private void updateSelection(Renderable<?> hit, int x, int y) {
         if (selection == null) {
             return;
         }
@@ -1087,7 +1431,7 @@ public final class App implements AutoCloseable {
         selection.focusX = x;
         selection.focusY = y;
         if (!selection.containers.isEmpty()) {
-            Widget<?> top = selection.containers.get(selection.containers.size() - 1);
+            Renderable<?> top = selection.containers.get(selection.containers.size() - 1);
             if (hit != null && !top.isDestroyed() && hit.isWithin(top)) {
                 int index = selection.containers.indexOf(hit);
                 if (index < 0 && hit.parent() != null) {
@@ -1107,7 +1451,7 @@ public final class App implements AutoCloseable {
         if (selection == null) {
             return;
         }
-        Widget<?> container = selection.containers.isEmpty()
+        Renderable<?> container = selection.containers.isEmpty()
                 ? root
                 : selection.containers.get(selection.containers.size() - 1);
         if (container.isDestroyed()) {
@@ -1122,9 +1466,9 @@ public final class App implements AutoCloseable {
         int right = Math.max(ax, fx);
         int bottom = Math.max(ay, fy);
         boolean extend = !selection.start;
-        List<Widget<?>> touched = new ArrayList<>();
+        List<Renderable<?>> touched = new ArrayList<>();
         visitSelectable(container, ax, ay, fx, fy, extend, selection.unit, left, top, right, bottom, touched);
-        for (Widget<?> previous : selection.touched) {
+        for (Renderable<?> previous : selection.touched) {
             if (!previous.isDestroyed() && !touched.contains(previous)) {
                 previous.dispatchClearSelection();
             }
@@ -1133,9 +1477,9 @@ public final class App implements AutoCloseable {
         requestRender();
     }
 
-    private static void visitSelectable(Widget<?> container, int ax, int ay, int fx, int fy, boolean extend,
-            SelectionUnit unit, int left, int top, int right, int bottom, List<Widget<?>> touched) {
-        for (Widget<?> child : container.children()) {
+    private static void visitSelectable(Renderable<?> container, int ax, int ay, int fx, int fy, boolean extend,
+            SelectionUnit unit, int left, int top, int right, int bottom, List<Renderable<?>> touched) {
+        for (Renderable<?> child : container.children()) {
             if (!child.isVisible() || child.isDestroyed()) {
                 continue;
             }
@@ -1222,7 +1566,12 @@ public final class App implements AutoCloseable {
             } else {
                 timers.remove(timer);
             }
-            timer.callback.accept(new Cx(this));
+            dispatchDepth++;
+            try {
+                timer.callback.accept(new Cx(this));
+            } finally {
+                dispatchDepth--;
+            }
             drainDeferred();
         }
     }
@@ -1253,10 +1602,18 @@ public final class App implements AutoCloseable {
 
     // ---- deferred work and proxy -------------------------------------------------------------------------------------
 
-    /** Runs deferred tasks, including ones they defer. */
+    /** Runs deferred tasks, including ones they defer. Re-entrant calls return immediately so the outer drain continues in order. */
     public void drainDeferred() {
-        for (int round = 0; round < TURN_WORK_MAX && !deferred.isEmpty(); round++) {
-            deferred.poll().accept(new Cx(this));
+        if (draining) {
+            return;
+        }
+        draining = true;
+        try {
+            for (int round = 0; round < TURN_WORK_MAX && !deferred.isEmpty(); round++) {
+                deferred.poll().accept(new Cx(this));
+            }
+        } finally {
+            draining = false;
         }
     }
 
@@ -1267,35 +1624,46 @@ public final class App implements AutoCloseable {
             if (action == null) {
                 break;
             }
-            action.accept(new Cx(this));
+            dispatchDepth++;
+            try {
+                action.accept(new Cx(this));
+            } finally {
+                dispatchDepth--;
+            }
             drainDeferred();
         }
     }
 
     // ---- focus -------------------------------------------------------------------------------------------------------
 
-    /** Focuses {@code widget} if it is focusable and live; {@code null} blurs. */
-    public void focus(Widget<?> widget) {
-        if (widget == null) {
+    /**
+     * Focuses {@code renderable} if it is focusable, attached, visible, and live; {@code null} blurs.
+     * Focus notifications ({@link Renderable#onFocus} and {@link #onFocusChange}) run in FIFO order after the current
+     * event or frame; if focus changes multiple times in one turn, {@link #focused()} already reflects the latest
+     * focus target when earlier notifications run.
+     */
+    public void focus(Renderable<?> renderable) {
+        if (renderable == null) {
             blur();
             return;
         }
-        if (widget.app() != this || widget.isDestroyed() || !widget.isFocusable()) {
+        if (renderable.app() != this || renderable.isDestroyed() || !renderable.isFocusable()
+                || !renderable.isAttached() || !renderable.isShown()) {
             return;
         }
-        setFocus(widget);
+        setFocus(renderable);
     }
 
-    /** Removes keyboard focus from every widget. */
+    /** Removes keyboard focus from every renderable. */
     public void blur() {
         setFocus(null);
     }
 
-    public Widget<?> focused() {
+    public Renderable<?> focused() {
         return focused;
     }
 
-    /** Moves focus to the next focusable, visible widget in tree order, wrapping around. */
+    /** Moves focus to the next focusable, visible renderable in tree order, wrapping around. */
     public void focusNext() {
         stepFocus(true);
     }
@@ -1305,7 +1673,7 @@ public final class App implements AutoCloseable {
     }
 
     private void stepFocus(boolean forward) {
-        List<Widget<?>> order = focusOrder();
+        List<Renderable<?>> order = focusOrder();
         if (order.isEmpty()) {
             return;
         }
@@ -1319,27 +1687,27 @@ public final class App implements AutoCloseable {
         setFocus(order.get(next));
     }
 
-    /** The focusable, visible widgets under the root, in tree order. */
-    public List<Widget<?>> focusOrder() {
-        List<Widget<?>> order = new ArrayList<>();
+    /** The focusable, visible renderables under the root, in tree order. */
+    public List<Renderable<?>> focusOrder() {
+        List<Renderable<?>> order = new ArrayList<>();
         visitFocus(root, order);
         return order;
     }
 
-    private static void visitFocus(Widget<?> widget, List<Widget<?>> order) {
-        if (!widget.isVisible() || widget.isDestroyed()) {
+    private static void visitFocus(Renderable<?> renderable, List<Renderable<?>> order) {
+        if (!renderable.isVisible() || renderable.isDestroyed()) {
             return;
         }
-        if (widget.isFocusable()) {
-            order.add(widget);
+        if (renderable.isFocusable()) {
+            order.add(renderable);
         }
-        for (Widget<?> child : widget.children()) {
+        for (Renderable<?> child : renderable.children()) {
             visitFocus(child, order);
         }
     }
 
-    private void setFocus(Widget<?> next) {
-        Widget<?> previous = focused;
+    private void setFocus(Renderable<?> next) {
+        Renderable<?> previous = focused;
         if (previous == next) {
             return;
         }
@@ -1349,9 +1717,12 @@ public final class App implements AutoCloseable {
         focused = next;
         if (next != null) {
             next.node().setFocus(true);
+            if (cursorHidden) {
+                next.syncCursor();
+            }
         }
         requestRender();
-        // Notify after the current event, so a focus handler never runs inside another widget's handler; each widget
+        // Notify after the current event, so a focus handler never runs inside another renderable's handler; each
         // gets its own event flow.
         defer(cx -> {
             if (previous != null && !previous.isDestroyed()) {
@@ -1360,55 +1731,58 @@ public final class App implements AutoCloseable {
             if (next != null && !next.isDestroyed()) {
                 next.dispatchFocus(new Cx(this), true);
             }
+            if (!focusChangeHandlers.isEmpty()) {
+                focusChangeHandlers.emit(new Cx(this), new Renderable<?>[] {previous, next});
+            }
         });
-        if (dispatchDepth == 0 && !inFrame && !closed) {
+        if (dispatchDepth == 0 && !inFrame && !draining && destroyDepth == 0 && !closed) {
             drainDeferred();
         }
     }
 
     // ---- hit testing and hover ---------------------------------------------------------------------------------------
 
-    /** The widget presented at a cell in the last completed frame, or {@code null}. */
-    public Widget<?> widgetAt(int x, int y) {
+    /** The renderable presented at a cell in the last completed frame, or {@code null}. */
+    public Renderable<?> renderableAt(int x, int y) {
         if (x < 0 || y < 0 || x >= width || y >= height) {
             return null;
         }
-        Widget<?> widget = lookup(session.hitTest(x, y));
-        return widget == null || widget.isDestroyed() ? null : widget;
+        Renderable<?> renderable = lookup(session.hitTest(x, y));
+        return renderable == null || renderable.isDestroyed() ? null : renderable;
     }
 
-    /** The hovered widgets, innermost first. */
-    public List<Widget<?>> hovered() {
+    /** The hovered renderables, innermost first. */
+    public List<Renderable<?>> hovered() {
         return hovered;
     }
 
-    /** The widget that holds the pointer while a button pressed on it is down, or {@code null}. */
-    public Widget<?> mouseCapture() {
+    /** The renderable that holds the pointer while a button pressed on it is down, or {@code null}. */
+    public Renderable<?> mouseCapture() {
         return mouseCapture;
     }
 
-    /** The widget and its ancestors, nearest first. */
-    private static List<Widget<?>> path(Widget<?> widget) {
-        List<Widget<?>> path = new ArrayList<>();
-        for (Widget<?> current = widget; current != null; current = current.parent()) {
+    /** The renderable and its ancestors, nearest first. */
+    private static List<Renderable<?>> path(Renderable<?> renderable) {
+        List<Renderable<?>> path = new ArrayList<>();
+        for (Renderable<?> current = renderable; current != null; current = current.parent()) {
             path.add(current);
         }
         return path;
     }
 
-    private void updateHover(Widget<?> target) {
-        List<Widget<?>> next = target == null ? List.of() : path(target);
-        List<Widget<?>> previous = hovered;
+    private void updateHover(Renderable<?> target) {
+        List<Renderable<?>> next = target == null ? List.of() : path(target);
+        List<Renderable<?>> previous = hovered;
         hovered = List.copyOf(next);
-        // Enter and leave do not bubble: each widget's notification has its own event flow.
-        for (Widget<?> widget : previous) {
-            if (!next.contains(widget) && !widget.isDestroyed()) {
-                widget.dispatchHover(new Cx(this), false);
+        // Enter and leave do not bubble: each renderable's notification has its own event flow.
+        for (Renderable<?> renderable : previous) {
+            if (!next.contains(renderable) && !renderable.isDestroyed()) {
+                renderable.dispatchHover(new Cx(this), false);
             }
         }
-        for (Widget<?> widget : next.reversed()) {
-            if (!previous.contains(widget)) {
-                widget.dispatchHover(new Cx(this), true);
+        for (Renderable<?> renderable : next.reversed()) {
+            if (!previous.contains(renderable)) {
+                renderable.dispatchHover(new Cx(this), true);
             }
         }
     }
@@ -1472,7 +1846,11 @@ public final class App implements AutoCloseable {
 
     private void dispatchPaste(String text) {
         Cx cx = new Cx(this);
-        if (!bubble(focused, cx, (widget, c) -> widget.dispatchPaste(c, text))) {
+        pasteCapture.emit(cx, text);
+        if (!cx.isStopped()) {
+            bubble(focused, cx, (renderable, c) -> renderable.dispatchPaste(c, text));
+        }
+        if (!cx.isStopped()) {
             pasteHandlers.emit(cx, text);
         }
     }
@@ -1481,10 +1859,10 @@ public final class App implements AutoCloseable {
      * Runs {@code step} on {@code from} and its ancestors, nearest first, until one stops propagation. Returns whether
      * propagation stopped; with no {@code from}, whether it already had.
      */
-    private static boolean bubble(Widget<?> from, Cx cx, BiConsumer<Widget<?>, Cx> step) {
+    private static boolean bubble(Renderable<?> from, Cx cx, BiConsumer<Renderable<?>, Cx> step) {
         if (from != null) {
-            for (Widget<?> widget : path(from)) {
-                step.accept(widget, cx);
+            for (Renderable<?> renderable : path(from)) {
+                step.accept(renderable, cx);
                 if (cx.isStopped()) {
                     return true;
                 }
@@ -1494,37 +1872,64 @@ public final class App implements AutoCloseable {
     }
 
     private void dispatchMouse(MouseEvent event) {
-        Widget<?> hit = widgetAt(event.x(), event.y());
-        Widget<?> captured = mouseCapture != null && !mouseCapture.isDestroyed() ? mouseCapture : null;
+        Renderable<?> hit = renderableAt(event.x(), event.y());
+        Renderable<?> captured = mouseCapture != null && !mouseCapture.isDestroyed() ? mouseCapture : null;
         boolean scroll = event.isScroll();
-        selectionMouse(event, hit);
-        Widget<?> target = scroll ? (hit != null ? hit : focused) : switch (event.kind()) {
+        boolean selectionHandled = selectionMouse(event, hit);
+        Renderable<?> target = scroll ? (hit != null ? hit : focused) : switch (event.kind()) {
             case DRAG, UP -> captured != null ? captured : hit;
             default -> hit;
         };
-        if (!scroll && captured == null) {
+        if (!scroll) {
             updateHover(hit);
         }
         if (event.kind() == MouseEventKind.DOWN) {
             mouseCapture = target;
+            mouseDragged = false;
+        } else if (event.kind() == MouseEventKind.DRAG && captured != null) {
+            mouseDragged = true;
         }
-        Cx cx = new Cx(this);
-        if (!bubble(target, cx, (widget, c) -> widget.dispatchMouse(c, event))) {
+        Cx cx = new Cx(this, target);
+        if (!bubble(target, cx, (renderable, c) -> renderable.dispatchMouse(c, event))) {
             mouseHandlers.emit(cx, event);
         }
-        if (event.kind() == MouseEventKind.DOWN && event.button() == MouseButton.LEFT && !cx.isDefaultPrevented()
-                && options.focusOnClick() && target != null && target.isAttached()) {
-            // Handlers may have detached the target; only a widget still in the tree takes focus.
-            for (Widget<?> widget : path(target)) {
-                if (widget.isFocusable() && widget.isShown()) {
-                    setFocus(widget);
-                    break;
+        if (event.kind() == MouseEventKind.DOWN && event.button() == MouseButton.LEFT && !cx.isDefaultPrevented()) {
+            if (!event.modifiers().contains(Modifiers.CTRL) && !selectionHandled && selection != null) {
+                clearSelection();
+            }
+            if (options.focusOnClick() && target != null && target.isAttached()) {
+                // Handlers may have detached the target; only a renderable still in the tree takes focus.
+                for (Renderable<?> renderable : path(target)) {
+                    if (renderable.isFocusable() && renderable.isShown()) {
+                        setFocus(renderable);
+                        break;
+                    }
                 }
             }
         }
         if (event.kind() == MouseEventKind.UP) {
+            boolean wasDragged = mouseDragged && captured != null;
             mouseCapture = null;
+            mouseDragged = false;
             finishSelectionDrag(event, hit);
+            if (wasDragged) {
+                if (!captured.isDestroyed()) {
+                    MouseEvent dragEnd = new MouseEvent(MouseEventKind.DRAG_END, event.button(), event.x(), event.y(),
+                            event.modifiers());
+                    Cx endCx = new Cx(this, captured);
+                    if (!bubble(captured, endCx, (r, c) -> r.dispatchMouse(c, dragEnd))) {
+                        mouseHandlers.emit(endCx, dragEnd);
+                    }
+                }
+                if (hit != null && !hit.isDestroyed()) {
+                    MouseEvent drop = new MouseEvent(MouseEventKind.DROP, event.button(), event.x(), event.y(),
+                            event.modifiers());
+                    Cx dropCx = new Cx(this, hit);
+                    if (!bubble(hit, dropCx, (r, c) -> r.dispatchMouse(c, drop))) {
+                        mouseHandlers.emit(dropCx, drop);
+                    }
+                }
+            }
             updateHover(hit);
         }
     }
@@ -1618,7 +2023,12 @@ public final class App implements AutoCloseable {
         }
         lastTickNs = now;
         tickFrame++;
-        tickHandlers.emit(new Cx(this), new Tick(tickFrame, delta, (now - firstTickNs) / (double) MILLI));
+        dispatchDepth++;
+        try {
+            tickHandlers.emit(new Cx(this), new Tick(tickFrame, delta, (now - firstTickNs) / (double) MILLI));
+        } finally {
+            dispatchDepth--;
+        }
     }
 
     /**
@@ -1662,25 +2072,29 @@ public final class App implements AutoCloseable {
 
     private void hostRequest(HostRequest request, WidthMethod method) {
         switch (request) {
-            case HostRequest.Update update -> withWidget(update.num(), widget -> widget.dispatchUpdate(new Cx(this)));
-            case HostRequest.Resize resize -> withWidget(resize.num(),
-                    widget -> widget.dispatchResize(new Cx(this), resize.width(), resize.height()));
-            case HostRequest.LayoutChanged changed -> { }
-            case HostRequest.Scroll scroll -> withWidget(scroll.num(), widget -> widget.dispatchScroll(new Cx(this)));
+            case HostRequest.Update update -> withRenderable(update.num(), r -> r.dispatchUpdate(new Cx(this)));
+            case HostRequest.Resize resize -> withRenderable(resize.num(),
+                    r -> r.dispatchResize(new Cx(this), resize.width(), resize.height()));
+            case HostRequest.LayoutChanged changed -> {
+                if (!layoutChangeHandlers.isEmpty()) {
+                    layoutChangeHandlers.emit(new Cx(this), new int[] {changed.width(), changed.height()});
+                }
+            }
+            case HostRequest.Scroll scroll -> withRenderable(scroll.num(), r -> r.dispatchScroll(new Cx(this)));
             case HostRequest.Record record -> {
                 for (PaintSlot slot : record.slots()) {
-                    withWidget(slot.num(), widget -> widget.dispatchPaint(
-                            new Painter(record.recorder(), slot, widget.hooks(), context, method)));
+                    withRenderable(slot.num(), r -> r.dispatchPaint(
+                            new Painter(record.recorder(), slot, r.hooks(), context, method)));
                 }
             }
         }
     }
 
-    /** Runs {@code action} on the live widget numbered {@code num}, if there is one. */
-    private void withWidget(int num, Consumer<Widget<?>> action) {
-        Widget<?> widget = lookup(num);
-        if (widget != null) {
-            action.accept(widget);
+    /** Runs {@code action} on the live renderable numbered {@code num}, if there is one. */
+    private void withRenderable(int num, Consumer<Renderable<?>> action) {
+        Renderable<?> renderable = lookup(num);
+        if (renderable != null) {
+            action.accept(renderable);
         }
     }
 
@@ -1698,6 +2112,7 @@ public final class App implements AutoCloseable {
         }
         RenderOutcome outcome = markSkipped(host.present(paint()));
         drainDeferred();
+        notifyIdleIfReady();
         return outcome.accepted();
     }
 
@@ -1721,6 +2136,7 @@ public final class App implements AutoCloseable {
         completeHeadlessOutput();
         lastCapture = session.capturePresented();
         drainDeferred();
+        notifyIdleIfReady();
         return lastCapture;
     }
 
@@ -1768,6 +2184,7 @@ public final class App implements AutoCloseable {
      */
     public void run() {
         checkOpen();
+        running = true;
         try {
             if (headless) {
                 runHeadless();
@@ -1775,12 +2192,13 @@ public final class App implements AutoCloseable {
                 runInteractive();
             }
         } finally {
+            running = false;
             close();
         }
     }
 
     private long frameIntervalNs() {
-        return 1_000_000_000L / Math.max(1, options.maxFps());
+        return 1_000_000_000L / Math.max(1, maxFps);
     }
 
     private void runInteractive() {
@@ -1817,12 +2235,11 @@ public final class App implements AutoCloseable {
     }
 
     private void eventLoop() {
-        long interval = frameIntervalNs();
         long lastFrame = Long.MIN_VALUE;
         List<Event> events = new ArrayList<>();
         while (true) {
             for (int i = 0; i < events.size(); i++) {
-                if (quit || suspendRequested || pendingRelease != null) {
+                if (quit || suspendRequested || !pendingReleases.isEmpty()) {
                     break;
                 }
                 dispatch(events.get(i));
@@ -1840,9 +2257,8 @@ public final class App implements AutoCloseable {
                 host.suspend(events);
                 continue;
             }
-            if (pendingRelease != null) {
-                Consumer<Cx> task = pendingRelease;
-                pendingRelease = null;
+            if (!pendingReleases.isEmpty()) {
+                Consumer<Cx> task = pendingReleases.pollFirst();
                 host.release(events, () -> {
                     task.accept(new Cx(this));
                     return null;
@@ -1850,6 +2266,7 @@ public final class App implements AutoCloseable {
                 drainDeferred();
                 continue;
             }
+            long interval = frameIntervalNs();
             long now = nowNs();
             boolean wants = needsRender() || host.wantsFrame();
             long earliest = lastFrame == Long.MIN_VALUE ? now : lastFrame + interval;
@@ -1893,7 +2310,6 @@ public final class App implements AutoCloseable {
         Semaphore wake = new Semaphore(0);
         proxy.setWaker(wake::release);
         requestRender();
-        long interval = frameIntervalNs();
         long lastFrame = Long.MIN_VALUE;
         try {
             while (true) {
@@ -1903,6 +2319,7 @@ public final class App implements AutoCloseable {
                 if (quit) {
                     return;
                 }
+                long interval = frameIntervalNs();
                 long now = nowNs();
                 long deadline = nextTimerNs();
                 if (needsRender()) {
@@ -1946,10 +2363,18 @@ public final class App implements AutoCloseable {
         }
     }
 
-    /** Tears down widgets and handlers, then closes the host, Session, and Context. Idempotent. */
+    /**
+     * Tears down renderables and handlers, then closes the host, Session, and Context. Idempotent.
+     * If called from inside a handler while {@link #run()} is executing, signals {@link #quit()} so teardown runs
+     * cleanly once the loop exits.
+     */
     @Override
     public void close() {
         if (closed) {
+            return;
+        }
+        if (running) {
+            quit();
             return;
         }
         closed = true;
@@ -1959,10 +2384,29 @@ public final class App implements AutoCloseable {
             spawner.shutdownNow();
             spawner = null;
         }
+        for (CompletableFuture<?> future : List.copyOf(pendingSpawns)) {
+            future.cancel(false);
+        }
+        pendingSpawns.clear();
+        for (CompletableFuture<Void> waiter : List.copyOf(idleWaiters)) {
+            waiter.complete(null);
+        }
+        idleWaiters.clear();
+        for (Object attachment : List.copyOf(attachments.values())) {
+            if (attachment instanceof AutoCloseable closeable) {
+                try {
+                    closeable.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        attachments.clear();
         focused = null;
         mouseCapture = null;
+        mouseDragged = false;
         hovered = List.of();
         selection = null;
+        pendingReleases.clear();
         if (activeClipboardCopies > 0 && pendingTerminalCopy != null && host != null && !session.isClosed()) {
             copyToTerminal(pendingTerminalCopy);
         }
@@ -1991,8 +2435,8 @@ public final class App implements AutoCloseable {
         try {
             if (!session.isClosed()) {
                 root.destroy();
-                for (Widget<?> widget : List.copyOf(registry.values())) {
-                    widget.destroy();
+                for (Renderable<?> renderable : List.copyOf(registry.values())) {
+                    renderable.destroy();
                 }
             }
         } catch (RuntimeException error) {

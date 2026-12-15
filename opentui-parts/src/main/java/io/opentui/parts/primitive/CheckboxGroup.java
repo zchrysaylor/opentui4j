@@ -4,7 +4,7 @@ import io.opentui.app.App;
 import io.opentui.parts.Orientation;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.RovingCollection;
-import io.opentui.parts.RovingGroupView;
+import io.opentui.parts.RovingGroupBox;
 import io.opentui.parts.Store;
 import java.util.List;
 import java.util.Objects;
@@ -16,7 +16,7 @@ import java.util.function.Consumer;
  * group owns the checked values, Tab reaches one item, and the arrows along the orientation, Home, and End move focus
  * between enabled, shown items. Space or Enter toggles the focused item.
  */
-public class CheckboxGroup extends RovingGroupView {
+public class CheckboxGroup extends RovingGroupBox<CheckboxGroup> {
 
     /** Observable group state; {@code value} lists the checked item values in check order. */
     public record CheckboxGroupState(List<String> value, boolean disabled, Orientation orientation) {
@@ -84,15 +84,20 @@ public class CheckboxGroup extends RovingGroupView {
             }
         }
 
-        /** Sets a controlled value; {@code null} releases control. */
+        /** Sets a controlled value; {@code null} or {@link #release()} releases control. */
         public void setValue(List<String> value) {
             if (value == null) {
-                controlled = false;
+                release();
                 return;
             }
             controlled = true;
             CheckboxGroupState s = state();
             update(new CheckboxGroupState(value, s.disabled(), s.orientation()));
+        }
+
+        /** Releases controlled ownership so the store manages its own checked values again. */
+        public void release() {
+            controlled = false;
         }
 
         public void setDisabled(boolean disabled) {

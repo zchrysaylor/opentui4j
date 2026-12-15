@@ -12,16 +12,16 @@ import io.opentui.nativeapi.SessionOptions;
 import io.opentui.nativeapi.WidthMethod;
 import io.opentui.style.Color;
 import io.opentui.theme.Theme;
-import io.opentui.widget.View;
-import io.opentui.widget.Widget;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.Renderable;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * Paints widgets offscreen into {@link SplitSnapshot}s for a {@link SplitFooter}, as Core's {@code writeToScrollback}.
+ * Paints renderables offscreen into {@link SplitSnapshot}s for a {@link SplitFooter}, as Core's {@code writeToScrollback}.
  *
- * <p>It owns a detached app on its own Session in the parent app's Context: build widgets with {@link #app()}, then
- * render them with {@link #snapshot(Widget, int)}. The detached Session takes the parent's detected terminal state
+ * <p>It owns a detached app on its own Session in the parent app's Context: build renderables with {@link #app()}, then
+ * render them with {@link #snapshot(Renderable, int)}. The detached Session takes the parent's detected terminal state
  * before each paint, so text measures as it does in the footer. Its background is transparent. Like everything in a
  * Context, use it on the UI thread; {@link #close()} releases the detached app and Session.
  */
@@ -48,7 +48,7 @@ public final class Scrollback implements AutoCloseable {
         this.session = detached;
     }
 
-    /** A writer for {@code parent}'s scrollback. Widgets start with the parent's theme, on a transparent background. */
+    /** A writer for {@code parent}'s scrollback. Renderables start with the parent's theme, on a transparent background. */
     public static Scrollback create(App parent) {
         return new Scrollback(parent.session(), parent.theme());
     }
@@ -58,51 +58,58 @@ public final class Scrollback implements AutoCloseable {
         return new Scrollback(parent, Objects.requireNonNull(theme, "theme"));
     }
 
-    /** The detached app to build snapshot widgets with. */
+    /** The detached app to build snapshot renderables with. */
     public App app() {
         ensureOpen();
         return app;
     }
 
-    /** Renders {@code widget} at the parent renderer's width, as tall as its content. */
-    public SplitSnapshot snapshot(Widget<?> widget) {
-        return snapshot(widget, 0);
+    /** Renders {@code renderable} at the parent renderer's width, as tall as its content. */
+    public SplitSnapshot snapshot(Renderable<?> renderable) {
+        return snapshot(renderable, 0);
     }
 
     /**
-     * Renders {@code widget}, which must belong to {@link #app()}, into a snapshot {@code width} cells wide (zero or
+     * Renders {@code renderable}, which must belong to {@link #app()}, into a snapshot {@code width} cells wide (zero or
      * less: the parent renderer's width) and as tall as its content. Full rows, on a new line, ending with a newline.
      */
-    public SplitSnapshot snapshot(Widget<?> widget, int width) {
-        return snapshot(widget, width, 0, true, true);
+    public SplitSnapshot snapshot(Renderable<?> renderable, int width) {
+        return snapshot(renderable, width, 0, true, true);
     }
 
     /**
-     * Renders {@code widget} into a snapshot. {@code width} or {@code height} zero or less take the parent renderer's
+     * Renders {@code renderable} into a snapshot. {@code width} or {@code height} zero or less take the parent renderer's
      * width and the content's height.
      */
-    public SplitSnapshot snapshot(Widget<?> widget, int width, int height, boolean startOnNewLine,
+    public SplitSnapshot snapshot(Renderable<?> renderable, int width, int height, boolean startOnNewLine,
             boolean trailingNewline) {
         ensureOpen();
-        Objects.requireNonNull(widget, "widget");
-        if (widget.app() != app) {
-            throw OpenTuiException.usage("scrollback widgets must be built with Scrollback.app()");
+        Objects.requireNonNull(renderable, "renderable");
+        if (renderable.app() != app) {
+            throw OpenTuiException.usage("scrollback renderables must be built with Scrollback.app()");
         }
+        Renderable<?> previousParent = renderable.parent();
+        int previousIndex = previousParent == null ? -1 : previousParent.children().indexOf(renderable);
         int columns = width > 0 ? width : Math.max(1, parent.rendererState().width());
-        View holder = new View(app).absolute().left(0).top(0).width(columns).flexDirection(FlexDirection.COLUMN);
+        BoxRenderable holder = new BoxRenderable(app).absolute().left(0).top(0).width(columns)
+                .flexDirection(FlexDirection.COLUMN);
         app.root().add(holder);
         try {
-            holder.add(widget);
+            holder.add(renderable);
             Buffer buffer = render(holder, columns, height);
             return new SplitSnapshot(buffer, columns, startOnNewLine, trailingNewline);
         } finally {
-            holder.remove(widget);
+            holder.remove(renderable);
+            if (previousParent != null && !previousParent.isDestroyed()) {
+                int index = Math.clamp(previousIndex, 0, previousParent.children().size());
+                previousParent.insert(index, renderable);
+            }
             holder.destroy();
         }
     }
 
     /** Paints {@code holder} until its height settles, or at a fixed height, and copies it into a parent buffer. */
-    private Buffer render(View holder, int width, int fixedHeight) {
+    private Buffer render(BoxRenderable holder, int width, int fixedHeight) {
         session.syncDetached(parent);
         // Read before painting: the draft keeps the Session busy until it is closed.
         WidthMethod widthMethod = app.widthMethod();

@@ -7,30 +7,31 @@ import io.opentui.layout.Justify;
 import io.opentui.parts.Decimals;
 import io.opentui.parts.Orientation;
 import io.opentui.parts.PressDetails;
-import io.opentui.parts.RovingGroupView;
+import io.opentui.parts.RovingGroupBox;
 import io.opentui.parts.primitive.Accordion;
 import io.opentui.parts.primitive.Button;
 import io.opentui.parts.primitive.Checkbox;
 import io.opentui.parts.primitive.CheckboxGroup;
 import io.opentui.parts.primitive.Collapsible;
 import io.opentui.parts.primitive.Dialog;
-import io.opentui.parts.primitive.InputPart;
+import io.opentui.parts.primitive.Input;
 import io.opentui.parts.primitive.NumberField;
 import io.opentui.parts.primitive.Radio;
 import io.opentui.parts.primitive.RadioGroup;
-import io.opentui.parts.primitive.SliderPart;
+import io.opentui.parts.primitive.Slider;
 import io.opentui.parts.primitive.Switch;
 import io.opentui.parts.primitive.Tabs;
-import io.opentui.parts.primitive.TextareaPart;
+import io.opentui.parts.primitive.Textarea;
 import io.opentui.parts.primitive.Toggle;
 import io.opentui.parts.primitive.ToggleGroup;
 import io.opentui.parts.theme.ThemeStore;
 import io.opentui.parts.theme.Themes;
 import io.opentui.parts.theme.Tokens;
+import io.opentui.renderable.AbstractBoxRenderable;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.Renderable;
+import io.opentui.renderable.TextRenderable;
 import io.opentui.style.Color;
-import io.opentui.widget.Text;
-import io.opentui.widget.View;
-import io.opentui.widget.Widget;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -69,27 +70,27 @@ public final class Recipes {
     }
 
     /** One accordion section. */
-    public record AccordionSection(String value, String title, Widget<?> content, boolean disabled) {
+    public record AccordionSection(String value, String title, Renderable<?> content, boolean disabled) {
         public AccordionSection {
             Objects.requireNonNull(value, "value");
             Objects.requireNonNull(title, "title");
             Objects.requireNonNull(content, "content");
         }
 
-        public AccordionSection(String value, String title, Widget<?> content) {
+        public AccordionSection(String value, String title, Renderable<?> content) {
             this(value, title, content, false);
         }
     }
 
     /** One tab and its panel content. */
-    public record TabSection(String value, String label, Widget<?> content, boolean disabled) {
+    public record TabSection(String value, String label, Renderable<?> content, boolean disabled) {
         public TabSection {
             Objects.requireNonNull(value, "value");
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(content, "content");
         }
 
-        public TabSection(String value, String label, Widget<?> content) {
+        public TabSection(String value, String label, Renderable<?> content) {
             this(value, label, content, false);
         }
     }
@@ -150,7 +151,7 @@ public final class Recipes {
      * Fills {@code group} with one item per entry, each built by {@code addItem} (which returns its restyle action),
      * spaces horizontal groups by {@code gap}, and restyles every item on theme changes.
      */
-    private <G extends RovingGroupView> G group(G group, Orientation orientation, int gap, List<Item> items,
+    private <G extends RovingGroupBox<G>> G group(G group, Orientation orientation, int gap, List<Item> items,
             Function<Item, Runnable> addItem) {
         group.gap(orientation == Orientation.HORIZONTAL ? gap : 0);
         List<Runnable> restyles = new ArrayList<>();
@@ -165,20 +166,20 @@ public final class Recipes {
      * Builds the {@code <open>mark<close> label} row of a checkbox or radio inside {@code root}; returns the restyle
      * action.
      */
-    private Runnable markRow(App app, Widget<?> root, Supplier<? extends View> indicator, String openGlyph,
+    private Runnable markRow(App app, Renderable<?> root, Supplier<? extends AbstractBoxRenderable<?>> indicator, String openGlyph,
             String closeGlyph, String label, Function<Tokens.Glyphs, String> markGlyph, BooleanSupplier disabled,
             BooleanSupplier focused) {
         root.row().gap(1).alignSelf(Align.START);
-        View box = new View(app).row();
-        Text open = new Text(app, openGlyph);
-        View cell = new View(app).width(1);
-        View markHolder = indicator.get();
-        Text mark = new Text(app, " ");
+        BoxRenderable box = new BoxRenderable(app).row();
+        TextRenderable open = new TextRenderable(app, openGlyph);
+        BoxRenderable cell = new BoxRenderable(app).width(1);
+        AbstractBoxRenderable<?> markHolder = indicator.get();
+        TextRenderable mark = new TextRenderable(app, " ");
         markHolder.add(mark);
         cell.add(markHolder);
-        Text close = new Text(app, closeGlyph);
+        TextRenderable close = new TextRenderable(app, closeGlyph);
         box.add(open, cell, close);
-        Text text = new Text(app, label);
+        TextRenderable text = new TextRenderable(app, label);
         root.add(box, text);
         return () -> {
             Tokens tokens = theme.get();
@@ -202,7 +203,7 @@ public final class Recipes {
     public Button button(App app, String label, Variant variant, Consumer<? super PressDetails> onPress) {
         Objects.requireNonNull(variant, "variant");
         Button button = new Button(app).onPress(onPress);
-        Text text = new Text(app, label);
+        TextRenderable text = new TextRenderable(app, label);
         button.row().alignSelf(Align.START).add(text);
         Runnable restyle = () -> {
             Tokens tokens = theme.get();
@@ -289,14 +290,14 @@ public final class Recipes {
         Switch.Root root = new Switch.Root(app, new Switch.SwitchStore(defaultChecked));
         root.onCheckedChange(onCheckedChange);
         root.row().gap(1).alignSelf(Align.START);
-        View track = new View(app).relative().width(trackWidth).height(1);
-        Text trackText = new Text(app, "");
+        BoxRenderable track = new BoxRenderable(app).relative().width(trackWidth).height(1);
+        TextRenderable trackText = new TextRenderable(app, "");
         Switch.Thumb thumb = new Switch.Thumb(app, root);
         thumb.absolute().top(0).width(1).height(1);
-        Text thumbText = new Text(app, "");
+        TextRenderable thumbText = new TextRenderable(app, "");
         thumb.add(thumbText);
         track.add(trackText, thumb);
-        Text text = new Text(app, label);
+        TextRenderable text = new TextRenderable(app, label);
         root.add(track, text);
         Runnable restyle = () -> {
             Tokens tokens = theme.get();
@@ -315,7 +316,7 @@ public final class Recipes {
     // ---- toggle --------------------------------------------------------------------------------------------------
 
     private Runnable toggleStyle(App app, Toggle toggle, String label) {
-        Text text = new Text(app, label);
+        TextRenderable text = new TextRenderable(app, label);
         toggle.row().alignSelf(Align.START).add(text);
         return () -> {
             Tokens tokens = theme.get();
@@ -381,10 +382,10 @@ public final class Recipes {
         return open ? "▾" : "▸"; // ▾ ▸
     }
 
-    public Collapsible.Root collapsible(App app, String triggerLabel, Widget<?> content, boolean defaultOpen) {
+    public Collapsible.Root collapsible(App app, String triggerLabel, Renderable<?> content, boolean defaultOpen) {
         Collapsible.Root root = new Collapsible.Root(app, defaultOpen);
         Collapsible.Trigger trigger = new Collapsible.Trigger(app, root);
-        Text text = new Text(app, "");
+        TextRenderable text = new TextRenderable(app, "");
         trigger.row().alignSelf(Align.START).add(text);
         Collapsible.Panel panel = new Collapsible.Panel(app, root);
         panel.padding(Edge.LEFT, 2).add(content);
@@ -407,7 +408,7 @@ public final class Recipes {
         for (AccordionSection section : sections) {
             Accordion.Item item = new Accordion.Item(app, root, section.value(), section.disabled());
             Accordion.Trigger trigger = new Accordion.Trigger(app, item);
-            Text text = new Text(app, "");
+            TextRenderable text = new TextRenderable(app, "");
             trigger.row().add(text);
             Accordion.Panel panel = new Accordion.Panel(app, item);
             panel.padding(Edge.LEFT, 2).add(section.content());
@@ -438,7 +439,7 @@ public final class Recipes {
         List<Runnable> restyles = new ArrayList<>();
         for (TabSection section : sections) {
             Tabs.Tab tab = new Tabs.Tab(app, root, section.value(), section.disabled());
-            Text text = new Text(app, section.label());
+            TextRenderable text = new TextRenderable(app, section.label());
             tab.row().add(text);
             list.add(tab);
             Runnable restyle = () -> {
@@ -470,31 +471,31 @@ public final class Recipes {
 
     // ---- slider & number field -----------------------------------------------------------------------------------
 
-    public SliderPart.Root slider(App app, String label, double min, double max, double defaultValue, double step,
+    public Slider.Root slider(App app, String label, double min, double max, double defaultValue, double step,
             Consumer<? super Double> onValueChange) {
         int trackSize = 20;
-        SliderPart.Root root = new SliderPart.Root(app, new SliderPart.SliderStore(min, max, defaultValue, step));
+        Slider.Root root = new Slider.Root(app, new Slider.SliderStore(min, max, defaultValue, step));
         root.onValueChange(valueOnly(onValueChange));
         root.column().alignSelf(Align.START);
-        Text labelText = new Text(app, "");
-        SliderPart.Track track = new SliderPart.Track(app, root);
+        TextRenderable labelText = new TextRenderable(app, "");
+        Slider.Track track = new Slider.Track(app, root);
         track.relative().width(trackSize).height(1);
-        Text trackText = new Text(app, "");
+        TextRenderable trackText = new TextRenderable(app, "");
         trackText.absolute().left(0).top(0);
-        SliderPart.Range range = new SliderPart.Range(app, root);
+        Slider.Range range = new Slider.Range(app, root);
         range.absolute().left(0).top(0).height(1);
-        Text rangeText = new Text(app, "");
+        TextRenderable rangeText = new TextRenderable(app, "");
         range.add(rangeText);
-        SliderPart.Thumb thumb = new SliderPart.Thumb(app, root);
+        Slider.Thumb thumb = new Slider.Thumb(app, root);
         thumb.absolute().top(0).width(1).height(1);
-        Text thumbText = new Text(app, "");
+        TextRenderable thumbText = new TextRenderable(app, "");
         thumb.add(thumbText);
         track.add(trackText, range, thumb);
         root.add(labelText, track);
         Runnable restyle = () -> {
             Tokens tokens = theme.get();
             Tokens.Colors c = tokens.colors();
-            SliderPart.SliderState state = root.state();
+            Slider.SliderState state = root.state();
             int offset = (int) Math.round(state.ratio() * (trackSize - 1));
             String mark = tokens.glyphs().track();
             trackText.text(mark.repeat(trackSize)).fg(c.border());
@@ -516,15 +517,15 @@ public final class Recipes {
         root.onValueChange(valueOnly(onValueChange));
         root.row().gap(1).alignSelf(Align.START);
         NumberField.ScrubArea scrub = new NumberField.ScrubArea(app, root);
-        Text labelText = new Text(app, label);
+        TextRenderable labelText = new TextRenderable(app, label);
         scrub.add(labelText);
         NumberField.Decrement decrement = new NumberField.Decrement(app, root);
-        Text minus = new Text(app, "[-]");
+        TextRenderable minus = new TextRenderable(app, "[-]");
         decrement.add(minus);
-        NumberField.InputField input = new NumberField.InputField(app, root);
+        NumberField.Input input = new NumberField.Input(app, root);
         input.width(8);
         NumberField.Increment increment = new NumberField.Increment(app, root);
-        Text plus = new Text(app, "[+]");
+        TextRenderable plus = new TextRenderable(app, "[+]");
         increment.add(plus);
         root.add(scrub, decrement, input, increment);
         Runnable restyle = () -> {
@@ -542,12 +543,12 @@ public final class Recipes {
 
     // ---- dialog --------------------------------------------------------------------------------------------------
 
-    public DialogHandle dialog(App app, String triggerLabel, String title, String description, Widget<?> body,
+    public DialogHandle dialog(App app, String triggerLabel, String title, String description, Renderable<?> body,
             String closeLabel) {
         Dialog.Root root = new Dialog.Root(app);
         root.alignSelf(Align.START);
         Dialog.Trigger trigger = new Dialog.Trigger(app, root);
-        Text triggerText = new Text(app, triggerLabel);
+        TextRenderable triggerText = new TextRenderable(app, triggerLabel);
         trigger.row().add(triggerText);
         root.add(trigger);
 
@@ -561,7 +562,7 @@ public final class Recipes {
         titleText.bold();
         Dialog.Description descriptionText = new Dialog.Description(app, description);
         Dialog.Close close = new Dialog.Close(app, root);
-        Text closeText = new Text(app, closeLabel);
+        TextRenderable closeText = new TextRenderable(app, closeLabel);
         close.row().alignSelf(Align.END).add(closeText);
         popup.add(titleText, descriptionText);
         if (body != null) {
@@ -593,8 +594,8 @@ public final class Recipes {
 
     // ---- text entry ----------------------------------------------------------------------------------------------
 
-    public InputPart input(App app, String placeholder, String initialValue) {
-        InputPart input = new InputPart(app);
+    public Input input(App app, String placeholder, String initialValue) {
+        Input input = new Input(app);
         input.placeholder(placeholder);
         if (initialValue != null) {
             input.value(initialValue);
@@ -607,8 +608,8 @@ public final class Recipes {
         return input;
     }
 
-    public TextareaPart textarea(App app, String placeholder, String initialValue) {
-        TextareaPart textarea = new TextareaPart(app);
+    public Textarea textarea(App app, String placeholder, String initialValue) {
+        Textarea textarea = new Textarea(app);
         textarea.placeholder(placeholder);
         if (initialValue != null) {
             textarea.text(initialValue);

@@ -15,14 +15,14 @@ import io.opentui.parts.primitive.Checkbox;
 import io.opentui.parts.primitive.CheckboxGroup;
 import io.opentui.parts.primitive.Collapsible;
 import io.opentui.parts.primitive.Dialog;
-import io.opentui.parts.primitive.InputPart;
+import io.opentui.parts.primitive.Input;
 import io.opentui.parts.primitive.NumberField;
 import io.opentui.parts.primitive.Radio;
 import io.opentui.parts.primitive.RadioGroup;
-import io.opentui.parts.primitive.SliderPart;
+import io.opentui.parts.primitive.Slider;
 import io.opentui.parts.primitive.Switch;
 import io.opentui.parts.primitive.Tabs;
-import io.opentui.parts.primitive.TextareaPart;
+import io.opentui.parts.primitive.Textarea;
 import io.opentui.parts.primitive.Toggle;
 import io.opentui.parts.primitive.ToggleGroup;
 import io.opentui.parts.recipe.Badge;
@@ -32,13 +32,13 @@ import io.opentui.parts.theme.ThemeModeSetting;
 import io.opentui.parts.theme.ThemeStore;
 import io.opentui.parts.theme.Themes;
 import io.opentui.parts.theme.Tokens;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.Renderable;
+import io.opentui.renderable.TextRenderable;
 import io.opentui.style.BorderStyle;
 import io.opentui.style.Color;
 import io.opentui.testing.TestApp;
 import io.opentui.theme.ThemeMode;
-import io.opentui.widget.Text;
-import io.opentui.widget.View;
-import io.opentui.widget.Widget;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -63,14 +63,14 @@ class TuiPartsTest {
         t.close();
     }
 
-    private void click(Widget<?> widget) {
+    private void click(Renderable<?> renderable) {
         t.render();
-        Rect rect = widget.bounds();
+        Rect rect = renderable.bounds();
         t.click(rect.x(), rect.y());
     }
 
-    private static Text label(App app, String text) {
-        return new Text(app, text);
+    private static TextRenderable label(App app, String text) {
+        return new TextRenderable(app, text);
     }
 
     // ---- theme ---------------------------------------------------------------------------------------------------
@@ -403,7 +403,7 @@ class TuiPartsTest {
                     thumbStates.add(state.checked());
                 }
             });
-            Text text = label(app, "off");
+            TextRenderable text = label(app, "off");
             thumb.add(text);
             root.add(thumb);
             root.onStateChange(state -> text.text(state.checked() ? "on" : "off"));
@@ -736,9 +736,9 @@ class TuiPartsTest {
 
     // ---- slider --------------------------------------------------------------------------------------------------
 
-    private SliderPart.Track slider(SliderPart.SliderStore store, int width) {
-        SliderPart.Root root = new SliderPart.Root(app, store);
-        SliderPart.Track track = new SliderPart.Track(app, root);
+    private Slider.Track slider(Slider.SliderStore store, int width) {
+        Slider.Root root = new Slider.Root(app, store);
+        Slider.Track track = new Slider.Track(app, root);
         track.width(width).height(1);
         root.add(track);
         t.root().add(root);
@@ -747,9 +747,9 @@ class TuiPartsTest {
 
     @Test
     void sliderDecimalSafeSteps() {
-        SliderPart.SliderStore store = new SliderPart.SliderStore(0, 1, 0.1, 0.1, 0.5,
+        Slider.SliderStore store = new Slider.SliderStore(0, 1, 0.1, 0.1, 0.5,
                 Orientation.HORIZONTAL);
-        SliderPart.Track track = slider(store, 11);
+        Slider.Track track = slider(store, 11);
         List<Double> commits = new ArrayList<>();
         store.setOnValueCommit((value, details) -> commits.add(value));
         track.focus();
@@ -779,8 +779,8 @@ class TuiPartsTest {
 
     @Test
     void sliderReadOnlyAndDisabled() {
-        SliderPart.SliderStore store = new SliderPart.SliderStore(0, 100, 50, 1);
-        SliderPart.Track track = slider(store, 21);
+        Slider.SliderStore store = new Slider.SliderStore(0, 100, 50, 1);
+        Slider.Track track = slider(store, 21);
         track.focus();
         store.setReadOnly(true);
         t.pressKey("right");
@@ -798,9 +798,9 @@ class TuiPartsTest {
 
     @Test
     void sliderPointerPressAndDrag() {
-        SliderPart.SliderStore store = new SliderPart.SliderStore(0, 100, 0, 10);
-        SliderPart.Track track = slider(store, 11);
-        List<SliderPart.SliderChangeDetails> commits = new ArrayList<>();
+        Slider.SliderStore store = new Slider.SliderStore(0, 100, 0, 10);
+        Slider.Track track = slider(store, 11);
+        List<Slider.SliderChangeDetails> commits = new ArrayList<>();
         store.setOnValueCommit((value, details) -> commits.add(details));
         t.render();
         Rect rect = track.bounds();
@@ -817,14 +817,14 @@ class TuiPartsTest {
         t.mouseUp(rect.x() + 40, rect.y());
         assertFalse(store.state().dragging());
         assertEquals(2, commits.size());
-        assertEquals(SliderPart.Reason.DRAG, commits.get(1).reason());
+        assertEquals(Slider.Reason.DRAG, commits.get(1).reason());
     }
 
     @Test
     void sliderRecipeRenders() {
         Recipes recipes = new Recipes();
         List<Double> values = new ArrayList<>();
-        SliderPart.Root root = recipes.slider(app, "Volume", 0, 100, 50, 5, values::add);
+        Slider.Root root = recipes.slider(app, "Volume", 0, 100, 50, 5, values::add);
         t.root().add(root);
         String screen = t.screenText();
         assertTrue(screen.contains("Volume: 50"), screen);
@@ -1081,15 +1081,19 @@ class TuiPartsTest {
     // ---- input & textarea ----------------------------------------------------------------------------------------
 
     @Test
-    void inputPartDisabledGating() {
-        InputPart input = new InputPart(app);
+    void inputDisabledGatingAndFocusablePreservation() {
+        Input input = new Input(app);
         List<String> submits = new ArrayList<>();
+        List<String> parentClicks = new ArrayList<>();
+        BoxRenderable parent = new BoxRenderable(app).onMouseDown((cx, ev) -> parentClicks.add("parent"));
         input.onSubmit((cx, value) -> submits.add(value));
         input.width(20);
-        t.root().add(input);
+        parent.add(input);
+        t.root().add(parent);
         input.focus();
         t.type("hi");
         assertEquals("hi", input.value());
+
         input.disabled(true);
         assertFalse(input.isFocused());
         assertFalse(input.isFocusable());
@@ -1098,15 +1102,27 @@ class TuiPartsTest {
         t.type("x");
         t.paste("yz");
         assertEquals("hi", input.value());
+        // Disabled mouse click is consumed and does not bubble to parent or focus input.
+        t.click(1, 0);
+        assertTrue(parentClicks.isEmpty(), "disabled input swallows non-scroll mouse events");
+        assertFalse(input.isFocused());
+
         input.disabled(false);
+        assertTrue(input.isFocusable());
         input.focus();
         t.pressKey("enter");
         assertEquals(List.of("hi"), submits);
+
+        // Explicit focusable(false) is preserved across disabled toggle.
+        input.focusable(false);
+        input.disabled(true);
+        input.disabled(false);
+        assertFalse(input.isFocusable());
     }
 
     @Test
-    void textareaPartDisabledGating() {
-        TextareaPart textarea = new TextareaPart(app);
+    void textareaDisabledGating() {
+        Textarea textarea = new Textarea(app);
         textarea.width(20).height(3);
         t.root().add(textarea);
         textarea.focus();
@@ -1130,7 +1146,7 @@ class TuiPartsTest {
     void recipesRender() {
         Recipes recipes = new Recipes();
         List<String> events = new ArrayList<>();
-        View column = new View(app).column();
+        BoxRenderable column = new BoxRenderable(app).column();
         Button button = recipes.button(app, "Save", Recipes.Variant.PRIMARY, d -> events.add("save"));
         Badge badge = recipes.badge(app, "Beta", Badge.Variant.WARNING);
         RadioGroup radios = recipes.radioGroup(app, List.of(new Recipes.Item("s", "Small"),
@@ -1184,9 +1200,9 @@ class TuiPartsTest {
     void numberFieldAndTextRecipesRender() {
         Recipes recipes = new Recipes();
         NumberField.Root field = recipes.numberField(app, "Count", 0.0, 10.0, 3, 1, null);
-        InputPart input = recipes.input(app, "Name", "Ada");
+        Input input = recipes.input(app, "Name", "Ada");
         input.width(10);
-        TextareaPart textarea = recipes.textarea(app, "Notes", "hello");
+        Textarea textarea = recipes.textarea(app, "Notes", "hello");
         textarea.width(20);
         t.root().add(field, input, textarea);
         String screen = t.screenText();
@@ -1245,7 +1261,7 @@ class TuiPartsTest {
         Recipes ui = new Recipes();
         Checkbox.Root cb = ui.checkbox(app, "Accept terms", false, null);
         Toggle toggle = ui.toggle(app, "Bold", false, null);
-        View panel = new View(app).column().children(cb, toggle);
+        BoxRenderable panel = new BoxRenderable(app).column().children(cb, toggle);
         Tabs.Root tabs = ui.tabs(app, List.of(new Recipes.TabSection("main", "Main", panel)),
                 "main", Tabs.ActivationMode.AUTOMATIC);
         t.root().add(tabs);
@@ -1258,5 +1274,120 @@ class TuiPartsTest {
         toggle.focus();
         t.pressKey("space");
         assertTrue(toggle.isOn());
+    }
+
+    @Test
+    void partBoxFluentChainingUniformReleaseAndTabsOrientation() {
+        // PartBox / RovingGroupBox fluent chaining preserves concrete subclass type.
+        Tabs.Root tabs = new Tabs.Root(app, "a", Tabs.ActivationMode.AUTOMATIC, Orientation.VERTICAL)
+                .padding(1)
+                .loopFocus(false);
+        Tabs.List list = new Tabs.List(app, tabs).gap(1);
+        Tabs.Tab ta = new Tabs.Tab(app, tabs, "a");
+        Tabs.Tab tb = new Tabs.Tab(app, tabs, "b", true);
+        Tabs.Tab tc = new Tabs.Tab(app, tabs, "c");
+        list.add(ta, tb, tc);
+        tabs.add(list);
+        t.root().add(tabs);
+
+        ta.focus();
+        t.pressKey("down");
+        assertEquals("c", tabs.value(), "vertical tabs use Down and skip disabled tab");
+
+        // Dynamic orientation change updates layout direction too.
+        tabs.store().setOrientation(Orientation.HORIZONTAL);
+        t.pressKey("left");
+        assertEquals("a", tabs.value());
+
+        // Controlled + uniform release() works across stores.
+        tabs.store().setValue("c");
+        assertEquals("c", tabs.value());
+        ta.press();
+        assertEquals("c", tabs.value(), "controlled ignores press");
+        tabs.store().release();
+        ta.press();
+        assertEquals("a", tabs.value(), "released store updates again");
+
+        Collapsible.CollapsibleStore collapsible = new Collapsible.CollapsibleStore(false);
+        collapsible.setOpen(true);
+        collapsible.requestToggle(PressDetails.IMPERATIVE);
+        assertTrue(collapsible.state().open());
+        collapsible.release();
+        collapsible.requestToggle(PressDetails.IMPERATIVE);
+        assertFalse(collapsible.state().open());
+    }
+
+    @Test
+    void dialogDisabledTriggerCtrlTabPassthroughPortalDestroyAndConcurrency() throws Exception {
+        Dialog.Root root = new Dialog.Root(app).padding(1);
+        Dialog.Trigger trigger = new Dialog.Trigger(app, root).disabled(true);
+        Dialog.Portal portal = new Dialog.Portal(app, root);
+        Dialog.Popup popup = new Dialog.Popup(app, root);
+        Dialog.Close close = new Dialog.Close(app, root).disabled(true);
+        Button initial = new Button(app);
+        popup.initialFocus(initial).add(initial, close);
+        portal.add(popup);
+        root.add(trigger);
+        t.root().add(root, portal);
+
+        assertFalse(trigger.press(), "disabled trigger ignores press");
+        trigger.disabled(false);
+        assertTrue(trigger.press());
+        assertTrue(root.isOpen());
+        assertTrue(initial.isFocused(), "Popup.initialFocus receives focus on open");
+        assertFalse(close.press(), "disabled close ignores press");
+
+        // Ctrl+Tab is NOT trapped by the dialog Tab cycle.
+        List<String> ctrlTabs = new ArrayList<>();
+        app.onKey((cx, k) -> {
+            if (k.matches("ctrl+tab")) {
+                ctrlTabs.add("ctrl+tab");
+            }
+        });
+        t.pressKey("ctrl+tab");
+        assertEquals(List.of("ctrl+tab"), ctrlTabs);
+
+        // Destroying an open Portal restores focus to the trigger.
+        portal.destroy();
+        assertTrue(trigger.isFocused(), "destroying open portal restores focus to trigger");
+
+        // Two Apps with dialogs on two threads concurrently must not race on a shared static map.
+        Runnable dialogSession = () -> {
+            try (TestApp other = TestApp.create(40, 12)) {
+                Dialog.Root r = new Dialog.Root(other.app());
+                Dialog.Trigger tr = new Dialog.Trigger(other.app(), r);
+                Dialog.Portal p = new Dialog.Portal(other.app(), r);
+                Dialog.Popup pop = new Dialog.Popup(other.app(), r);
+                p.add(pop);
+                r.add(tr);
+                other.root().add(r, p);
+                tr.press();
+                assertTrue(r.isOpen());
+                other.pressKey("escape");
+                assertFalse(r.isOpen());
+            }
+        };
+        Thread t1 = Thread.ofPlatform().start(dialogSession);
+        Thread t2 = Thread.ofPlatform().start(dialogSession);
+        t1.join(5000);
+        t2.join(5000);
+        assertFalse(t1.isAlive());
+        assertFalse(t2.isAlive());
+    }
+
+    @Test
+    void sliderPointerClickAtCurrentValueDoesNotEmitChangeOrCommit() {
+        Slider.Root slider = new Slider.Root(app, new Slider.SliderStore(0, 10, 0, 1));
+        List<Double> changes = new ArrayList<>();
+        List<Double> commits = new ArrayList<>();
+        slider.onValueChange((v, d) -> changes.add(v)).onValueCommit((v, d) -> commits.add(v));
+        Slider.Track track = new Slider.Track(app, slider).width(11).height(1);
+        slider.add(track);
+        t.root().add(slider);
+        t.render();
+        // Clicking at x=0 (ratio 0.0 -> value 0.0, unchanged) should not fire callbacks.
+        t.click(0, 0);
+        assertTrue(changes.isEmpty(), changes.toString());
+        assertTrue(commits.isEmpty(), commits.toString());
     }
 }

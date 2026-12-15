@@ -1,6 +1,6 @@
 package io.opentui.app;
 
-import io.opentui.widget.Widget;
+import io.opentui.renderable.Renderable;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
@@ -13,15 +13,29 @@ import java.util.function.Supplier;
  */
 public final class Cx {
     private final App app;
+    private final Renderable<?> target;
     private boolean stopped;
     private boolean prevented;
 
     Cx(App app) {
+        this(app, null);
+    }
+
+    Cx(App app, Renderable<?> target) {
         this.app = app;
+        this.target = target;
     }
 
     public App app() {
         return app;
+    }
+
+    /**
+     * The target renderable for mouse events (the hit renderable, captured renderable during drag/release, or focused
+     * fallback for wheel scroll), or {@code null} for key, paste, hover, focus, resize, timer, and tick events.
+     */
+    public Renderable<?> target() {
+        return target;
     }
 
     /** Ends the event loop after the current turn. */
@@ -43,7 +57,7 @@ public final class Cx {
         app.releaseTerminal(task);
     }
 
-    /** Stops the event from reaching further widgets, the app's handlers, and the default behavior. */
+    /** Stops the event from reaching further renderables, the app's handlers, and the default behavior. */
     public void stopPropagation() {
         stopped = true;
     }
@@ -52,7 +66,7 @@ public final class Cx {
         return stopped;
     }
 
-    /** Keeps widgets' built-in behavior and the app's default (Tab focus, Ctrl+C quit) from handling the event. */
+    /** Keeps renderables' built-in behavior and the app's default (Tab focus, Ctrl+C quit) from handling the event. */
     public void preventDefault() {
         prevented = true;
     }
@@ -61,15 +75,15 @@ public final class Cx {
         return prevented;
     }
 
-    public void focus(Widget<?> widget) {
-        app.focus(widget);
+    public void focus(Renderable<?> renderable) {
+        app.focus(renderable);
     }
 
     public void blur() {
         app.blur();
     }
 
-    public Widget<?> focused() {
+    public Renderable<?> focused() {
         return app.focused();
     }
 

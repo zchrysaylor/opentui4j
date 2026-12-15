@@ -6,11 +6,11 @@ import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEventKind;
 import io.opentui.layout.Align;
 import io.opentui.layout.Justify;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.TextRenderable;
 import io.opentui.style.BorderStyle;
 import io.opentui.style.Span;
 import io.opentui.theme.Theme;
-import io.opentui.widget.Text;
-import io.opentui.widget.View;
 
 /**
  * A minimal, welcoming opentui4j starter: a centered card with a styled greeting, a pressable counter button, and a
@@ -31,10 +31,10 @@ public final class HelloExample {
     /** Mounts the hello UI on {@code app.root()}. */
     public static void build(App app) {
         Theme theme = app.theme();
-        View root = app.root();
+        BoxRenderable root = app.root();
         root.column().justify(Justify.CENTER).alignItems(Align.CENTER).bg(theme.background());
 
-        View card = new View(app)
+        BoxRenderable card = new BoxRenderable(app)
                 .column()
                 .gap(1)
                 .padding(1, 3)
@@ -44,19 +44,19 @@ public final class HelloExample {
                 .title(" opentui4j ")
                 .titleColor(theme.accent());
 
-        Text greeting = new Text(app).spans(
+        TextRenderable greeting = new TextRenderable(app).spans(
                 Span.plain("Hello, ").fg(theme.foreground()),
                 Span.plain("terminal").fg(theme.accent()).bold(),
                 Span.plain(" from ").fg(theme.foreground()),
                 Span.plain("Java 27").fg(theme.focus()).bold().underline(),
                 Span.plain("!").fg(theme.foreground()));
-        Text subtitle = new Text(app).spans(
+        TextRenderable subtitle = new TextRenderable(app).spans(
                 Span.plain("OpenTUI Core").fg(theme.warning()).italic(),
                 Span.plain(" via the Foreign Function & Memory API").fg(theme.muted()).italic());
 
         int[] count = {0};
-        Text buttonLabel = new Text(app, buttonText(0)).fg(theme.accentForeground()).bold();
-        View button = new View(app)
+        TextRenderable buttonLabel = new TextRenderable(app, buttonText(0)).fg(theme.accentForeground()).bold();
+        BoxRenderable button = new BoxRenderable(app)
                 .row()
                 .alignSelf(Align.CENTER)
                 .padding(0, 1)
@@ -80,8 +80,8 @@ public final class HelloExample {
             }
         });
 
-        Text status = new Text(app, "Waiting for input…").fg(theme.muted());
-        Text help = new Text(app).spans(
+        TextRenderable status = new TextRenderable(app, "Waiting for input…").fg(theme.muted());
+        TextRenderable help = new TextRenderable(app).spans(
                 Span.plain("Tab").fg(theme.focus()).bold(),
                 Span.plain(" focus · ").fg(theme.muted()),
                 Span.plain("Enter").fg(theme.focus()).bold(),

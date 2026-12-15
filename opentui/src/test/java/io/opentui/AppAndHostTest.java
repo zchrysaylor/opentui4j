@@ -27,26 +27,31 @@ import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
 import io.opentui.input.MouseEventKind;
 import io.opentui.input.TerminalReply;
+import io.opentui.layout.Display;
 import io.opentui.layout.Rect;
 import io.opentui.nativeapi.Capture;
 import io.opentui.nativeapi.ClipboardOutcome;
+import io.opentui.nativeapi.Hooks;
 import io.opentui.nativeapi.KittyKeyboard;
 import io.opentui.nativeapi.MeasureCallback;
 import io.opentui.nativeapi.MouseTracking;
+import io.opentui.nativeapi.Observation;
 import io.opentui.post.ColorMatrix;
+import io.opentui.theme.ThemeMode;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.CodeRenderable;
+import io.opentui.renderable.CustomRenderable;
+import io.opentui.renderable.FrameBufferRenderable;
+import io.opentui.renderable.InputRenderable;
+import io.opentui.renderable.Renderable;
+import io.opentui.renderable.TextRenderable;
+import io.opentui.renderable.TextareaRenderable;
 import io.opentui.style.BorderStyle;
 import io.opentui.style.Color;
 import io.opentui.style.Span;
 import io.opentui.testing.TestApp;
 import io.opentui.theme.Theme;
 import io.opentui.theme.ThemeMode;
-import io.opentui.widget.Code;
-import io.opentui.widget.Custom;
-import io.opentui.widget.FrameBuffer;
-import io.opentui.widget.Input;
-import io.opentui.widget.Text;
-import io.opentui.widget.View;
-import io.opentui.widget.Widget;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -265,7 +270,7 @@ class AppAndHostTest {
     @Test
     void textRendersAtTheTopLeft() {
         try (TestApp test = TestApp.create(20, 3)) {
-            test.root().add(new Text(test.app(), "hello world"));
+            test.root().add(new TextRenderable(test.app(), "hello world"));
             assertEquals("hello world\n\n", test.screenText());
         }
     }
@@ -274,10 +279,10 @@ class AppAndHostTest {
     void rowAndColumnLayoutWithPaddingAndGap() {
         try (TestApp test = TestApp.create(20, 6)) {
             App app = test.app();
-            View row = new View(app).row().gap(2).padding(1);
-            row.add(new Text(app, "ab"), new Text(app, "cd"));
-            View column = new View(app).column().padding(0, 1);
-            column.add(new Text(app, "x"), new Text(app, "y"));
+            BoxRenderable row = new BoxRenderable(app).row().gap(2).padding(1);
+            row.add(new TextRenderable(app, "ab"), new TextRenderable(app, "cd"));
+            BoxRenderable column = new BoxRenderable(app).column().padding(0, 1);
+            column.add(new TextRenderable(app, "x"), new TextRenderable(app, "y"));
             test.root().add(row, column);
             String[] lines = test.screenText().split("\n", -1);
             assertEquals("", lines[0]);
@@ -292,8 +297,8 @@ class AppAndHostTest {
     void bordersAndTitles() {
         try (TestApp test = TestApp.create(12, 4)) {
             App app = test.app();
-            View box = new View(app).width(10).height(3).border(BorderStyle.SINGLE).title("Hi");
-            box.add(new Text(app, "in"));
+            BoxRenderable box = new BoxRenderable(app).width(10).height(3).border(BorderStyle.SINGLE).title("Hi");
+            box.add(new TextRenderable(app, "in"));
             test.root().add(box);
             String[] lines = test.screenText().split("\n", -1);
             assertEquals("┌─Hi─────┐", lines[0]);
@@ -308,7 +313,7 @@ class AppAndHostTest {
     @Test
     void spansAndTextUpdates() {
         try (TestApp test = TestApp.create(20, 2)) {
-            Text text = new Text(test.app(), List.of(Span.plain("one "), Span.of("two", Color.RED)));
+            TextRenderable text = new TextRenderable(test.app(), List.of(Span.plain("one "), Span.of("two", Color.RED)));
             test.root().add(text);
             assertEquals("one two", test.render().row(0).stripTrailing());
             assertEquals("one two", text.content());
@@ -323,8 +328,8 @@ class AppAndHostTest {
     void hiddenWidgetsLeaveLayoutAndComeBack() {
         try (TestApp test = TestApp.create(10, 3)) {
             App app = test.app();
-            Text first = new Text(app, "first");
-            Text second = new Text(app, "second");
+            TextRenderable first = new TextRenderable(app, "first");
+            TextRenderable second = new TextRenderable(app, "second");
             test.root().add(first, second);
             first.visible(false);
             assertEquals("second", test.render().row(0).stripTrailing());
@@ -339,7 +344,7 @@ class AppAndHostTest {
         try (TestApp test = TestApp.create(10, 2)) {
             AtomicInteger seen = new AtomicInteger();
             test.app().onResize((cx, w, h) -> seen.set(w * 100 + h));
-            test.root().add(new Text(test.app(), "abc"));
+            test.root().add(new TextRenderable(test.app(), "abc"));
             test.render();
             test.resize(30, 5);
             assertEquals(3005, seen.get());
@@ -351,9 +356,9 @@ class AppAndHostTest {
 
     // ---- focus ------------------------------------------------------------------------------------------------------
 
-    private static View focusBox(App app, String label) {
-        View box = new View(app).height(1).focusable(true).id(label);
-        box.add(new Text(app, label));
+    private static BoxRenderable focusBox(App app, String label) {
+        BoxRenderable box = new BoxRenderable(app).height(1).focusable(true).id(label);
+        box.add(new TextRenderable(app, label));
         return box;
     }
 
@@ -361,14 +366,14 @@ class AppAndHostTest {
     void tabAndShiftTabCycleFocus() {
         try (TestApp test = TestApp.create(10, 5)) {
             App app = test.app();
-            View a = focusBox(app, "a");
-            View b = focusBox(app, "b");
-            View hidden = focusBox(app, "h").visible(false);
-            View c = focusBox(app, "c");
+            BoxRenderable a = focusBox(app, "a");
+            BoxRenderable b = focusBox(app, "b");
+            BoxRenderable hidden = focusBox(app, "h").visible(false);
+            BoxRenderable c = focusBox(app, "c");
             test.root().add(a, b, hidden, c);
             List<String> events = new ArrayList<>();
-            for (View view : List.of(a, b, c)) {
-                view.onFocus((cx, focused) -> events.add(view.id() + (focused ? "+" : "-")));
+            for (BoxRenderable box : List.of(a, b, c)) {
+                box.onFocus((cx, focused) -> events.add(box.id() + (focused ? "+" : "-")));
             }
             test.pressKey("tab");
             assertSame(a, app.focused());
@@ -389,13 +394,13 @@ class AppAndHostTest {
     void clickFocusesTheNearestFocusableAncestor() {
         try (TestApp test = TestApp.create(10, 4)) {
             App app = test.app();
-            View first = focusBox(app, "one");
-            View second = new View(app).height(2).focusable(true);
-            Text label = new Text(app, "two");
+            BoxRenderable first = focusBox(app, "one");
+            BoxRenderable second = new BoxRenderable(app).height(2).focusable(true);
+            TextRenderable label = new TextRenderable(app, "two");
             second.add(label);
             test.root().add(first, second);
             test.render();
-            assertSame(label, app.widgetAt(0, 1));
+            assertSame(label, app.renderableAt(0, 1));
             test.click(0, 1);
             assertSame(second, app.focused());
             test.click(1, 0);
@@ -406,7 +411,7 @@ class AppAndHostTest {
     @Test
     void focusOnClickCanBeTurnedOff() {
         try (TestApp test = TestApp.create(10, 2, AppOptions.DEFAULT.withFocusOnClick(false))) {
-            View box = focusBox(test.app(), "x");
+            BoxRenderable box = focusBox(test.app(), "x");
             test.root().add(box);
             test.click(0, 0);
             assertNull(test.app().focused());
@@ -416,7 +421,7 @@ class AppAndHostTest {
     @Test
     void hidingTheFocusedWidgetBlursIt() {
         try (TestApp test = TestApp.create(10, 2)) {
-            View box = focusBox(test.app(), "x");
+            BoxRenderable box = focusBox(test.app(), "x");
             test.root().add(box);
             box.focus();
             assertTrue(box.isFocused());
@@ -429,8 +434,8 @@ class AppAndHostTest {
     @Test
     void removingAndDestroyingClearFocus() {
         try (TestApp test = TestApp.create(10, 2)) {
-            View parent = new View(test.app());
-            View box = focusBox(test.app(), "x");
+            BoxRenderable parent = new BoxRenderable(test.app());
+            BoxRenderable box = focusBox(test.app(), "x");
             parent.add(box);
             test.root().add(parent);
             box.focus();
@@ -453,8 +458,8 @@ class AppAndHostTest {
     void keysBubbleFromTheFocusedWidgetAndStop() {
         try (TestApp test = TestApp.create(10, 2)) {
             App app = test.app();
-            View outer = new View(app);
-            View inner = focusBox(app, "in");
+            BoxRenderable outer = new BoxRenderable(app);
+            BoxRenderable inner = focusBox(app, "in");
             outer.add(inner);
             test.root().add(outer);
             List<String> order = new ArrayList<>();
@@ -481,8 +486,8 @@ class AppAndHostTest {
     void prependListenersRunFirstAndCanSwallowKeys() {
         try (TestApp test = TestApp.create(10, 3)) {
             App app = test.app();
-            View a = focusBox(app, "a");
-            View b = focusBox(app, "b");
+            BoxRenderable a = focusBox(app, "a");
+            BoxRenderable b = focusBox(app, "b");
             test.root().add(a, b);
             a.focus();
             List<String> order = new ArrayList<>();
@@ -522,8 +527,8 @@ class AppAndHostTest {
         }
     }
 
-    /** A widget with built-in key and paste behavior, as a subclass writes it. */
-    static final class Counter extends View {
+    /** A renderable with built-in key and paste behavior, as a subclass writes it. */
+    static final class Counter extends BoxRenderable {
         int count;
         String pasted = "";
         boolean focusedNow;
@@ -594,11 +599,11 @@ class AppAndHostTest {
     void mouseEventsBubbleHoverAndCapture() {
         try (TestApp test = TestApp.create(20, 4)) {
             App app = test.app();
-            View left = new View(app).width(10).height(2);
-            Text label = new Text(app, "label");
+            BoxRenderable left = new BoxRenderable(app).width(10).height(2);
+            TextRenderable label = new TextRenderable(app, "label");
             left.add(label);
-            View right = new View(app).width(10).height(2);
-            View row = new View(app).row();
+            BoxRenderable right = new BoxRenderable(app).width(10).height(2);
+            BoxRenderable row = new BoxRenderable(app).row();
             row.add(left, right);
             test.root().add(row);
             List<String> events = new ArrayList<>();
@@ -613,8 +618,10 @@ class AppAndHostTest {
             test.mouseDown(1, 0);
             test.mouseDrag(12, 0);
             test.mouseUp(12, 0);
-            assertEquals(List.of("label:DOWN", "left:DOWN", "label:DRAG", "left:DRAG", "label:UP", "left:UP",
-                    "hover-left:false", "hover-right:true"), events, "a drag stays with the pressed widget");
+            assertEquals(List.of("label:DOWN", "left:DOWN", "hover-left:false", "hover-right:true",
+                    "label:DRAG", "left:DRAG", "label:UP", "left:UP",
+                    "label:DRAG_END", "left:DRAG_END", "right:DROP"), events,
+                    "a drag stays with the pressed renderable and emits DRAG_END / DROP on release");
             assertNull(app.mouseCapture());
             events.clear();
             label.onMouse((cx, event) -> cx.stopPropagation());
@@ -626,8 +633,8 @@ class AppAndHostTest {
     @Test
     void scrollGoesToTheWidgetUnderThePointer() {
         try (TestApp test = TestApp.create(10, 3)) {
-            View box = new View(test.app()).height(2);
-            box.add(new Text(test.app(), "scroll me"));
+            BoxRenderable box = new BoxRenderable(test.app()).height(2);
+            box.add(new TextRenderable(test.app(), "scroll me"));
             test.root().add(box);
             AtomicInteger delta = new AtomicInteger();
             box.onMouse((cx, event) -> delta.addAndGet(event.scrollDeltaY()));
@@ -661,7 +668,7 @@ class AppAndHostTest {
     @Test
     void timerCallbacksCanChangeWidgets() {
         try (TestApp test = TestApp.create(10, 2)) {
-            Text text = new Text(test.app(), "before");
+            TextRenderable text = new TextRenderable(test.app(), "before");
             test.root().add(text);
             test.render();
             test.app().setTimeout(Duration.ofMillis(5), cx -> {
@@ -696,7 +703,7 @@ class AppAndHostTest {
     @Test
     void proxyPostsFromAnotherThread() throws Exception {
         try (TestApp test = TestApp.create(20, 2)) {
-            Text status = new Text(test.app(), "waiting");
+            TextRenderable status = new TextRenderable(test.app(), "waiting");
             test.root().add(status);
             Thread worker = Thread.ofPlatform().start(() -> {
                 test.app().proxy().post(() -> status.text("loaded"));
@@ -711,7 +718,7 @@ class AppAndHostTest {
     @Test
     void headlessRunLoopEndsWhenAProxyTaskQuits() throws Exception {
         App app = App.headless(20, 2);
-        Text text = new Text(app, "running");
+        TextRenderable text = new TextRenderable(app, "running");
         app.root().add(text);
         CountDownLatch painted = new CountDownLatch(1);
         AtomicInteger frames = new AtomicInteger();
@@ -741,7 +748,7 @@ class AppAndHostTest {
         try (TestApp test = TestApp.create(12, 4)) {
             App app = test.app();
             List<String> sizes = new ArrayList<>();
-            Custom custom = new Custom(app, painter -> {
+            CustomRenderable custom = new CustomRenderable(app, painter -> {
                 sizes.add(painter.width() + "x" + painter.height());
                 painter.clear(Color.BLUE);
                 painter.drawText("hey", 1, 1, Color.WHITE);
@@ -754,14 +761,14 @@ class AppAndHostTest {
             assertEquals(Color.BLUE, capture.cell(3, 0).bg());
             assertEquals(Color.RED, capture.cell(2, 0).bg());
             assertEquals(Color.WHITE, capture.cell(3, 1).fg());
-            assertSame(custom, app.widgetAt(4, 2));
+            assertSame(custom, app.renderableAt(4, 2));
         }
     }
 
     @Test
     void customWidgetCanMeasureItself() {
         try (TestApp test = TestApp.create(20, 3)) {
-            Custom custom = new Custom(test.app(), painter -> painter.drawText("#".repeat(painter.width()), 0, 0,
+            CustomRenderable custom = new CustomRenderable(test.app(), painter -> painter.drawText("#".repeat(painter.width()), 0, 0,
                     Color.WHITE)).onMeasure((w, wm, h, hm) -> new MeasureCallback.Size(4, 1))
                     .alignSelf(io.opentui.layout.Align.START);
             test.root().add(custom);
@@ -772,7 +779,7 @@ class AppAndHostTest {
     @Test
     void frameBufferShowsItsCells() {
         try (TestApp test = TestApp.create(10, 3)) {
-            FrameBuffer buffer = new FrameBuffer(test.app(), 6, 2);
+            FrameBufferRenderable buffer = new FrameBufferRenderable(test.app(), 6, 2);
             buffer.clear(Color.BLACK).drawText("fb", 1, 0, Color.GREEN, Color.BLACK, null).setCell(5, 1, '*',
                     Color.YELLOW, Color.BLACK);
             test.root().add(buffer);
@@ -790,7 +797,7 @@ class AppAndHostTest {
     @Test
     void filtersTransformPresentedColors() {
         try (TestApp test = TestApp.create(4, 1)) {
-            test.root().add(new View(test.app()).width(4).height(1).bg(Color.rgb(200, 0, 0)));
+            test.root().add(new BoxRenderable(test.app()).width(4).height(1).bg(Color.rgb(200, 0, 0)));
             Color before = test.render().cell(0, 0).bg();
             ColorMatrix grayscale = ColorMatrix.grayscale();
             test.app().addFilter(grayscale);
@@ -806,8 +813,8 @@ class AppAndHostTest {
     @Test
     void closeIsIdempotentAndDestroysWidgets() {
         TestApp test = TestApp.create(10, 2);
-        View orphan = new View(test.app());
-        Text attached = new Text(test.app(), "x");
+        BoxRenderable orphan = new BoxRenderable(test.app());
+        TextRenderable attached = new TextRenderable(test.app(), "x");
         test.root().add(attached);
         test.render();
         test.close();
@@ -815,22 +822,22 @@ class AppAndHostTest {
         assertTrue(test.app().isClosed());
         assertTrue(orphan.isDestroyed());
         assertTrue(attached.isDestroyed());
-        assertThrows(IllegalStateException.class, () -> new View(test.app()));
+        assertThrows(IllegalStateException.class, () -> new BoxRenderable(test.app()));
     }
 
     @Test
     void widgetsRejectCycles() {
         try (TestApp test = TestApp.create(10, 2)) {
-            View parent = new View(test.app());
-            View child = new View(test.app());
+            BoxRenderable parent = new BoxRenderable(test.app());
+            BoxRenderable child = new BoxRenderable(test.app());
             parent.add(child);
             assertThrows(IllegalArgumentException.class, () -> child.add(parent));
             assertThrows(IllegalArgumentException.class, () -> parent.add(parent));
-            View other = new View(test.app());
+            BoxRenderable other = new BoxRenderable(test.app());
             other.add(child);
             assertSame(other, child.parent());
             assertTrue(parent.children().isEmpty());
-            Widget<?> again = parent.insert(0, child);
+            Renderable<?> again = parent.insert(0, child);
             assertSame(parent, again);
             assertEquals(List.of(child), parent.children());
         }
@@ -898,7 +905,7 @@ class AppAndHostTest {
     void copyOnSelectCopiesDraggedTextAndRespectsOptionAndPreventDefault() {
         // Default copyOnSelect = true: drag selects and copies.
         try (TestApp test = TestApp.create(20, 3)) {
-            Text text = new Text(test.app(), "hello world");
+            TextRenderable text = new TextRenderable(test.app(), "hello world");
             test.root().add(text);
             List<String> events = new ArrayList<>();
             test.app().onSelection((cx, s) -> events.add(s));
@@ -921,15 +928,14 @@ class AppAndHostTest {
             assertNull(test.selectedText());
 
             // Double-click selects and copies a word.
-            test.click(7, 0);
-            test.click(7, 0);
+            test.doubleClick(7, 0);
             assertEquals("world", test.selectedText());
             assertEquals("world", test.lastCopiedText());
         }
 
         // copyOnSelect = false: still selects and notifies, but does not copy.
         try (TestApp test = TestApp.create(20, 3, AppOptions.DEFAULT.withCopyOnSelect(false))) {
-            test.root().add(new Text(test.app(), "hello world"));
+            test.root().add(new TextRenderable(test.app(), "hello world"));
             List<String> events = new ArrayList<>();
             test.app().onSelection((cx, s) -> events.add(s));
             test.mouseDown(0, 0);
@@ -942,7 +948,7 @@ class AppAndHostTest {
 
         // preventDefault() inside onSelection suppresses copying.
         try (TestApp test = TestApp.create(20, 3)) {
-            test.root().add(new Text(test.app(), "hello world"));
+            test.root().add(new TextRenderable(test.app(), "hello world"));
             test.app().onSelection((cx, s) -> cx.preventDefault());
             test.mouseDown(0, 0);
             test.mouseDrag(4, 0);
@@ -953,7 +959,7 @@ class AppAndHostTest {
 
         // selectable(false) opts out of mouse selection.
         try (TestApp test = TestApp.create(20, 3)) {
-            test.root().add(new Text(test.app(), "hello world").selectable(false));
+            test.root().add(new TextRenderable(test.app(), "hello world").selectable(false));
             test.mouseDown(0, 0);
             test.mouseDrag(4, 0);
             test.mouseUp(4, 0);
@@ -965,7 +971,7 @@ class AppAndHostTest {
     @Test
     void copyOnSelectWorksForInputAndCodeWidgets() {
         try (TestApp test = TestApp.create(24, 4)) {
-            Input input = new Input(test.app()).width(20).value("alpha beta");
+            InputRenderable input = new InputRenderable(test.app()).width(20).value("alpha beta");
             test.root().add(input);
             test.mouseDown(0, 0);
             test.mouseDrag(4, 0);
@@ -975,7 +981,7 @@ class AppAndHostTest {
         }
 
         try (TestApp test = TestApp.create(24, 4, AppOptions.DEFAULT.withCopyOnSelect(false))) {
-            Input input = new Input(test.app()).width(20).value("alpha beta");
+            InputRenderable input = new InputRenderable(test.app()).width(20).value("alpha beta");
             test.root().add(input);
             test.mouseDown(0, 0);
             test.mouseDrag(4, 0);
@@ -985,7 +991,8 @@ class AppAndHostTest {
         }
 
         try (TestApp test = TestApp.create(24, 4)) {
-            Code code = new Code(test.app(), "int x = 42;", "java").width(24).height(3).showLineNumbers(false);
+            CodeRenderable code = new CodeRenderable(test.app(), "int x = 42;", "java").width(24).height(3)
+                    .showLineNumbers(false);
             test.root().add(code);
             test.mouseDown(0, 0);
             test.mouseDrag(2, 0);
@@ -1062,6 +1069,288 @@ class AppAndHostTest {
             assertEquals(1, outcomes.size());
             assertInstanceOf(ClipboardOutcome.Unsupported.class, outcomes.get(0));
             assertEquals(List.of("<null>"), texts);
+        }
+    }
+
+    // ---- hooks, paste capture, focus change, layout change, cursor hiding, flexGrow, mouse target ------------------
+
+    @Test
+    void renderableOnResizeEnablesResizeHookAndFires() {
+        try (TestApp test = TestApp.create(20, 5)) {
+            List<String> sizes = new ArrayList<>();
+            List<String> fixedSizes = new ArrayList<>();
+            BoxRenderable box = new BoxRenderable(test.app()).widthPercent(100).heightPercent(100);
+            BoxRenderable fixed = new BoxRenderable(test.app()).absolute().size(5, 2)
+                    .onResize((cx, w, h) -> fixedSizes.add(w + "x" + h));
+            HandlerId id = box.addResizeHandler((cx, w, h) -> sizes.add(w + "x" + h));
+            assertTrue(box.hooks().contains(Hooks.RESIZE));
+            assertTrue(fixed.hooks().contains(Hooks.RESIZE));
+            test.root().add(box, fixed);
+            test.render();
+            test.resize(30, 8);
+            test.render();
+            assertEquals(List.of("20x5", "30x8"), sizes);
+            assertEquals(List.of("5x2"), fixedSizes, "fixed-size box does not refire on screen resize");
+            assertTrue(box.removeHandler(id));
+            assertFalse(box.hooks().contains(Hooks.RESIZE), "removing last resize handler clears Hooks.RESIZE");
+            test.resize(15, 4);
+            test.render();
+            assertEquals(List.of("20x5", "30x8"), sizes);
+        }
+    }
+
+    @Test
+    void pastePrependAndCaptureInterceptBeforeFocusedEditor() {
+        try (TestApp test = TestApp.create(20, 2)) {
+            App app = test.app();
+            InputRenderable input = new InputRenderable(app).width(20);
+            test.root().add(input);
+            input.focus();
+
+            List<String> order = new ArrayList<>();
+            app.onPasteCapture((cx, text) -> order.add("capture:" + text));
+            HandlerId firstPrepend = app.onPastePrepend((cx, text) -> order.add("prepend1:" + text));
+            HandlerId secondPrepend = app.onPastePrepend((cx, text) -> {
+                order.add("prepend2:" + text);
+                cx.stopPropagation();
+            });
+            app.onPaste((cx, text) -> order.add("app:" + text));
+
+            test.paste("blocked");
+            assertEquals(List.of("prepend2:blocked"), order, "newest prepend runs first and can stop propagation");
+            assertEquals("", input.value(), "stopped paste does not reach focused editor");
+
+            order.clear();
+            assertTrue(app.removeHandler(secondPrepend));
+            HandlerId preventOnly = app.onPastePrepend((cx, text) -> {
+                order.add("prevent:" + text);
+                cx.preventDefault();
+            });
+            test.paste("prevented");
+            assertEquals(List.of("prevent:prevented", "prepend1:prevented", "capture:prevented", "app:prevented"),
+                    order, "preventDefault without stopPropagation still bubbles to app handlers");
+            assertEquals("", input.value(), "preventDefault suppresses editor built-in paste");
+
+            order.clear();
+            assertTrue(app.removeHandler(preventOnly));
+            assertTrue(app.removeHandler(firstPrepend));
+            test.paste("allowed");
+            assertEquals(List.of("capture:allowed"), order);
+            assertEquals("allowed", input.value());
+        }
+    }
+
+    @Test
+    void globalFocusChangeNotifiesPreviousAndCurrent() {
+        try (TestApp test = TestApp.create(20, 4)) {
+            App app = test.app();
+            BoxRenderable a = focusBox(app, "a");
+            BoxRenderable b = focusBox(app, "b");
+            test.root().add(a, b);
+            List<String> transitions = new ArrayList<>();
+            HandlerId id = app.onFocusChange((cx, prev, curr) -> transitions.add(
+                    (prev == null ? "null" : prev.id()) + "->" + (curr == null ? "null" : curr.id())));
+
+            a.focus();
+            b.focus();
+            b.visible(false);
+            assertEquals(List.of("null->a", "a->b", "b->null"), transitions);
+
+            assertTrue(app.removeHandler(id));
+            a.focus();
+            assertEquals(3, transitions.size());
+        }
+    }
+
+    @Test
+    void onLayoutChangeRunsAfterSolveBeforePaintAndClearsHookOnRemove() {
+        try (TestApp test = TestApp.create(20, 4)) {
+            App app = test.app();
+            List<String> layouts = new ArrayList<>();
+            BoxRenderable box = new BoxRenderable(app).widthPercent(100).height(2).opacity(0f);
+            box.add(new TextRenderable(app, "revealed"));
+            test.root().add(box);
+            HandlerId id = app.onLayoutChange((cx, w, h) -> {
+                int solvedWidth = box.layout(Observation.YOGA).intWidth();
+                layouts.add(w + "x" + h + ":" + solvedWidth);
+                if (solvedWidth > 0) {
+                    box.opacity(1f);
+                }
+            });
+            assertTrue(app.root().hooks().contains(Hooks.LAYOUT_CHANGED));
+
+            Capture first = test.render();
+            assertFalse(layouts.isEmpty());
+            assertEquals("20x4:20", layouts.getFirst());
+            assertEquals(1f, box.paint().opacity());
+            assertTrue(first.text().contains("revealed"), first.text());
+
+            test.resize(30, 6);
+            test.render();
+            assertTrue(layouts.contains("30x6:30"), layouts.toString());
+
+            assertTrue(app.removeHandler(id));
+            assertFalse(app.root().hooks().contains(Hooks.LAYOUT_CHANGED));
+        }
+    }
+
+    @Test
+    void cursorHiddenSuppressesAndRestoresFocusedEditorCursor() {
+        try (TestApp test = TestApp.create(20, 3)) {
+            App app = test.app();
+            InputRenderable first = new InputRenderable(app).width(20).value("abc");
+            TextareaRenderable second = new TextareaRenderable(app, "xyz").size(20, 2);
+            test.root().add(first, second);
+
+            first.focus();
+            test.render();
+            assertTrue(app.session().cursorState().visible());
+
+            app.setCursorHidden(true);
+            assertTrue(app.isCursorHidden());
+            test.render();
+            assertFalse(app.session().cursorState().visible(), "overlay suppresses focused input caret");
+            assertTrue(first.isFocused(), "hiding cursor preserves focus");
+
+            // Switching focus to another editor while cursorHidden stays hidden.
+            second.focus();
+            test.render();
+            assertFalse(app.session().cursorState().visible());
+
+            app.setCursorHidden(false);
+            assertFalse(app.isCursorHidden());
+            test.render();
+            assertTrue(app.session().cursorState().visible(), "caret returns when overlay closes");
+        }
+    }
+
+    @Test
+    void flexGrowPreservesFlexBasisAndMouseCxExposesTargetAcrossBubble() {
+        try (TestApp test = TestApp.create(20, 6)) {
+            App app = test.app();
+            BoxRenderable a = new BoxRenderable(app).basis(4).flexGrow(1).height(1);
+            BoxRenderable b = new BoxRenderable(app).width(6).height(1);
+            BoxRenderable row = new BoxRenderable(app).row().width(20).add(a, b);
+            TextRenderable label = new TextRenderable(app, "hit").id("hit-label");
+            b.add(label);
+            test.root().add(row);
+            test.render();
+            assertEquals(14, a.width());
+            assertEquals(6, b.width());
+            assertSame(label, test.root().getRenderable("hit-label"));
+
+            List<Renderable<?>> ancestorTargets = new ArrayList<>();
+            List<Renderable<?>> appTargets = new ArrayList<>();
+            List<Renderable<?>> nonMouseTargets = new ArrayList<>();
+            b.onMouseDown((cx, ev) -> ancestorTargets.add(cx.target()));
+            app.onMouse((cx, ev) -> {
+                if (ev.kind() == MouseEventKind.DOWN) {
+                    appTargets.add(cx.target());
+                }
+            });
+            app.onKey((cx, k) -> nonMouseTargets.add(cx.target()));
+            app.onPaste((cx, p) -> nonMouseTargets.add(cx.target()));
+
+            test.click(15, 0);
+            assertEquals(List.of(label), ancestorTargets, "cx.target() stays on hit leaf while bubbling");
+            assertEquals(List.of(label), appTargets);
+
+            test.pressKey("a");
+            test.paste("p");
+            assertEquals(2, nonMouseTargets.size());
+            assertNull(nonMouseTargets.get(0));
+            assertNull(nonMouseTargets.get(1));
+        }
+    }
+
+    @Test
+    void clickingOutsideSelectableClearsSelectionUnlessPrevented() {
+        try (TestApp test = TestApp.create(20, 4)) {
+            TextRenderable text = new TextRenderable(test.app(), "hello world");
+            BoxRenderable blank = new BoxRenderable(test.app()).width(20).height(2);
+            test.root().column().add(text, blank);
+
+            test.drag(0, 0, 4, 0);
+            assertEquals("hello", test.selectedText());
+
+            // Clicking non-selectable area clears selection.
+            test.click(5, 2);
+            assertNull(test.selectedText());
+
+            // If a handler calls preventDefault(), selection stays.
+            test.drag(0, 0, 4, 0);
+            assertEquals("hello", test.selectedText());
+            blank.onMouseDown((cx, ev) -> cx.preventDefault());
+            test.click(5, 2);
+            assertEquals("hello", test.selectedText());
+        }
+    }
+
+    @Test
+    void displayNoneRestoresWithDisplayFlexAndFocusBounceDoesNotOverflow() {
+        try (TestApp test = TestApp.create(20, 4)) {
+            App app = test.app();
+            BoxRenderable a = focusBox(app, "a").size(10, 1);
+            BoxRenderable b = focusBox(app, "b").size(10, 1);
+            test.root().add(a, b);
+            test.render();
+            assertEquals(10, a.width());
+
+            a.display(Display.NONE);
+            assertFalse(a.isVisible());
+            a.display(Display.FLEX);
+            assertTrue(a.isVisible());
+            test.render();
+            assertEquals(10, a.width());
+
+            // Mutual focus bouncing inside onFocusChange must stay iterative and bounded without StackOverflowError.
+            int[] bounces = {0};
+            app.onFocusChange((cx, prev, curr) -> {
+                if (bounces[0]++ < 20 && curr != null) {
+                    app.focus(curr == a ? b : a);
+                }
+            });
+            a.focus();
+            assertEquals(21, bounces[0]);
+        }
+    }
+
+    @Test
+    void liveModeIdleThemeModeKeyKindsAndTreeHelpers() {
+        try (TestApp test = TestApp.create(20, 4)) {
+            App app = test.app();
+            test.render();
+            assertFalse(app.needsRender());
+            assertTrue(app.idle().isDone());
+
+            app.requestLive();
+            assertTrue(app.isLive());
+            assertTrue(app.needsRender());
+            var idleFuture = app.idle();
+            assertFalse(idleFuture.isDone());
+            app.dropLive();
+            test.render();
+            assertTrue(idleFuture.isDone());
+
+            List<ThemeMode> modes = new ArrayList<>();
+            app.onThemeModeChange((cx, mode) -> modes.add(mode));
+            app.applyThemeMode(ThemeMode.LIGHT);
+            app.applyThemeMode(ThemeMode.LIGHT);
+            app.applyThemeMode(ThemeMode.DARK);
+            assertEquals(List.of(ThemeMode.LIGHT, ThemeMode.DARK), modes);
+
+            List<String> keyKinds = new ArrayList<>();
+            app.onKeyPress((cx, k) -> keyKinds.add("press"));
+            app.onKeyRelease((cx, k) -> keyKinds.add("release"));
+            test.sendKey(KeyEvent.press(new KeyCode.Char('x')));
+            test.sendKey(new KeyEvent(new KeyCode.Char('x'), KeyEventKind.RELEASE, Modifiers.NONE, "", false, false));
+            assertEquals(List.of("press", "release"), keyKinds);
+
+            BoxRenderable first = new BoxRenderable(app).id("first");
+            BoxRenderable third = new BoxRenderable(app).id("third");
+            BoxRenderable second = new BoxRenderable(app).id("second");
+            test.root().add(first, third).insertBefore(second, third);
+            assertEquals(List.of(first, second, third), test.root().children());
         }
     }
 }

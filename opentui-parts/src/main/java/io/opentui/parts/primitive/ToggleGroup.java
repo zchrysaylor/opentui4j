@@ -4,7 +4,7 @@ import io.opentui.app.App;
 import io.opentui.parts.Orientation;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.RovingCollection;
-import io.opentui.parts.RovingGroupView;
+import io.opentui.parts.RovingGroupBox;
 import io.opentui.parts.Store;
 import java.util.List;
 import java.util.Objects;
@@ -16,7 +16,7 @@ import java.util.function.Consumer;
  * is pressed and pressing it again releases it; in multiple mode presses accumulate. Tab reaches one item, and the
  * arrows along the orientation, Home, and End move focus, wrapping unless {@link #loopFocus(boolean)} turns it off.
  */
-public class ToggleGroup extends RovingGroupView {
+public class ToggleGroup extends RovingGroupBox<ToggleGroup> {
 
     /** Observable group state; {@code value} lists the pressed item values. */
     public record ToggleGroupState(List<String> value, boolean multiple, boolean disabled, Orientation orientation) {
@@ -70,15 +70,20 @@ public class ToggleGroup extends RovingGroupView {
             }
         }
 
-        /** Sets a controlled value; {@code null} releases control. */
+        /** Sets a controlled value; {@code null} or {@link #release()} releases control. */
         public void setValue(List<String> value) {
             if (value == null) {
-                controlled = false;
+                release();
                 return;
             }
             controlled = true;
             ToggleGroupState s = state();
             update(new ToggleGroupState(GroupSupport.normalize(value, s.multiple()), s.multiple(), s.disabled(), s.orientation()));
+        }
+
+        /** Releases controlled ownership so the store manages its own pressed values again. */
+        public void release() {
+            controlled = false;
         }
 
         public void setMultiple(boolean multiple) {

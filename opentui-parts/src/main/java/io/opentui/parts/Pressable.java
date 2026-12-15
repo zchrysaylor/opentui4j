@@ -6,14 +6,14 @@ import io.opentui.input.KeyEvent;
 import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
 import io.opentui.nativeapi.NodeKind;
-import io.opentui.widget.Widget;
+import io.opentui.renderable.Renderable;
 
 /**
  * Focusable box behavior shared by every press-activated primitive, as tuiparts' {@code PressableRenderable}.
  *
  * <p>The base owns the interaction contract: unmodified Space and Enter press; a primary-button press that starts on
- * the widget and is released inside it presses (and focuses); disabled state blocks keys, the pointer, focus, and
- * {@link #press()}, and blurs the widget; the pointer-pressed state clears on release, blur, disable, and destroy.
+ * the renderable and is released inside it presses (and focuses); disabled state blocks keys, the pointer, focus, and
+ * {@link #press()}, and blurs the renderable; the pointer-pressed state clears on release, blur, disable, and destroy.
  * Subclasses define what one press means through {@link #handlePress(PressDetails)} and may claim other keys through
  * {@link #handleUnclaimedKey(Cx, KeyEvent)}.
  *
@@ -21,7 +21,7 @@ import io.opentui.widget.Widget;
  *
  * @param <SELF> the concrete type, returned by the fluent setters
  */
-public abstract class Pressable<SELF extends Pressable<SELF>> extends Widget<SELF> {
+public abstract class Pressable<SELF extends Pressable<SELF>> extends Renderable<SELF> {
     private final Cleanups cleanups = new Cleanups();
     private boolean pressed;
 
@@ -46,17 +46,17 @@ public abstract class Pressable<SELF extends Pressable<SELF>> extends Widget<SEL
         return false;
     }
 
-    /** Whether Tab may reach this widget; roving collection items return whether they are the tab stop. */
+    /** Whether Tab may reach this renderable; roving collection items return whether they are the tab stop. */
     protected boolean pressableTabbable() {
         return true;
     }
 
-    /** Whether a pointer press moves focus to this widget. */
+    /** Whether a pointer press moves focus to this renderable. */
     protected boolean focusOnPointerPress() {
         return true;
     }
 
-    /** Runs synchronously after {@link #focus()} focused this widget. */
+    /** Runs synchronously after {@link #focus()} focused this renderable. */
     protected void onFocusRequested() {}
 
     /** Runs after {@link #visible(boolean)} changed visibility; {@code hadFocus} tells whether it held focus. */
@@ -78,7 +78,7 @@ public abstract class Pressable<SELF extends Pressable<SELF>> extends Widget<SEL
         requestRender();
     }
 
-    /** Whether a primary-button press that started on this widget is still down. */
+    /** Whether a primary-button press that started on this renderable is still down. */
     public boolean isPressed() {
         return pressed;
     }

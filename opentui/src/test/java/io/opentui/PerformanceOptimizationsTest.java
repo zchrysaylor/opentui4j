@@ -29,6 +29,11 @@ import io.opentui.nativeapi.RemoteMode;
 import io.opentui.nativeapi.Session;
 import io.opentui.nativeapi.SessionOptions;
 import io.opentui.nativeapi.WidthMethod;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.CodeRenderable;
+import io.opentui.renderable.CustomRenderable;
+import io.opentui.renderable.MarkdownRenderable;
+import io.opentui.renderable.Renderable;
 import io.opentui.style.Attributes;
 import io.opentui.style.BorderStyle;
 import io.opentui.style.Color;
@@ -36,19 +41,15 @@ import io.opentui.style.Sides;
 import io.opentui.style.Style;
 import io.opentui.sys.OpenTuiConstants;
 import io.opentui.testing.TestApp;
-import io.opentui.widget.Code;
-import io.opentui.widget.Custom;
-import io.opentui.widget.Markdown;
-import io.opentui.widget.View;
-import io.opentui.widget.Widget;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Verifies correctness and invariants of the idiomatic FFM / scene / widget performance optimizations:
+ * Verifies correctness and invariants of the idiomatic FFM / scene / renderable performance optimizations:
  * {@code Scratch} + handle pooling, {@code SceneStaging} ({@code ot_scene_flush}), layout revision caching,
- * zero-copy off-heap {@code Recorder}, incremental {@link Markdown} streaming, and native-layer {@link Code}.
+ * zero-copy off-heap {@code Recorder}, incremental {@link MarkdownRenderable} streaming, and native-layer
+ * {@link CodeRenderable}.
  */
 class PerformanceOptimizationsTest {
     private static final Color BLACK = Color.rgb(0, 0, 0);
@@ -234,15 +235,15 @@ class PerformanceOptimizationsTest {
     @Test
     void markdownStreamsIncrementallyWithoutRebuildingUnchangedBlocks() {
         try (TestApp t = TestApp.create(40, 30)) {
-            Markdown md = new Markdown(t.app()).width(40);
+            MarkdownRenderable md = new MarkdownRenderable(t.app()).width(40);
             t.root().add(md);
 
             md.append("# Heading\n\nFirst paragraph.\n\n");
             t.render();
-            View body = (View) md.children().getFirst();
+            BoxRenderable body = (BoxRenderable) md.children().getFirst();
             assertEquals(2, body.children().size());
-            Widget<?> headingWidget = body.children().get(0);
-            Widget<?> firstParaWidget = body.children().get(1);
+            Renderable<?> headingWidget = body.children().get(0);
+            Renderable<?> firstParaWidget = body.children().get(1);
 
             // Stream a second paragraph, a code fence, a list, and a table incrementally.
             md.append("Second ");
@@ -250,7 +251,7 @@ class PerformanceOptimizationsTest {
             assertSame(headingWidget, body.children().get(0), "committed heading widget must not be rebuilt");
             assertSame(firstParaWidget, body.children().get(1), "committed paragraph widget must not be rebuilt");
 
-            Widget<?> codeWrapper = body.children().get(3);
+            Renderable<?> codeWrapper = body.children().get(3);
             md.append("int b = 2;\n```\n\n");
             assertSame(codeWrapper, body.children().get(3), "streaming code fence updates in place");
 
@@ -286,7 +287,7 @@ class PerformanceOptimizationsTest {
     void codeHighlightsUnicodeByteOffsetsAndRestylesInO1() {
         try (TestApp t = TestApp.create(60, 4)) {
             String src = "// 日本語 😀\npublic int count = 42;\n";
-            Code code = new Code(t.app(), src, "java").size(60, 4).showLineNumbers(false);
+            CodeRenderable code = new CodeRenderable(t.app(), src, "java").size(60, 4).showLineNumbers(false);
             t.root().add(code);
 
             Capture first = t.render();
@@ -310,12 +311,12 @@ class PerformanceOptimizationsTest {
     @Test
     void zeroCopyRecorderAndPaintSlotsGrowAcrossManyCustomWidgets() {
         try (TestApp t = TestApp.create(40, 24)) {
-            View col = new View(t.app()).column().size(40, 24);
-            // 20 custom widgets (> initial 16 paint-slot buffer capacity) to verify buffer growth + reuse.
-            List<Custom> rows = new ArrayList<>();
+            BoxRenderable col = new BoxRenderable(t.app()).column().size(40, 24);
+            // 20 custom renderables (> initial 16 paint-slot buffer capacity) to verify buffer growth + reuse.
+            List<CustomRenderable> rows = new ArrayList<>();
             for (int i = 0; i < 20; i++) {
                 final int idx = i;
-                Custom c = new Custom(t.app(), p -> p.drawText("row-" + idx, 0, 0, Color.rgb(100, 200, 150)))
+                CustomRenderable c = new CustomRenderable(t.app(), p -> p.drawText("row-" + idx, 0, 0, Color.rgb(100, 200, 150)))
                         .height(1);
                 rows.add(c);
                 col.add(c);

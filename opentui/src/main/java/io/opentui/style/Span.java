@@ -68,6 +68,14 @@ public record Span(String text, Style style) {
         return attributes(Attributes.STRIKETHROUGH);
     }
 
+    public Span blink() {
+        return attributes(Attributes.BLINK);
+    }
+
+    public Span hidden() {
+        return attributes(Attributes.HIDDEN);
+    }
+
     /** Makes the span an OSC 8 hyperlink. */
     public Span link(String url) {
         return new Span(text, style.link(url));

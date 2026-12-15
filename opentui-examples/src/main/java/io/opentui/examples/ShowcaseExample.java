@@ -3,24 +3,24 @@ package io.opentui.examples;
 import io.opentui.app.App;
 import io.opentui.app.AppOptions;
 import io.opentui.layout.Align;
+import io.opentui.renderable.BoxRenderable;
+import io.opentui.renderable.CodeRenderable;
+import io.opentui.renderable.DiffRenderable;
+import io.opentui.renderable.InputRenderable;
+import io.opentui.renderable.LineNumberRenderable;
+import io.opentui.renderable.MarkdownRenderable;
+import io.opentui.renderable.ScrollBoxRenderable;
+import io.opentui.renderable.SelectOption;
+import io.opentui.renderable.SelectRenderable;
+import io.opentui.renderable.SliderRenderable;
+import io.opentui.renderable.TabSelectRenderable;
+import io.opentui.renderable.TableRenderable;
+import io.opentui.renderable.TextRenderable;
+import io.opentui.renderable.TextareaRenderable;
 import io.opentui.style.Alignment;
 import io.opentui.style.BorderStyle;
 import io.opentui.style.Span;
 import io.opentui.theme.Theme;
-import io.opentui.widget.Code;
-import io.opentui.widget.Diff;
-import io.opentui.widget.Input;
-import io.opentui.widget.LineNumbers;
-import io.opentui.widget.Markdown;
-import io.opentui.widget.ScrollBox;
-import io.opentui.widget.Select;
-import io.opentui.widget.SelectOption;
-import io.opentui.widget.Slider;
-import io.opentui.widget.TabSelect;
-import io.opentui.widget.Table;
-import io.opentui.widget.Text;
-import io.opentui.widget.Textarea;
-import io.opentui.widget.View;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -85,11 +85,11 @@ public final class ShowcaseExample {
             }
             ```
 
-            | Widget   | Focusable | Notes            |
-            |----------|-----------|------------------|
-            | Input    | yes       | single line      |
-            | Table    | yes       | rows and columns |
-            | Markdown | no        | this very tab    |
+            | Renderable | Focusable | Notes            |
+            |------------|-----------|------------------|
+            | Input      | yes       | single line      |
+            | Table      | yes       | rows and columns |
+            | Markdown   | no        | this very tab    |
             """;
 
     private ShowcaseExample() {}
@@ -104,26 +104,28 @@ public final class ShowcaseExample {
     /** Mounts the showcase on {@code app.root()}. */
     public static void build(App app) {
         Theme theme = app.theme();
-        View root = app.root();
+        BoxRenderable root = app.root();
         root.column().bg(theme.background());
 
-        View header = new View(app).row().height(1).padding(0, 1).bg(theme.accent()).add(new Text(app).spans(
-                Span.plain("opentui4j").fg(theme.accentForeground()).bold(),
-                Span.plain("  ·  OpenTUI Core widget showcase").fg(theme.accentForeground())));
+        BoxRenderable header = new BoxRenderable(app).row().height(1).padding(0, 1).bg(theme.accent())
+                .add(new TextRenderable(app).spans(
+                        Span.plain("opentui4j").fg(theme.accentForeground()).bold(),
+                        Span.plain("  ·  OpenTUI Core showcase").fg(theme.accentForeground())));
 
-        TabSelect tabs = new TabSelect(app).options(TABS.toArray(String[]::new)).tabWidth(16).wrapSelection(true);
+        TabSelectRenderable tabs = new TabSelectRenderable(app).options(TABS.toArray(String[]::new)).tabWidth(16)
+                .wrapSelection(true);
 
-        ScrollBox log = logPane(app, theme);
-        List<View> panels = List.of(formPanel(app, theme, log), dataPanel(app, theme, log), codePanel(app),
+        ScrollBoxRenderable log = logPane(app, theme);
+        List<BoxRenderable> panels = List.of(formPanel(app, theme, log), dataPanel(app, theme, log), codePanel(app),
                 markdownPanel(app));
-        View content = new View(app).column().grow(1).padding(0, 1);
+        BoxRenderable content = new BoxRenderable(app).column().grow(1).padding(0, 1);
         panels.forEach(content::add);
 
-        Text footer = new Text(app).spans(
+        TextRenderable footer = new TextRenderable(app).spans(
                 Span.plain(" Tab").fg(theme.focus()).bold(), Span.plain(": focus  |  ").fg(theme.muted()),
                 Span.plain("Left/Right").fg(theme.focus()).bold(), Span.plain(": switch tabs  |  ").fg(theme.muted()),
                 Span.plain("q").fg(theme.focus()).bold(), Span.plain(": quit").fg(theme.muted()));
-        View footerBar = new View(app).row().height(1).bg(theme.surface()).add(footer);
+        BoxRenderable footerBar = new BoxRenderable(app).row().height(1).bg(theme.surface()).add(footer);
 
         root.add(header, tabs, content, footerBar);
 
@@ -139,7 +141,7 @@ public final class ShowcaseExample {
         sync.run();
         tabs.focus();
 
-        // Keys no focused widget consumed.
+        // Keys no focused renderable consumed.
         app.onKey((cx, key) -> {
             if (!key.isPress()) {
                 return;
@@ -157,17 +159,17 @@ public final class ShowcaseExample {
 
     // ---- Form -------------------------------------------------------------------------------------------------------
 
-    private static View formPanel(App app, Theme theme, ScrollBox log) {
-        Input name = new Input(app).width(32).placeholder("Your name");
-        Textarea notes = new Textarea(app).width(32).height(4).placeholder("Notes…");
-        Text volumeLabel = new Text(app, "Volume: 50").fg(theme.foreground());
-        Slider volume = new Slider(app).min(0).max(100).step(5).value(50).width(32).height(1);
-        Select priority = new Select(app).options(List.of(
+    private static BoxRenderable formPanel(App app, Theme theme, ScrollBoxRenderable log) {
+        InputRenderable name = new InputRenderable(app).width(32).placeholder("Your name");
+        TextareaRenderable notes = new TextareaRenderable(app).width(32).height(4).placeholder("Notes…");
+        TextRenderable volumeLabel = new TextRenderable(app, "Volume: 50").fg(theme.foreground());
+        SliderRenderable volume = new SliderRenderable(app).min(0).max(100).step(5).value(50).width(32).height(1);
+        SelectRenderable priority = new SelectRenderable(app).options(List.of(
                 SelectOption.of("Low", "Whenever"),
                 SelectOption.of("Medium", "This week"),
                 SelectOption.of("High", "Today"),
                 SelectOption.of("Critical", "Right now"))).width(28).height(8);
-        Text summary = new Text(app, "").fg(theme.accent());
+        TextRenderable summary = new TextRenderable(app, "").fg(theme.accent());
 
         Runnable refresh = () -> {
             String who = name.value().isBlank() ? "anonymous" : name.value();
@@ -185,31 +187,31 @@ public final class ShowcaseExample {
         priority.onChange((cx, index) -> refresh.run());
         refresh.run();
 
-        View left = new View(app).column().gap(0).children(
+        BoxRenderable left = new BoxRenderable(app).column().gap(0).children(
                 label(app, theme, "Name"), name,
                 label(app, theme, "Notes"), notes,
                 volumeLabel, volume);
-        View right = new View(app).column().children(label(app, theme, "Priority"), priority);
-        View fields = new View(app).row().gap(4).children(left, right);
-        return new View(app).column().gap(1).grow(1).padding(1, 0).children(fields, summary);
+        BoxRenderable right = new BoxRenderable(app).column().children(label(app, theme, "Priority"), priority);
+        BoxRenderable fields = new BoxRenderable(app).row().gap(4).children(left, right);
+        return new BoxRenderable(app).column().gap(1).grow(1).padding(1, 0).children(fields, summary);
     }
 
-    private static Text label(App app, Theme theme, String text) {
-        return new Text(app, text).fg(theme.muted()).bold();
+    private static TextRenderable label(App app, Theme theme, String text) {
+        return new TextRenderable(app, text).fg(theme.muted()).bold();
     }
 
     // ---- Data -------------------------------------------------------------------------------------------------------
 
-    private static View dataPanel(App app, Theme theme, ScrollBox log) {
-        Table table = new Table(app)
+    private static BoxRenderable dataPanel(App app, Theme theme, ScrollBoxRenderable log) {
+        TableRenderable table = new TableRenderable(app)
                 .columns(List.of(
-                        Table.Column.of("Widget", new Table.Fixed(14)),
-                        Table.Column.of("Kind"),
-                        new Table.Column("Lines", new Table.Fixed(7), Alignment.RIGHT),
-                        Table.Column.of("Status")))
+                        TableRenderable.Column.of("Renderable", new TableRenderable.Fixed(14)),
+                        TableRenderable.Column.of("Kind"),
+                        new TableRenderable.Column("Lines", new TableRenderable.Fixed(7), Alignment.RIGHT),
+                        TableRenderable.Column.of("Status")))
                 .rows(List.of(
-                        List.of("View", "container", "77", "stable"),
-                        List.of("Text", "content", "146", "stable"),
+                        List.of("BoxRenderable", "container", "77", "stable"),
+                        List.of("TextRenderable", "content", "146", "stable"),
                         List.of("Input", "editor", "219", "stable"),
                         List.of("Textarea", "editor", "269", "stable"),
                         List.of("Select", "list", "370", "stable"),
@@ -222,44 +224,47 @@ public final class ShowcaseExample {
                 .selectedRow(0);
         table.onChange((cx, row) -> appendLog(app, log, theme, "Selected " + table.rows().get(row).getFirst()));
 
-        View tableBox = new View(app).column().grow(2).border(BorderStyle.ROUNDED).title(" Widgets ")
+        BoxRenderable tableBox = new BoxRenderable(app).column().grow(2).border(BorderStyle.ROUNDED).title(" Renderables ")
                 .focusedBorderColor(theme.focus()).add(table.grow(1));
-        View logBox = new View(app).column().grow(1).border(BorderStyle.ROUNDED).title(" Log ")
+        BoxRenderable logBox = new BoxRenderable(app).column().grow(1).border(BorderStyle.ROUNDED).title(" Log ")
                 .focusedBorderColor(theme.focus()).add(log.grow(1));
-        return new View(app).row().gap(1).grow(1).padding(1, 0).children(tableBox, logBox);
+        return new BoxRenderable(app).row().gap(1).grow(1).padding(1, 0).children(tableBox, logBox);
     }
 
-    private static ScrollBox logPane(App app, Theme theme) {
-        ScrollBox log = new ScrollBox(app).scrollY(true).stickyScroll(true).stickyStart(ScrollBox.StickyEdge.BOTTOM);
+    private static ScrollBoxRenderable logPane(App app, Theme theme) {
+        ScrollBoxRenderable log = new ScrollBoxRenderable(app).scrollY(true).stickyScroll(true)
+                .stickyStart(ScrollBoxRenderable.StickyEdge.BOTTOM);
         appendLog(app, log, theme, "Showcase started");
         return log;
     }
 
-    private static void appendLog(App app, ScrollBox log, Theme theme, String message) {
+    private static void appendLog(App app, ScrollBoxRenderable log, Theme theme, String message) {
         String time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
-        log.add(new Text(app).spans(Span.plain(time + " ").fg(theme.muted()), Span.plain(message).fg(theme.foreground())));
+        log.add(new TextRenderable(app).spans(Span.plain(time + " ").fg(theme.muted()),
+                Span.plain(message).fg(theme.foreground())));
     }
 
     // ---- Code & Diff ------------------------------------------------------------------------------------------------
 
-    private static View codePanel(App app) {
-        // The standalone LineNumbers gutter replaces Code's built-in one.
-        Code code = new Code(app, JAVA_SOURCE, "java").showLineNumbers(false).grow(1);
-        LineNumbers gutter = new LineNumbers(app).lineCount(code.lineCount()).activeLine(6);
-        View codeBox = new View(app).row().grow(3).border(BorderStyle.ROUNDED).title(" Main.java ")
+    private static BoxRenderable codePanel(App app) {
+        // The standalone LineNumberRenderable gutter replaces CodeRenderable's built-in one.
+        CodeRenderable code = new CodeRenderable(app, JAVA_SOURCE, "java").showLineNumbers(false).grow(1);
+        LineNumberRenderable gutter = new LineNumberRenderable(app).lineCount(code.lineCount()).activeLine(6);
+        BoxRenderable codeBox = new BoxRenderable(app).row().grow(3).border(BorderStyle.ROUNDED).title(" Main.java ")
                 .children(gutter, code);
 
-        Diff diff = new Diff(app).compare(DIFF_BEFORE, DIFF_AFTER).grow(1);
-        View diffBox = new View(app).column().grow(2).border(BorderStyle.ROUNDED)
+        DiffRenderable diff = new DiffRenderable(app).compare(DIFF_BEFORE, DIFF_AFTER).grow(1);
+        BoxRenderable diffBox = new BoxRenderable(app).column().grow(2).border(BorderStyle.ROUNDED)
                 .title(" Point.java  +" + diff.added() + " -" + diff.removed() + " ").add(diff);
-        return new View(app).row().gap(1).grow(1).padding(1, 0).alignItems(Align.STRETCH).children(codeBox, diffBox);
+        return new BoxRenderable(app).row().gap(1).grow(1).padding(1, 0).alignItems(Align.STRETCH)
+                .children(codeBox, diffBox);
     }
 
     // ---- Markdown ---------------------------------------------------------------------------------------------------
 
-    private static View markdownPanel(App app) {
-        ScrollBox scroll = new ScrollBox(app).scrollY(true).grow(1);
-        scroll.add(new Markdown(app, MARKDOWN));
-        return new View(app).column().grow(1).padding(1, 0).add(scroll);
+    private static BoxRenderable markdownPanel(App app) {
+        ScrollBoxRenderable scroll = new ScrollBoxRenderable(app).scrollY(true).grow(1);
+        scroll.add(new MarkdownRenderable(app, MARKDOWN));
+        return new BoxRenderable(app).column().grow(1).padding(1, 0).add(scroll);
     }
 }

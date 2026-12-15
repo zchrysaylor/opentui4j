@@ -2,10 +2,10 @@ package io.opentui.parts.primitive;
 
 import io.opentui.app.App;
 import io.opentui.parts.Orientation;
-import io.opentui.parts.PartView;
+import io.opentui.parts.PartBox;
 import io.opentui.parts.PressDetails;
 import io.opentui.parts.RovingCollection;
-import io.opentui.parts.RovingGroupView;
+import io.opentui.parts.RovingGroupBox;
 import io.opentui.parts.Store;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -133,7 +133,7 @@ public final class Tabs {
     }
 
     /** The ownership boundary; it owns the tab collection. */
-    public static class Root extends RovingGroupView {
+    public static class Root extends RovingGroupBox<Root> {
         private final TabsStore store;
 
         public Root(App app) {
@@ -144,10 +144,19 @@ public final class Tabs {
             this(app, new TabsStore(defaultValue, activationMode, Orientation.HORIZONTAL));
         }
 
+        public Root(App app, String defaultValue, ActivationMode activationMode, Orientation orientation) {
+            this(app, new TabsStore(defaultValue, activationMode, orientation));
+        }
+
         public Root(App app, TabsStore store) {
             super(app, store.collection());
             this.store = store;
             GroupSupport.applyOrientation(this, store.state().orientation(), true);
+            addCleanup(store.subscribe(state -> {
+                if (!isDestroyed()) {
+                    GroupSupport.applyOrientation(this, state.orientation(), true);
+                }
+            }));
         }
 
         public TabsStore store() {
@@ -183,14 +192,24 @@ public final class Tabs {
         }
     }
 
-    /** Lays out the tabs along the orientation. */
-    public static class List extends PartView {
+    /**
+     * Lays out the tabs along the orientation.
+     *
+     * <p>Note: this nested class name mirrors {@code @tuiparts/core/tabs}'s {@code Tabs.List} and shadows
+     * {@link java.util.List} if imported directly; reference it qualified as {@code Tabs.List}.
+     */
+    public static class List extends PartBox<List> {
         private final Root root;
 
         public List(App app, Root root) {
             super(app);
             this.root = Objects.requireNonNull(root, "root");
             GroupSupport.applyOrientation(this, root.state().orientation(), false);
+            addCleanup(root.store().subscribe(state -> {
+                if (!isDestroyed()) {
+                    GroupSupport.applyOrientation(this, state.orientation(), false);
+                }
+            }));
         }
 
         public Root root() {
@@ -285,7 +304,7 @@ public final class Tabs {
     }
 
     /** Visible exactly while its value is selected. */
-    public static class Panel extends PartView {
+    public static class Panel extends PartBox<Panel> {
         private final Root root;
         private final String value;
 

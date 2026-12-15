@@ -1,6 +1,7 @@
 package io.opentui.app;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -12,7 +13,16 @@ import java.util.function.BiConsumer;
  * @param <T> the event type
  */
 public final class Handlers<T> {
-    private record Entry<T>(HandlerId id, BiConsumer<Cx, T> handler) {}
+    private static final class Entry<T> {
+        final HandlerId id;
+        final BiConsumer<Cx, T> handler;
+        boolean removed;
+
+        Entry(HandlerId id, BiConsumer<Cx, T> handler) {
+            this.id = id;
+            this.handler = handler;
+        }
+    }
 
     private final List<Entry<T>> entries = new ArrayList<>();
 
@@ -33,10 +43,25 @@ public final class Handlers<T> {
     }
 
     public boolean remove(HandlerId id) {
-        return entries.removeIf(entry -> entry.id().equals(id));
+        if (id == null) {
+            return false;
+        }
+        Iterator<Entry<T>> it = entries.iterator();
+        while (it.hasNext()) {
+            Entry<T> entry = it.next();
+            if (entry.id.equals(id)) {
+                entry.removed = true;
+                it.remove();
+                return true;
+            }
+        }
+        return false;
     }
 
     public void clear() {
+        for (Entry<T> entry : entries) {
+            entry.removed = true;
+        }
         entries.clear();
     }
 
@@ -54,10 +79,10 @@ public final class Handlers<T> {
             return;
         }
         for (Entry<T> entry : List.copyOf(entries)) {
-            if (!entries.contains(entry)) {
+            if (entry.removed) {
                 continue;
             }
-            entry.handler().accept(cx, event);
+            entry.handler.accept(cx, event);
             if (cx.isStopped()) {
                 return;
             }

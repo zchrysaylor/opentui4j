@@ -3,7 +3,7 @@ package io.opentui.parts.primitive;
 import io.opentui.parts.Orientation;
 import io.opentui.parts.RovingCollection;
 import io.opentui.parts.Store;
-import io.opentui.widget.Widget;
+import io.opentui.renderable.Renderable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -40,11 +40,11 @@ final class GroupSupport {
     }
 
     /** Lays children out along {@code orientation}, or across it when {@code invert}. */
-    static void applyOrientation(Widget<?> widget, Orientation orientation, boolean invert) {
+    static void applyOrientation(Renderable<?> renderable, Orientation orientation, boolean invert) {
         if ((orientation == Orientation.HORIZONTAL) != invert) {
-            widget.row();
+            renderable.row();
         } else {
-            widget.column();
+            renderable.column();
         }
     }
 }

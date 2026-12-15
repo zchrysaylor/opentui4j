@@ -3,9 +3,11 @@ package io.opentui.parts;
 import io.opentui.input.KeyCode;
 import io.opentui.input.KeyEvent;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -30,7 +32,7 @@ public final class RovingCollection {
         PREVIOUS
     }
 
-    /** The widget side of one registered item. */
+    /** The renderable side of one registered item. */
     public interface Item {
         /** Moves keyboard focus to the item; it must make itself focusable first. */
         void focus();
@@ -154,18 +156,15 @@ public final class RovingCollection {
         if (orderResolver == null) {
             return registered;
         }
-        List<ItemRegistration> resolved = new ArrayList<>();
+        Set<ItemRegistration> seen = new LinkedHashSet<>(registered.size() * 2);
         for (ItemRegistration item : orderResolver.get()) {
-            if (item != null && item.registered && !resolved.contains(item)) {
-                resolved.add(item);
+            if (item != null && item.registered) {
+                seen.add(item);
             }
         }
         // Registered items the resolver does not reach (such as detached ones) keep registration order at the end.
-        for (ItemRegistration item : registered) {
-            if (!resolved.contains(item)) {
-                resolved.add(item);
-            }
-        }
+        seen.addAll(registered);
+        List<ItemRegistration> resolved = new ArrayList<>(seen);
         if (resolved.size() == registered.size()) {
             for (int i = 0; i < resolved.size(); i++) {
                 resolved.get(i).order = i;
@@ -426,7 +425,7 @@ public final class RovingCollection {
             return RovingCollection.this;
         }
 
-        /** Focuses the item through its widget. */
+        /** Focuses the item through its renderable. */
         public void focus() {
             if (isItemAvailable(this)) {
                 item.focus();

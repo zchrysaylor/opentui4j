@@ -10,15 +10,15 @@ import io.opentui.input.MouseButton;
 import io.opentui.input.MouseEvent;
 import io.opentui.input.MouseEventKind;
 import io.opentui.nativeapi.Capture;
-import io.opentui.widget.View;
+import io.opentui.renderable.BoxRenderable;
 import java.time.Duration;
 import java.util.Objects;
 
 /**
- * A headless harness for widget tests, built on {@link App#headless(int, int, AppOptions)}: the same engine as a
+ * A headless harness for renderable tests, built on {@link App#headless(int, int, AppOptions)}: the same engine as a
  * terminal app, with synthetic input, a manual clock, and captured frames.
  *
- * <p>Mouse input paints a frame first when the app wants one, so hit tests see the current layout.
+ * <p>Mouse and key input paint a frame first when the app wants one, so hit tests and key handlers see the current layout.
  */
 public final class TestApp implements AutoCloseable {
     private final App app;
@@ -39,7 +39,7 @@ public final class TestApp implements AutoCloseable {
         return app;
     }
 
-    public View root() {
+    public BoxRenderable root() {
         return app.root();
     }
 
@@ -63,7 +63,7 @@ public final class TestApp implements AutoCloseable {
         return app.lastCopiedText();
     }
 
-    /** The text currently selected by mouse drag across selectable widgets, or {@code null}. */
+    /** The text currently selected by mouse drag across selectable renderables, or {@code null}. */
     public String selectedText() {
         return app.selectedText();
     }
@@ -77,6 +77,7 @@ public final class TestApp implements AutoCloseable {
     // ---- keys ----------------------------------------------------------------------------------------------------
 
     public void sendKey(KeyEvent key) {
+        ensureFrame();
         app.dispatch(new Event.Key(Objects.requireNonNull(key, "key")));
     }
 
@@ -86,12 +87,14 @@ public final class TestApp implements AutoCloseable {
         sendKey(KeyEvent.fromShortcut(shortcut));
     }
 
-    /** Types text, one key per character; {@code '\n'} is Enter and {@code '\t'} is Tab. */
+    /** Types text, one key per character; {@code '\n'} is Enter, {@code '\t'} is Tab, {@code '\b'} is Backspace, {@code '\u001b'} is Escape. */
     public void type(String text) {
         text.codePoints().forEach(codePoint -> {
             switch (codePoint) {
                 case '\n', '\r' -> sendKey(KeyEvent.press(KeyCode.Special.ENTER));
                 case '\t' -> sendKey(KeyEvent.press(KeyCode.Special.TAB));
+                case '\b' -> sendKey(KeyEvent.press(KeyCode.Special.BACKSPACE));
+                case '\u001b' -> sendKey(KeyEvent.press(KeyCode.Special.ESCAPE));
                 default -> {
                     boolean upper = Character.isUpperCase(codePoint);
                     sendKey(KeyEvent.character(codePoint, upper ? Modifiers.SHIFT : Modifiers.NONE));
@@ -107,18 +110,58 @@ public final class TestApp implements AutoCloseable {
         app.dispatch(new Event.Mouse(Objects.requireNonNull(event, "event")));
     }
 
-    /** A left press and release at a cell. */
+    /** A single left press and release at a cell (resets multi-click streak so consecutive clicks stay single clicks). */
     public void click(int x, int y) {
+        click(x, y, Modifiers.NONE);
+    }
+
+    /** A single left press and release at a cell with {@code modifiers}. */
+    public void click(int x, int y, Modifiers modifiers) {
+        app.resetClickStreak();
+        mouseDown(x, y, modifiers);
+        mouseUp(x, y, modifiers);
+    }
+
+    /** Two consecutive left clicks at a cell within the double-click window. */
+    public void doubleClick(int x, int y) {
+        app.resetClickStreak();
+        mouseDown(x, y);
+        mouseUp(x, y);
         mouseDown(x, y);
         mouseUp(x, y);
     }
 
+    /** Three consecutive left clicks at a cell within the triple-click window. */
+    public void tripleClick(int x, int y) {
+        app.resetClickStreak();
+        for (int i = 0; i < 3; i++) {
+            mouseDown(x, y);
+            mouseUp(x, y);
+        }
+    }
+
+    /** Presses at {@code (fromX, fromY)}, drags to {@code (toX, toY)}, and releases there. */
+    public void drag(int fromX, int fromY, int toX, int toY) {
+        app.resetClickStreak();
+        mouseDown(fromX, fromY);
+        mouseDrag(toX, toY);
+        mouseUp(toX, toY);
+    }
+
     public void mouseDown(int x, int y) {
-        sendMouse(new MouseEvent(MouseEventKind.DOWN, MouseButton.LEFT, x, y));
+        mouseDown(x, y, Modifiers.NONE);
+    }
+
+    public void mouseDown(int x, int y, Modifiers modifiers) {
+        sendMouse(new MouseEvent(MouseEventKind.DOWN, MouseButton.LEFT, x, y, modifiers));
     }
 
     public void mouseUp(int x, int y) {
-        sendMouse(new MouseEvent(MouseEventKind.UP, MouseButton.LEFT, x, y));
+        mouseUp(x, y, Modifiers.NONE);
+    }
+
+    public void mouseUp(int x, int y, Modifiers modifiers) {
+        sendMouse(new MouseEvent(MouseEventKind.UP, MouseButton.LEFT, x, y, modifiers));
     }
 
     public void mouseMove(int x, int y) {
@@ -129,11 +172,29 @@ public final class TestApp implements AutoCloseable {
         sendMouse(new MouseEvent(MouseEventKind.DRAG, MouseButton.LEFT, x, y));
     }
 
-    /** Scrolls the wheel {@code |deltaY|} steps, down for positive values. */
+    /** Scrolls the wheel vertically {@code |deltaY|} steps, down for positive values. */
     public void scroll(int x, int y, int deltaY) {
+        scroll(x, y, deltaY, Modifiers.NONE);
+    }
+
+    /** Scrolls the wheel vertically {@code |deltaY|} steps with {@code modifiers}. */
+    public void scroll(int x, int y, int deltaY, Modifiers modifiers) {
         MouseEventKind kind = deltaY < 0 ? MouseEventKind.SCROLL_UP : MouseEventKind.SCROLL_DOWN;
         for (int step = 0; step < Math.abs(deltaY); step++) {
-            sendMouse(new MouseEvent(kind, MouseButton.NONE, x, y));
+            sendMouse(new MouseEvent(kind, MouseButton.NONE, x, y, modifiers));
+        }
+    }
+
+    /** Scrolls the wheel horizontally {@code |deltaX|} steps, right for positive values. */
+    public void scrollHorizontal(int x, int y, int deltaX) {
+        scrollHorizontal(x, y, deltaX, Modifiers.NONE);
+    }
+
+    /** Scrolls the wheel horizontally {@code |deltaX|} steps with {@code modifiers}. */
+    public void scrollHorizontal(int x, int y, int deltaX, Modifiers modifiers) {
+        MouseEventKind kind = deltaX < 0 ? MouseEventKind.SCROLL_LEFT : MouseEventKind.SCROLL_RIGHT;
+        for (int step = 0; step < Math.abs(deltaX); step++) {
+            sendMouse(new MouseEvent(kind, MouseButton.NONE, x, y, modifiers));
         }
     }
 
