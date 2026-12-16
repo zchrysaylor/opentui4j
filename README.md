@@ -94,12 +94,12 @@ Add `opentui4j` (and optionally `opentui4j-parts`) to your `pom.xml`:
 <dependency>
     <groupId>io.github.zchrysaylor</groupId>
     <artifactId>opentui4j</artifactId>
-    <version>0.9.17</version>
+    <version>0.1.0</version>
 </dependency>
 <dependency>
     <groupId>io.github.zchrysaylor</groupId>
     <artifactId>opentui4j-parts</artifactId>
-    <version>0.9.17</version>
+    <version>0.1.0</version>
 </dependency>
 ```
 
