@@ -20,6 +20,20 @@
         </license>
     </licenses>
 
+    <developers>
+        <developer>
+            <id>zchrysaylor</id>
+            <name>Zachary Alan Saylor</name>
+            <url>https://github.com/zchrysaylor</url>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/zchrysaylor/opentui4j.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/zchrysaylor/opentui4j.git</developerConnection>
+        <url>https://github.com/zchrysaylor/opentui4j</url>
+    </scm>
+
     <modules>
         <module>opentui4j-sys</module>
         <module>opentui4j</module>
@@ -35,6 +49,8 @@
         <graalvm.native.plugin.version>1.1.21</graalvm.native.plugin.version>
         <opentui.platform>darwin-arm64</opentui.platform>
         <opentui.lib.dir>${maven.multiModuleProjectDirectory}/native/lib/${opentui.platform}</opentui.lib.dir>
+        <central.skipPublishing>false</central.skipPublishing>
+        <central.skipUpload>false</central.skipUpload>
     </properties>
 
     <profiles>
@@ -99,6 +115,76 @@
             <properties>
                 <opentui.platform>windows-x64</opentui.platform>
             </properties>
+        </profile>
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <version>3.3.1</version>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <version>3.11.2</version>
+                        <configuration>
+                            <doclint>none</doclint>
+                            <quiet>true</quiet>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.7</version>
+                        <configuration>
+                            <gpgArguments>
+                                <arg>--pinentry-mode</arg>
+                                <arg>loopback</arg>
+                            </gpgArguments>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.12.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <autoPublish>true</autoPublish>
+                            <waitUntil>validated</waitUntil>
+                            <skipPublishing>${central.skipPublishing}</skipPublishing>
+                            <skipUpload>${central.skipUpload}</skipUpload>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
     </profiles>
 

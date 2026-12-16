@@ -17,6 +17,8 @@
     <properties>
         <example.main>io.github.zchrysaylor.opentui4j.examples.HelloExample</example.main>
         <native.imageName>opentui4j-hello</native.imageName>
+        <central.skipPublishing>true</central.skipPublishing>
+        <maven.deploy.skip>true</maven.deploy.skip>
     </properties>
 
     <dependencies>
