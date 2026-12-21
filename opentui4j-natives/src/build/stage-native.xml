@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Stages classifier JAR contents into ${stage.dir}/<platform>, from the release archive that scripts/fetch-native.sh
+  unpacked into ${native.lib.dir}/<platform>: for ${host.platform} (stage-host) or for every platform (stage-all).
+-->
+<project name="stage-native" default="stage-host">
+    <target name="stage-host">
+        <antcall target="stage"><param name="platform" value="${host.platform}"/></antcall>
+    </target>
+
+    <target name="stage-all">
+        <antcall target="stage"><param name="platform" value="darwin-arm64"/></antcall>
+        <antcall target="stage"><param name="platform" value="darwin-x64"/></antcall>
+        <antcall target="stage"><param name="platform" value="linux-x64"/></antcall>
+        <antcall target="stage"><param name="platform" value="linux-arm64"/></antcall>
+        <antcall target="stage"><param name="platform" value="linux-x64-musl"/></antcall>
+        <antcall target="stage"><param name="platform" value="linux-arm64-musl"/></antcall>
+        <antcall target="stage"><param name="platform" value="windows-x64"/></antcall>
+        <antcall target="stage"><param name="platform" value="windows-arm64"/></antcall>
+    </target>
+
+    <target name="stage">
+        <condition property="library" value="libopentui.dylib">
+            <matches string="${platform}" pattern="^darwin-"/>
+        </condition>
+        <condition property="library" value="opentui.dll">
+            <matches string="${platform}" pattern="^windows-"/>
+        </condition>
+        <property name="library" value="libopentui.so"/>
+
+        <property name="source" location="${native.lib.dir}/${platform}"/>
+        <property name="staged" location="${stage.dir}/${platform}/META-INF"/>
+        <property name="staged.native" location="${staged}/opentui/native/${platform}"/>
+
+        <fail message="Missing ${source}/${library}. Run ./scripts/fetch-native.sh ${platform} first.">
+            <condition><not><available file="${source}/${library}" type="file"/></not></condition>
+        </fail>
+        <fail message="${source}/opentui.h differs from ${notices.dir}/opentui.h. Fetch the OpenTUI release the bindings were generated from.">
+            <condition>
+                <and>
+                    <available file="${source}/opentui.h" type="file"/>
+                    <not><filesmatch file1="${source}/opentui.h" file2="${notices.dir}/opentui.h"/></not>
+                </and>
+            </condition>
+        </fail>
+
+        <delete dir="${stage.dir}/${platform}"/>
+        <copy file="${source}/${library}" todir="${staged.native}" preservelastmodified="true"/>
+        <checksum file="${staged.native}/${library}" algorithm="SHA-256" fileext=".sha256" pattern="{0}" forceoverwrite="true"/>
+        <copy todir="${staged}">
+            <fileset dir="${legal.dir}" includes="LICENSE,NOTICE"/>
+        </copy>
+        <copy todir="${staged}/opentui">
+            <fileset dir="${notices.dir}" includes="LICENSE*,AUTHORS-*,PATENTS-*,FFMPEG-SOURCE.md"/>
+        </copy>
+    </target>
+</project>

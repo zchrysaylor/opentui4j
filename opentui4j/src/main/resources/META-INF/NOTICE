@@ -27,6 +27,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Native library third-party notices (including LGPL-2.1-or-later decode-only
-FFmpeg and bundled C/Zig dependencies) are distributed in opentui4j-sys under
-META-INF/opentui/.
+The platform classifier JARs of opentui4j-natives distribute the libopentui
+native library, which includes a decode-only build of FFmpeg under
+LGPL-2.1-or-later and other bundled C/Zig dependencies. Their third-party
+notices are under META-INF/opentui/ in both opentui4j-sys and each
+opentui4j-natives platform classifier JAR.

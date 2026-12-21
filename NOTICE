@@ -11,10 +11,15 @@ from the following open-source projects:
 1. OpenTUI (Core C ABI, Rust binding architecture, and native library)
 ================================================================================
 Source: https://github.com/anomalyco/opentui
-License: MIT License (native distribution also bundles third-party components;
-         see opentui4j-sys/src/main/resources/META-INF/opentui/ for full notices,
+License: MIT License (native distribution also bundles third-party components,
          including decode-only FFmpeg under LGPL-2.1-or-later, Yoga, Zig, LLVM,
          zlib, libwebp, wuffs, lcms2, stb, Ghostty, gdtoa, and mingw-w64)
+
+The platform classifier JARs of opentui4j-natives redistribute the unmodified
+libopentui shared library, including those components. The full third-party
+notices are bundled under META-INF/opentui/ in both opentui4j-sys (source:
+opentui4j-sys/src/main/resources/META-INF/opentui/) and each opentui4j-natives
+platform classifier JAR.
 
 MIT License
 

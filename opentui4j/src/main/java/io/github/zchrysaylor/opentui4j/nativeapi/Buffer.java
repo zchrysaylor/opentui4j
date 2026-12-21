@@ -140,13 +140,22 @@ public final class Buffer extends NativeResource {
 
     /** Draws one single-cell character, replacing the cell. */
     public void setCell(int x, int y, int codePoint, Color fg, Color bg, Attributes attributes) {
+        drawCell(x, y, codePoint, fg, bg, attributes, false);
+    }
+
+    /** Draws one single-cell character, blending its colors over the cell by their alpha. */
+    public void setCellBlend(int x, int y, int codePoint, Color fg, Color bg, Attributes attributes) {
+        drawCell(x, y, codePoint, fg, bg, attributes, true);
+    }
+
+    private void drawCell(int x, int y, int codePoint, Color fg, Color bg, Attributes attributes, boolean blend) {
         MemorySegment ctx = ctx();
         MemorySegment h = h();
         Scratch scratch = context.scratch();
         long mark = scratch.mark();
         try {
             MemorySegment record = scratch.allocate(OtBufferDrawCell.SIZE, 8);
-            DrawRecords.writeCell(record, 0, x, y, codePoint, fg, bg, attributes, false);
+            DrawRecords.writeCell(record, 0, x, y, codePoint, fg, bg, attributes, blend);
             OpenTuiException.check("ot_buffer_draw", OpenTuiSymbols.ot_buffer_draw(ctx, h, MemorySegment.NULL, record,
                     MemorySegment.NULL, Native.EMPTY_SEGMENT, 0, Native.EMPTY_SEGMENT, 0));
         } finally {

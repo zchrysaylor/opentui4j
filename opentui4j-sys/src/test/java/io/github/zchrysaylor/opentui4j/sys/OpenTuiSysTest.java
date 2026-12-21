@@ -8,16 +8,22 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -162,9 +168,88 @@ class OpenTuiSysTest {
         }
     }
 
+    @Test
+    void hostNativeLibraryAndItsHashAreOnTheClasspath() throws Exception {
+        byte[] library = resource(hostNativeResource());
+        String hash = new String(resource(hostNativeResource() + ".sha256"), StandardCharsets.US_ASCII).trim();
+        assertTrue(hash.matches("[0-9a-f]{64}"), hash);
+        assertEquals(sha256(library), hash);
+    }
+
+    @Test
+    void extractsTheClasspathLibraryOnceAndReusesIt(@TempDir Path tempRoot) throws Exception {
+        String hash = sha256(resource(hostNativeResource()));
+        Path extracted = extractHost(OpenTuiLibrary.class.getClassLoader(), tempRoot);
+        assertEquals(
+            tempRoot.resolve("opentui4j-" + hash.substring(0, 16), OpenTuiLibrary.detectPlatformDir(),
+                OpenTuiLibrary.sharedLibraryFileName()),
+            extracted
+        );
+        assertEquals(hash, sha256(Files.readAllBytes(extracted)));
+
+        // A rewritten file would lose this timestamp
+        FileTime marker = FileTime.fromMillis(1_000_000_000_000L);
+        Files.setLastModifiedTime(extracted, marker);
+        assertEquals(extracted, extractHost(OpenTuiLibrary.class.getClassLoader(), tempRoot));
+        assertEquals(marker, Files.getLastModifiedTime(extracted));
+        try (Stream<Path> files = Files.list(extracted.getParent())) {
+            assertEquals(List.of(extracted), files.toList(), "no temp files left behind");
+        }
+    }
+
+    @Test
+    void cacheKeyFollowsTheLibraryHashAndFallsBackToTheHeaderHash(@TempDir Path classpath) throws Exception {
+        Path library = classpath.resolve(hostNativeResource());
+        Path hash = library.resolveSibling(library.getFileName() + ".sha256");
+        Files.createDirectories(library.getParent());
+        Files.writeString(library, "library");
+        String fallback = OpenTuiLibrary.bundledHeaderSha256().substring(0, 16);
+
+        // No parent, so the real natives JAR is not visible
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {classpath.toUri().toURL()}, null)) {
+            assertEquals(fallback, OpenTuiLibrary.cacheKey(loader, hostNativeResource()));
+            Files.writeString(hash, "../../not-a-hash-value");
+            assertEquals(fallback, OpenTuiLibrary.cacheKey(loader, hostNativeResource()));
+            Files.writeString(hash, "0123456789ABCDEF0123\n");
+            assertEquals("0123456789abcdef", OpenTuiLibrary.cacheKey(loader, hostNativeResource()));
+        }
+    }
+
+    @Test
+    void extractReturnsNullWhenTheClasspathHasNoLibrary(@TempDir Path tempRoot) throws Exception {
+        try (URLClassLoader empty = new URLClassLoader(new URL[0], null)) {
+            assertNull(extractHost(empty, tempRoot));
+        }
+    }
+
+    @Test
+    void linuxAlsoSearchesTheMuslBuild() {
+        assertEquals(List.of("linux-x64", "linux-x64-musl"), OpenTuiLibrary.classpathPlatformDirs("linux-x64", false));
+        assertEquals(List.of("linux-x64-musl", "linux-x64"), OpenTuiLibrary.classpathPlatformDirs("linux-x64", true));
+        assertEquals(List.of("darwin-arm64"), OpenTuiLibrary.classpathPlatformDirs("darwin-arm64", false));
+    }
+
+    private static Path extractHost(ClassLoader loader, Path tempRoot) {
+        return OpenTuiLibrary.extractResource(
+            loader, OpenTuiLibrary.detectPlatformDir(), OpenTuiLibrary.sharedLibraryFileName(), tempRoot);
+    }
+
+    private static String hostNativeResource() {
+        return OpenTuiLibrary.nativeResource(
+            OpenTuiLibrary.detectPlatformDir(), OpenTuiLibrary.sharedLibraryFileName());
+    }
+
+    private static String sha256(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
     private static byte[] bundledHeader() throws IOException {
-        try (InputStream in = OpenTuiSysTest.class.getClassLoader().getResourceAsStream(OpenTuiLibrary.BUNDLED_HEADER)) {
-            assertNotNull(in, "bundled opentui.h");
+        return resource(OpenTuiLibrary.BUNDLED_HEADER);
+    }
+
+    private static byte[] resource(String name) throws IOException {
+        try (InputStream in = OpenTuiSysTest.class.getClassLoader().getResourceAsStream(name)) {
+            assertNotNull(in, name);
             return in.readAllBytes();
         }
     }

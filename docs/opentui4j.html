@@ -807,14 +807,15 @@ const sDot=(x,y,col='accent',r=4)=>`<circle cx="${x}" cy="${y}" r="${r}" class="
 /* =========================================================================
    CHAPTER 01 — THE ARCHITECTURE
    ========================================================================= */
-chapter('The architecture','Overview · four modules','Four modules, one <em>C ABI</em>',
+chapter('The architecture','Overview · five modules','Five modules, one <em>C ABI</em>',
 'Press Space on a checkbox in a Java terminal app and raw bytes travel through POSIX libc, a Zig native C ABI, a retained Yoga layout tree, a cooperative frame recorder, and an ANSI diff back to stdout—with zero JNI glue and zero JavaScript runtime.',
-`<h2>Four Maven artifacts, one native engine</h2>
+`<h2>Five Maven artifacts, one native engine</h2>
 <p>Built directly over OpenTUI Core’s checked C ABI (<code>opentui.h</code>, v0.9.17, ABI v2) via Java’s finalized Foreign Function &amp; Memory API (<code>java.lang.foreign</code>, finalized in JDK 22; compiled with <code>maven.compiler.release=25</code> for JDK 25+), <code>opentui4j</code> pairs a zero-JNI native binding with an ergonomic renderable and theming framework mirroring <code>@opentui/core</code> and <code>@tuiparts/core</code>. Instead of reimplementing Flexbox, grapheme clustering, diff-based ANSI emission, or terminal emulation in Java, every heavy engine runs inside <code>libopentui</code> while Java owns safe types, event routing, renderable state, and theming.</p>
-${list('<strong>Raw FFM layer (<code>opentui4j-sys</code>).</strong> Generated C ABI bindings from OpenTUI’s compiler-verified metadata (857 constants, 102 C struct layouts, 293 downcall symbols) paired with hand-written upcall stub factories and a 9-step native library loader guarded by an <code>opentui.h</code> SHA-256 check.',
+${list('<strong>Prebuilt native libraries (<code>opentui4j-natives</code>).</strong> One classifier JAR per platform for all 8 OpenTUI v0.9.17 targets: macOS, glibc Linux, musl Linux, and Windows, each on x64 and arm64. OS-activated Maven profiles in <code>opentui4j-sys</code> pick the right one, so Maven apps need no native setup.',
+'<strong>Raw FFM layer (<code>opentui4j-sys</code>).</strong> Generated C ABI bindings from OpenTUI’s compiler-verified metadata (857 constants, 102 C struct layouts, 293 downcall symbols) paired with hand-written upcall stub factories and a 9-step native library loader guarded by an <code>opentui.h</code> SHA-256 check.',
 '<strong>Safe Core framework (<code>opentui4j</code>).</strong> Enforces single-thread confinement via <code>Context</code>, wraps every <code>ot_handle</code> with LIFO teardown, drives raw TTYs via FFM libc (<code>term</code>), decodes input natively (<code>input</code>), orchestrates lifecycle &amp; backpressure (<code>host</code>), runs the FPS-paced event loop (<code>app</code>), supports inline scrollback (<code>split</code>), ships 20+ <code>*Renderable</code> controls, animations, <code>ColorMatrix</code> filters, and headless <code>TestApp</code>.',
 '<strong>Accessible design system (<code>opentui4j-parts</code>).</strong> A full Java port of <code>tuiparts.sh</code>: immutable <code>Store&lt;S&gt;</code> state machines, <code>Pressable</code>, roving tab-stop focus (<code>RovingCollection</code>), 16 public headless primitive classes, a reactive <code>ThemeStore</code> with 6 built-in themes, <code>Badge</code>, and 16 styled <code>Recipes</code>.',
-'<strong>Runnable apps &amp; native binaries (<code>opentui4j-examples</code>).</strong> Interactive showcases (<code>HelloExample</code>, <code>ShowcaseExample</code>, <code>TuiPartsExample</code>) plus a <code>-Pnative</code> GraalVM profile that bundles <code>libopentui</code> into a single standalone executable (~20–30 ms startup).')}
+'<strong>Runnable apps &amp; native binaries (<code>opentui4j-examples</code>).</strong> Interactive showcases (<code>HelloExample</code>, <code>ShowcaseExample</code>, <code>TuiPartsExample</code>) plus a <code>-Pnative</code> GraalVM profile that embeds <code>libopentui</code> from <code>opentui4j-natives</code> into a single standalone executable (~20–30 ms startup).')}
 ${callout('Why zero JNI','Every C call crosses <code>java.lang.foreign.Linker</code> directly into <code>libopentui</code> and POSIX <code>libc</code>. There is no C compiler step during Maven builds, no JNI header drift, and full GraalVM Native Image reachability metadata generated straight from the ABI.')}
 ${snippet('README.md (adapted from HelloExample.java)','Minimal OpenTUI Core app',`try (App app = App.create(AppOptions.defaults().withTitle("My CLI"))) {
     BoxRenderable card = new BoxRenderable(app)
@@ -832,11 +833,12 @@ ${snippet('README.md (adapted from HelloExample.java)','Minimal OpenTUI Core app
 }`)}
 ${callout('Attribution & lineage','The split between <code>opentui4j-sys</code> and <code>opentui4j</code> mirrors <a href="https://github.com/anomalyco/opentui" target="_blank" rel="noopener">OpenTUI</a>’s Rust crates directly—down to single-thread <code>Context</code> confinement, <code>Draft</code>/<code>Recorder</code> frame stepping, <code>SplitFooter</code> scrollback, and <code>AppProxy</code> concurrency (MIT License, Copyright © 2025 opentui). On top of Core, <code>opentui4j-parts</code> ports <a href="https://github.com/tuiparts/tuiparts" target="_blank" rel="noopener">tuiparts.sh</a> (<code>@tuiparts/core</code> primitives, themes, and recipes by Matt Simpson, MIT License). <code>opentui4j</code> is an independent Java project and is not affiliated with or endorsed by OpenTUI (Anomaly) or tuiparts.sh.')}
 ${table(['Module','Depends on','Owns'],[
-['<code>opentui4j-sys</code>','JDK FFM only','Generated constants, struct offsets, 293 downcalls, 3 upcalls, library loader, GraalVM foreign metadata'],
+['<code>opentui4j-natives</code>','—','Prebuilt <code>libopentui</code> and its upstream license notices, one classifier JAR per platform'],
+['<code>opentui4j-sys</code>','<code>opentui4j-natives</code> (runtime, host platform)','Generated constants, struct offsets, 293 downcalls, 3 upcalls, library loader, GraalVM foreign metadata'],
 ['<code>opentui4j</code>','<code>opentui4j-sys</code>','<code>nativeapi</code>, <code>term</code>, <code>input</code>, <code>host</code>, <code>app</code>, <code>layout</code>, <code>style</code>, <code>animation</code>, <code>post</code>, <code>renderable</code>, <code>split</code>, <code>testing</code>'],
 ['<code>opentui4j-parts</code>','<code>opentui4j</code>','<code>Store</code>, <code>Pressable</code>, <code>RovingCollection</code>, 16 headless primitives, <code>ThemeStore</code>, 6 themes, <code>Badge</code>, 16 <code>Recipes</code>'],
 ['<code>opentui4j-examples</code>','<code>opentui4j</code>, <code>opentui4j-parts</code>','<code>HelloExample</code>, <code>ShowcaseExample</code>, <code>TuiPartsExample</code>, smoke tests, <code>-Pnative</code> standalone packaging']])}`,
-'pom.xml README.md opentui4j-sys/pom.xml opentui4j/pom.xml opentui4j-parts/pom.xml opentui4j-examples/pom.xml',
+'pom.xml README.md opentui4j-natives/pom.xml opentui4j-sys/pom.xml opentui4j/pom.xml opentui4j-parts/pom.xml opentui4j-examples/pom.xml',
 ()=>mount('01 / Module stack','End-to-end dataflow',['Keystroke → State','State → Frame','Background spawn()','Headless TestApp'],'',check('ffm','Highlight FFM boundaries',true),
 'Switch scenarios to trace which layers participate on the UI thread, across FFM into libopentui/libc, or on virtual threads.',i=>{
  const ffm=yes('ffm');
@@ -845,7 +847,7 @@ ${table(['Module','Depends on','Owns'],[
   ['opentui4j (app/renderable)','App loop · Focus/Bubble · 20+ Renderables · Split',true],
   ['opentui4j (host/term/input)','Host · Terminal (libc FFM) · InputParser',i!==3],
   ['opentui4j (nativeapi)','Context · Session · Node · Draft · Recorder',true],
-  ['opentui4j-sys + libopentui','293 downcalls · 3 upcalls · Yoga · ANSI diff',true]
+  ['opentui4j-sys + opentui4j-natives','293 downcalls · 3 upcalls · libopentui (Yoga · ANSI diff)',true]
  ];
  let svg='';
  layers.forEach(([name,sub,on],idx)=>{
@@ -859,7 +861,7 @@ ${table(['Module','Depends on','Owns'],[
   svg+=sLine(10,137,284,137,'gold','4 3',1.2)+sBox(284,129,64,15,'ground',.92)+sTxt(344,140,'libc FFM','warn','end');
   svg+=sLine(10,183,224,183,'accent','4 3',1.2)+sBox(224,175,124,15,'ground',.92)+sTxt(344,186,'libopentui ABI v2','accent','end');
  }
- diagram(svg,360,228,'Four-layer opentui4j architecture');
+ diagram(svg,360,228,'Five-layer opentui4j architecture');
  panel(
   ['Inbound terminal input','Outbound frame commit','Virtual-thread offload','Zero-TTY test run'][i],
   [
@@ -897,24 +899,24 @@ ${snippet('opentui4j-sys/.../OpenTuiLibrary.java','Header SHA-256 guard & O(1) c
 }
 
 // Cold classpath extraction publishes atomically into a SHA-keyed cache dir
-String key = bundledHeaderSha256().substring(0, 16);
-Path target = Path.of(System.getProperty("java.io.tmpdir"),
-        "opentui4j-" + key, platformDir, libName);
-if (Files.isRegularFile(target) && Files.size(target) > 0) {
+// (key: the library's own SHA-256, from its .sha256 companion resource)
+Path target = tempRoot.resolve("opentui4j-" + cacheKey(loader, resource), platformDir, libName);
+if (isExtracted(target)) {
     return target; // O(1) warm hit
 }
 Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
-Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);`)}
+moveIntoPlace(temp, target); // atomic where the file system supports it`)}
 <h2>The 9-step library lookup order</h2>
-<p><code>OpenTuiLibrary.lookup()</code> uses double-checked locking over a <code>volatile SymbolLookup</code> bound to <code>Arena.global()</code>. Disk-resolved paths pass through <code>bind()</code>, which hashes a sibling <code>opentui.h</code> whenever one exists alongside the library (typical in extracted archives, steps 1–7) unless <code>-Dopentui.skip.header.check=true</code> is set. Step 8 (classpath extraction) extracts only the shared library into a SHA-keyed temp dir, so no sibling header is present there.</p>
+<p><code>OpenTuiLibrary.lookup()</code> uses double-checked locking over a <code>volatile SymbolLookup</code> bound to <code>Arena.global()</code>. Disk-resolved paths pass through <code>bind()</code>, which hashes a sibling <code>opentui.h</code> whenever one exists alongside the library (typical in extracted archives, steps 1–7) unless <code>-Dopentui.skip.header.check=true</code> is set. Step 8 (classpath extraction) extracts only the shared library into a SHA-keyed temp dir, so no sibling header is present there. This is the default path for apps: the library comes from the <code>opentui4j-natives</code> JAR on the classpath, and steps 1–4 are optional overrides. On Linux, step 8 checks both the glibc and <code>-musl</code> builds, starting with the one that matches the running libc.</p>
 ${table(['Order','Source','Intended deployment'],[
 ['1','<code>OpenTuiLibrary.load(Path)</code>','Programmatic override before first symbol call'],
-['2–3','<code>-Dopentui.lib.path</code> / <code>-Dopentui.lib.dir</code>','Explicit JVM launch or Maven Surefire'],
-['4','<code>OPENTUI_LIB_DIR</code> env var','Shell / CI environment override'],
+['2–3','<code>-Dopentui.lib.path</code> / <code>-Dopentui.lib.dir</code>','Optional override for a JVM launch'],
+['4','<code>OPENTUI_LIB_DIR</code> env var','Optional shell / CI override'],
 ['5','Executable dir &amp; <code>&lt;exe&gt;/lib/</code>','GraalVM native image or <code>jlink</code> distribution'],
 ['6–7','<code>./native/lib/&lt;plat&gt;</code> &amp; <code>../native/lib/&lt;plat&gt;</code>','Multi-module source checkout'],
-['8','Classpath <code>META-INF/opentui/native/…</code>','Platform JAR or embedded <code>-Pnative</code> binary'],
-['9','System dynamic linker search path','OS-installed library (<code>/usr/local/lib</code>, etc.)']])}`,
+['8','Classpath <code>META-INF/opentui/native/…</code>','Default: <code>opentui4j-natives</code> JAR or embedded <code>-Pnative</code> binary'],
+['9','System dynamic linker search path','OS-installed library (<code>/usr/local/lib</code>, etc.)']])}
+${callout('When to name a classifier','Maven selects the <code>opentui4j-natives</code> JAR from the OS and architecture it runs on. Gradle ignores those profiles, musl Linux (Alpine) looks like glibc Linux to them, and cross-builds target another machine. In these cases, declare the classifier yourself, e.g. <code>runtimeOnly("io.github.zchrysaylor:opentui4j-natives:0.2.0:linux-x64-musl")</code>. Classifiers: <code>darwin-arm64</code>, <code>darwin-x64</code>, <code>linux-x64</code>, <code>linux-arm64</code>, <code>linux-x64-musl</code>, <code>linux-arm64-musl</code>, <code>windows-x64</code>, <code>windows-arm64</code>.')}`,
 'scripts/generate-abi.mjs opentui4j-sys/src/main/java/io/github/zchrysaylor/opentui4j/sys/OpenTuiLibrary.java opentui4j-sys/src/main/java/io/github/zchrysaylor/opentui4j/sys/OpenTuiStructs.java opentui4j-sys/src/main/java/io/github/zchrysaylor/opentui4j/sys/OpenTuiSymbols.java opentui4j-sys/src/main/java/io/github/zchrysaylor/opentui4j/sys/OpenTuiCallbacks.java',
 ()=>mount('02 / ABI & loader','OpenTuiLibrary & OpenTuiStructs',['9-step resolver','Struct header layout','3 Upcall stubs'],'',
 check('prop','lib.dir set',false)+check('jar','Classpath JAR bundled',true)+check('badhdr','Sibling opentui.h mismatch',false),
@@ -947,7 +949,7 @@ check('prop','lib.dir set',false)+check('jar','Classpath JAR bundled',true)+chec
    [['Winning step',steps[winner][0]+' · '+steps[winner][1]],
     ['Header check',hasSiblingHdr?(badHdr?'FAILED':'SHA-256 verified'):winner===5?'none (JAR extracts lib only)':'skipped (sys linker)'],
     ['Arena','Arena.global()'],
-    ['Cache dir',winner===5?'tmpdir/opentui4j-f520b98b…':'direct path']],
+    ['Cache dir',winner===5?'tmpdir/opentui4j-{library SHA-256}':'direct path']],
    failed?'bind() hashes sibling opentui.h before dlopen. A mismatched header aborts immediately rather than risking struct layout corruption.':'Once bound, Handles.<clinit> resolves all 293 MethodHandles once for the lifetime of the JVM.',
    failed?'no':'ok');
  }else if(i===1){
@@ -1623,10 +1625,10 @@ ${table(['Family','Renderables','Native backing &amp; standout mechanics'],[
 ['Editors','<code>InputRenderable</code>, <code>TextareaRenderable</code> (via <code>EditBufferRenderable</code> + <code>EditorCore</code>)','Rope-backed native <code>EditBuffer</code> + <code>EditorView</code> on <code>NodeKind.EDITOR</code>: undo/redo, Emacs &amp; standard navigation, Shift/mouse selection, ANSI-sanitized paste, placeholder spans, <code>maxLength</code>, <code>cursorOffset</code>/<code>cursorPosition</code>, and fluent <code>onChange</code>/<code>onInput</code>/<code>onCommit</code>/<code>onSubmit</code>/<code>onCursorChange</code> (+ <code>add*Handler</code>).'],
 ['Selection &amp; Data','<code>SelectRenderable</code>, <code>TabSelectRenderable</code>, <code>TableRenderable</code>, <code>SliderRenderable</code>','<code>OptionList</code> powers <code>SelectRenderable</code> (descriptions + scroll thumb), <code>TabSelectRenderable</code> (horizontal tabs + overflow chevrons), and <code>TableRenderable</code> (<code>Fixed</code>/<code>Flex</code>/<code>Auto</code> column layout, striped rows). <code>SliderRenderable</code> uses native <code>NodeKind.SLIDER</code> with track drag &amp; wheel steps.'],
 ['Code, Diff &amp; Docs','<code>LineNumberRenderable</code>, <code>CodeRenderable</code>, <code>DiffRenderable</code>, <code>MarkdownRenderable</code>','<code>CodeRenderable</code> pairs <code>LineNumberRenderable</code> with native <code>TextBuffer</code>/<code>TextView</code>/<code>SyntaxStyle</code> + built-in regex tokenizers (Java, JSON, Bash, YAML, XML). <code>DiffRenderable</code> computes O(nm) LCS or parses unified diffs into unified/split views with configurable colors, hunk-header toggle, and <code>WrapMode</code>. <code>MarkdownRenderable</code> streams CommonMark+GFM via native <code>MarkdownDoc</code> into live child renderables.'],
-['Surfaces &amp; Custom','<code>ImageRenderable</code>, <code>TerminalRenderable</code>, <code>FrameBufferRenderable</code>, <code>CustomRenderable</code>','<code>ImageRenderable</code> decodes PNG/JPEG/WebP/GIF for Kitty/Sixel/half-blocks. <code>TerminalRenderable</code> composes a Ghostty <code>EmbeddedTerminal</code> (10M scrollback) onto an alpha <code>Buffer</code>. <code>FrameBufferRenderable</code> exposes direct cell drawing; <code>CustomRenderable</code> takes <code>onPaint(Painter)</code> + <code>onMeasure</code>.']])}
+['Surfaces &amp; Custom','<code>ImageRenderable</code>, <code>TerminalRenderable</code>, <code>FrameBufferRenderable</code>, <code>AsciiFontRenderable</code>, <code>CustomRenderable</code>','<code>ImageRenderable</code> decodes PNG/JPEG/WebP/GIF for Kitty/Sixel/half-blocks. <code>TerminalRenderable</code> composes a Ghostty <code>EmbeddedTerminal</code> (10M scrollback) onto an alpha <code>Buffer</code>. <code>FrameBufferRenderable</code> exposes direct cell drawing; <code>AsciiFontRenderable</code> draws banner text in an <code>AsciiFont</code> (<code>TINY</code>, <code>BLOCK</code>, <code>SHADE</code>, <code>SLICK</code>, <code>HUGE</code>, <code>GRID</code>, <code>PALLET</code>, or your own via <code>AsciiFont.of(...)</code>); <code>CustomRenderable</code> takes <code>onPaint(Painter)</code> + <code>onMeasure</code>.']])}
 ${callout('ImageRenderable ownership rule','Loading via <code>loadFile</code>, <code>loadBytes</code>, or <code>loadRgba</code> transfers ownership of the native <code>ImageResource</code> to <code>ImageRenderable</code> (closed automatically on replace or destroy). Passing an external <code>image(ImageResource)</code> leaves disposal to the caller.')}
-<p>Surface-backed renderables (<code>ImageRenderable</code>, <code>TerminalRenderable</code>, <code>FrameBufferRenderable</code>) manage their own native buffers and tear them down inside <code>onDestroy()</code>. Across the custom-painted renderables (<code>SelectRenderable</code>, <code>TabSelectRenderable</code>, <code>TableRenderable</code>, <code>LineNumberRenderable</code>, <code>DiffRenderable</code>, and <code>CustomRenderable</code>), shared package-private helpers keep layout and navigation consistent: <code>Cells</code> provides display-width measurement, ellipsis truncation (<code>…</code>), and <code>LEFT</code>/<code>CENTER</code>/<code>RIGHT</code> padding, while <code>RenderableKeys</code> centralizes plain-key checks, <code>j</code>/<code>k</code>/arrow/Page/Home/End line scrolling, and 3-row wheel scrolling.</p>`,
-'opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/Renderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/ScrollBoxRenderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/EditorCore.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/CodeRenderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/MarkdownRenderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/TerminalRenderable.java',
+<p>Surface-backed renderables (<code>ImageRenderable</code>, <code>TerminalRenderable</code>, <code>FrameBufferRenderable</code>) manage their own native buffers and tear them down inside <code>onDestroy()</code>. Across the custom-painted renderables (<code>SelectRenderable</code>, <code>TabSelectRenderable</code>, <code>TableRenderable</code>, <code>LineNumberRenderable</code>, <code>DiffRenderable</code>, <code>AsciiFontRenderable</code>, and <code>CustomRenderable</code>), shared package-private helpers keep layout and navigation consistent: <code>Cells</code> provides display-width measurement, ellipsis truncation (<code>…</code>), and <code>LEFT</code>/<code>CENTER</code>/<code>RIGHT</code> padding, while <code>RenderableKeys</code> centralizes plain-key checks, <code>j</code>/<code>k</code>/arrow/Page/Home/End line scrolling, and 3-row wheel scrolling.</p>`,
+'opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/Renderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/ScrollBoxRenderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/EditorCore.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/CodeRenderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/MarkdownRenderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/TerminalRenderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/AsciiFontRenderable.java opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/AsciiFont.java',
 ()=>mount('10 / Renderable anatomy','Core renderable families',['Containers','Editors','Lists & Table','Code / Diff / MD','Surfaces'],'',
 check('hooks','Show registered Hooks & ownership',true),
 'Inspect each Core renderable family to see its rendered cells, NodeKind, native resources, and lifecycle hooks.',i=>{
@@ -1641,10 +1643,10 @@ check('hooks','Show registered Hooks & ownership',true),
   {mock:' 1 │ @Test                       \n 2 │ void rendersDiff() {        \n 3 │+  assertTrue(ok);           \n 4 │-  assertFalse(ok);          \n 5 │ }                           ',
    kind:'BOX / TEXT_VIEW / CUSTOM',res:'TextBuffer, TextView, SyntaxStyle, MarkdownDoc',hooks:'RENDER_SELF (LineNumber/Diff)',note:'CodeRenderable and MarkdownRenderable close all owned native TextBuffer/TextView/SyntaxStyle/MarkdownDoc handles inside onDestroy().'},
   {mock:'╭─ TerminalRenderable (PTY) ────╮\n│ $ ls -la                      │\n│ drwxr-xr-x  opentui4j-sys/    │\n│ drwxr-xr-x  opentui4j/        │\n╰───────────────────────────────╯',
-   kind:'IMAGE / CUSTOM',res:'ImageResource / EmbeddedTerminal + Buffer',hooks:'Hooks.RESIZE (auto-resize)',note:'TerminalRenderable and FrameBufferRenderable attach an offscreen Buffer via node.setSurface(buffer) and resize it in handleResize().'}
+   kind:'IMAGE / CUSTOM',res:'ImageResource / EmbeddedTerminal + Buffer',hooks:'Hooks.RESIZE / RENDER_SELF',note:'TerminalRenderable and FrameBufferRenderable attach an offscreen Buffer via node.setSurface(buffer) and resize it in handleResize(); AsciiFontRenderable and CustomRenderable paint directly via Painter in handlePaint().'}
  ][i];
  $('.visual').innerHTML=`<div class="term-box" tabindex="0" role="region" aria-label="Renderable terminal preview">${esc(data.mock)}</div>`;
- panel(['BoxRenderable · TextRenderable · ScrollBoxRenderable','InputRenderable · TextareaRenderable','SelectRenderable · TabSelectRenderable · TableRenderable · SliderRenderable','LineNumberRenderable · CodeRenderable · DiffRenderable · MarkdownRenderable','ImageRenderable · TerminalRenderable · FrameBufferRenderable · CustomRenderable'][i],
+ panel(['BoxRenderable · TextRenderable · ScrollBoxRenderable','InputRenderable · TextareaRenderable','SelectRenderable · TabSelectRenderable · TableRenderable · SliderRenderable','LineNumberRenderable · CodeRenderable · DiffRenderable · MarkdownRenderable','ImageRenderable · TerminalRenderable · FrameBufferRenderable · AsciiFontRenderable · CustomRenderable'][i],
   [['NodeKind',data.kind],['Native handles',data.res],['Frame hooks',hk?data.hooks:'hidden'],['Cleanup','post-order onDestroy()']],data.note);
 }));
 
@@ -1969,30 +1971,24 @@ void standaloneCheckboxAndToggleInsideTabs() {
     assertTrue(toggle.isOn());
 }`)}
 <h2>Standalone GraalVM Native Image binaries (<code>-Pnative</code>)</h2>
-<p>Both <code>opentui4j-sys</code> and <code>opentui4j</code> ship pre-generated GraalVM reachability metadata covering all 73 deduplicated OpenTUI FFM downcall signatures, all 3 upcalls, all 12 POSIX libc downcalls (with <code>captureCallState</code> and <code>firstVariadicArg</code>), <code>sun.misc.Signal</code> reflection/proxy, and <code>--initialize-at-run-time</code> for <code>OpenTuiLibrary</code>, <code>OpenTuiSymbols$Handles</code>, <code>OpenTuiCallbacks</code>, and <code>Posix$Holder</code>. In <code>opentui4j-examples/pom.xml</code>, activating <code>-Pnative</code> copies the host’s <code>libopentui</code> into <code>META-INF/opentui/native/&lt;platform&gt;/</code> during <code>prepare-package</code> so the final native executable extracts it atomically once on first run and boots in ~20–30 ms with zero JDK installed.</p>
-${snippet('opentui4j-examples/pom.xml','Embedding libopentui inside a standalone Native Image',`<profile>
+<p>Both <code>opentui4j-sys</code> and <code>opentui4j</code> ship pre-generated GraalVM reachability metadata covering all 73 deduplicated OpenTUI FFM downcall signatures, all 3 upcalls, all 12 POSIX libc downcalls (with <code>captureCallState</code> and <code>firstVariadicArg</code>), <code>sun.misc.Signal</code> reflection/proxy, and <code>--initialize-at-run-time</code> for <code>OpenTuiLibrary</code>, <code>OpenTuiSymbols$Handles</code>, <code>OpenTuiCallbacks</code>, and <code>Posix$Holder</code>. The host’s <code>libopentui</code> is already on the classpath in its <code>opentui4j-natives</code> JAR, under <code>META-INF/opentui/native/&lt;platform&gt;/</code>, and the <code>opentui4j-sys</code> metadata includes that folder in the image. The <code>-Pnative</code> profile therefore needs no resource-copy step, and the final native executable extracts it atomically once on first run and boots in ~20–30 ms with zero JDK installed.</p>
+${snippet('opentui4j-examples/pom.xml','Standalone Native Image with libopentui embedded from the classpath',`<profile>
     <id>native</id>
     <build><plugins>
         <plugin>
-            <artifactId>maven-resources-plugin</artifactId>
-            <executions><execution>
-                <phase>prepare-package</phase>
-                <configuration>
-                    <outputDirectory>\${project.build.outputDirectory}/META-INF/opentui/native/\${opentui.platform}</outputDirectory>
-                    <resources><resource><directory>\${opentui.lib.dir}</directory></resource></resources>
-                </configuration>
-            </execution></executions>
-        </plugin>
-        <plugin>
             <groupId>org.graalvm.buildtools</groupId>
             <artifactId>native-maven-plugin</artifactId>
+            <executions><execution>
+                <phase>package</phase>
+                <goals><goal>compile-no-fork</goal></goals>
+            </execution></executions>
             <configuration><imageName>\${native.imageName}</imageName><mainClass>\${example.main}</mainClass><fallback>false</fallback></configuration>
         </plugin>
     </plugins></build>
 </profile>`,'xml')}
 <h2>Symptom → first check</h2>
 ${table(['Symptom','First check','Revisit'],[
-['<code>UnsatisfiedLinkError</code> / ABI mismatch','Check <code>-Dopentui.lib.dir</code>, platform dir, and sibling <code>opentui.h</code> SHA-256.',link(2,'FFM ABI')],
+['<code>UnsatisfiedLinkError</code> / ABI mismatch','Check that your platform’s <code>opentui4j-natives</code> JAR is on the classpath (Gradle and musl need an explicit classifier). If you set <code>-Dopentui.lib.dir</code> or <code>OPENTUI_LIB_DIR</code>, check that folder and its <code>opentui.h</code> SHA-256.',link(2,'FFM ABI')],
 ['<code>WrongThreadException</code>','UI code ran on a worker thread; marshal mutations via <code>AppProxy.post()</code> or <code>App.spawn()</code>.',link(3,'Confinement')],
 ['Terminal stuck in raw mode / stray logs','Verify <code>try (App app = ...)</code> teardown and enable <code>AppOptions.withCaptureStderr(true)</code>.',link(4,'POSIX')],
 ['Hotkey not firing or stolen','Trace <code>onKeyPrepend</code> → <code>bubble(focused)</code> → <code>app.onKey</code> → <code>Shortcut</code> normalization.',link(7,'Event loop')],
@@ -2006,10 +2002,10 @@ ${table(['Package','Owns'],[
 ['<code>io.github.zchrysaylor.opentui4j.nativeapi</code>','<code>Context</code>, <code>Session</code>, <code>Node</code>, <code>Draft</code>, <code>Capture</code>, <code>Recorder</code>, <code>Buffer</code>, <code>TextBuffer</code>/<code>EditBuffer</code>, <code>MarkdownDoc</code>, <code>ImageResource</code>, <code>EmbeddedTerminal</code>, <code>ClipboardService</code>'],
 ['<code>io.github.zchrysaylor.opentui4j.{term,input,host,app}</code>','POSIX FFM backend, <code>Terminal</code>, <code>SignalWatcher</code>, <code>StderrCapture</code>, <code>InputParser</code>, <code>Keymap</code>, <code>Host</code>, <code>App</code>, <code>AppProxy</code>, <code>Cx</code>'],
 ['<code>io.github.zchrysaylor.opentui4j.{layout,style,theme,animation,post}</code>','Yoga <code>Length</code>/<code>Rect</code>/<code>LayoutProperty</code>, <code>Color</code>, <code>Attributes</code>, <code>Style</code>, <code>Theme</code>, <code>Easing</code>/<code>Tween</code>/<code>Timeline</code>, <code>ColorMatrix</code>'],
-['<code>io.github.zchrysaylor.opentui4j.{renderable,split,testing}</code>','20+ Core renderables, <code>Painter</code>, <code>SplitFooter</code>/<code>Scrollback</code>, headless <code>TestApp</code>'],
+['<code>io.github.zchrysaylor.opentui4j.{renderable,split,testing}</code>','20+ Core renderables, <code>AsciiFont</code>, <code>Painter</code>, <code>SplitFooter</code>/<code>Scrollback</code>, headless <code>TestApp</code>'],
 ['<code>io.github.zchrysaylor.opentui4j.parts.{.,primitive,theme,recipe}</code>','<code>Store</code>, <code>Cleanups</code>, <code>Pressable</code>, <code>RovingCollection</code>, 16 primitives, <code>ThemeStore</code> + 6 themes, <code>Badge</code> &amp; 16 <code>Recipes</code>']])}
-${callout('Bundled licenses & platform scripts','<code>opentui4j-sys/src/main/resources/META-INF/opentui/</code> bundles all required upstream notices (<code>LICENSE-*</code> for Zig/Yoga/LLVM/Ghostty/FFmpeg/zlib/wuffs/stb/lcms2/gdtoa, <code>FFMPEG-SOURCE.md</code>, <code>PATENTS-LIBWEBP</code>). <code>scripts/fetch-native.sh</code> honors <code>OPENTUI_VERSION</code> and an optional <code>&lt;platform&gt;</code> argument; Maven wrappers include both <code>./mvnw</code> and <code>mvnw.cmd</code>.')}
-${snippet('scripts / mvn','CLI quick reference',`OPENTUI_VERSION=0.9.17 ./scripts/fetch-native.sh [platform]
+${callout('Bundled licenses & platform scripts','<code>opentui4j-sys/src/main/resources/META-INF/opentui/</code> bundles all required upstream notices (<code>LICENSE-*</code> for Zig/Yoga/LLVM/Ghostty/FFmpeg/zlib/wuffs/stb/lcms2/gdtoa, <code>FFMPEG-SOURCE.md</code>, <code>PATENTS-LIBWEBP</code>), and every <code>opentui4j-natives</code> platform JAR carries the same notices. <code>scripts/fetch-native.sh</code> is only needed to build this repo from source; it honors <code>OPENTUI_VERSION</code> and takes an optional <code>&lt;platform&gt;</code> or <code>--all</code>; Maven wrappers include both <code>./mvnw</code> and <code>mvnw.cmd</code>.')}
+${snippet('scripts / mvn','CLI quick reference',`OPENTUI_VERSION=0.9.17 ./scripts/fetch-native.sh [--all | platform]
 ./mvnw test
 ./mvnw -pl opentui4j-examples exec:exec -Dexample.main=io.github.zchrysaylor.opentui4j.examples.TuiPartsExample
 ./mvnw -Pnative -pl opentui4j-examples -am package -DskipTests
@@ -2023,8 +2019,8 @@ check('ex','Use TuiPartsExample',false),
  const mainCls=tui?'io.github.zchrysaylor.opentui4j.examples.TuiPartsExample':'io.github.zchrysaylor.opentui4j.examples.HelloExample';
  const imgName=tui?'opentui4j-tuiparts':'opentui4j-hello';
  const specs=[
-  {cmd:`./mvnw -pl opentui4j-examples exec:exec \\\n  -Dexample.main=${mainCls}`,flags:'--enable-native-access=ALL-UNNAMED\n-Dopentui.lib.dir=native/lib/<plat>',mode:'Interactive TTY',startup:'~350 ms (HotSpot JVM)',init:'Handles & Posix$Holder load lazily',note:'Parent POM activates darwin-arm64/x64, linux-x64/arm64, or windows-x64 (interactive POSIX TTY requires macOS or Linux).'},
-  {cmd:'./mvnw test',flags:'--enable-native-access=ALL-UNNAMED\n(Surefire sets opentui.lib.dir)',mode:'Headless RemoteMode.REMOTE',startup:'In-process JUnit 5',init:'Manual clock @ 1ns · zero TTY',note:'Exercises opentui4j-sys, Core renderables, Split/Concurrency, TuiPartsTest, and ExamplesSmokeTest.'},
+  {cmd:`./mvnw -pl opentui4j-examples exec:exec \\\n  -Dexample.main=${mainCls}`,flags:'--enable-native-access=ALL-UNNAMED',mode:'Interactive TTY',startup:'~350 ms (HotSpot JVM)',init:'Handles & Posix$Holder load lazily',note:'OS-activated profiles select the darwin, linux, or windows native library for x64 or arm64 (interactive POSIX TTY requires macOS or Linux).'},
+  {cmd:'./mvnw test',flags:'--enable-native-access=ALL-UNNAMED',mode:'Headless RemoteMode.REMOTE',startup:'In-process JUnit 5',init:'Manual clock @ 1ns · zero TTY',note:'Exercises opentui4j-sys, Core renderables, Split/Concurrency, TuiPartsTest, and ExamplesSmokeTest.'},
   {cmd:`./mvnw -Pnative -pl opentui4j-examples -am \\\n  package -DskipTests \\\n  -Dexample.main=${mainCls} \\\n  -Dnative.imageName=${imgName}`,flags:'-H:+UnlockExperimentalVMOptions -H:+ForeignAPISupport\n--enable-native-access=ALL-UNNAMED\n--initialize-at-run-time=OpenTuiLibrary,Handles,Callbacks,Posix$Holder',mode:'Single standalone binary',startup:'~20–30 ms (zero JDK)',init:'Extracts embedded libopentui once (O(1) warm)',note:'Bundles 73 OpenTUI + 12 POSIX FFM downcalls, 3 upcalls, and Signal reflection metadata automatically.'},
   {cmd:'bun scripts/generate-abi.mjs \\\n  /path/to/native-abi.generated.ts',flags:'Reads META-INF/opentui/opentui.h for SHA-256',mode:'Codegen',startup:'< 1 s (Bun)',init:'Emits 3 Java files + GraalVM metadata',note:'Keeps OpenTuiConstants, OpenTuiStructs, OpenTuiSymbols, and reachability-metadata.json 100% locked to opentui.h.'}
  ][i];

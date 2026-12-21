@@ -2,8 +2,13 @@ package io.github.zchrysaylor.opentui4j.sys;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.SymbolLookup;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -13,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
  * Loads the OpenTUI native shared library ({@code libopentui.dylib}, {@code libopentui.so},
@@ -29,8 +35,9 @@ import java.util.Locale;
  *       {@code jlink}ed runtime, this is the image or {@code java} launcher's folder)</li>
  *   <li>{@code ./native/lib/<platform>/<library>}, relative to the working directory</li>
  *   <li>{@code ../native/lib/<platform>/<library>}, relative to the working directory (a module of this repo)</li>
- *   <li>Classpath resource {@code META-INF/opentui/native/<platform>/<library>} (a platform JAR), extracted once into
- *       {@code ${java.io.tmpdir}/opentui4j-<sha256 prefix>/<platform>/}</li>
+ *   <li>Classpath resource {@code META-INF/opentui/native/<platform>/<library>} (an {@code opentui4j-natives}
+ *       platform JAR), extracted once into {@code ${java.io.tmpdir}/opentui4j-<sha256 prefix>/<platform>/}. On Linux,
+ *       {@code <platform>-musl} is also searched: first when the process runs on musl libc, otherwise last</li>
  *   <li>System dynamic linker search path ({@code <library>})</li>
  * </ol>
  *
@@ -117,11 +124,15 @@ public final class OpenTuiLibrary {
             }
 
             String libName = sharedLibraryFileName();
-            String resource = NATIVE_RESOURCE_ROOT + "/" + platformDir + "/" + libName;
-            searched.add("classpath:" + resource);
-            Path extracted = extractResource(resource, platformDir, libName);
-            if (extracted != null) {
-                return bind(extracted);
+            Path tempRoot = Path.of(System.getProperty("java.io.tmpdir"));
+            for (String classpathDir : classpathPlatformDirs(platformDir, isMuslLibc())) {
+                String resource = nativeResource(classpathDir, libName);
+                searched.add("classpath:" + resource);
+                Path extracted = extractResource(
+                    OpenTuiLibrary.class.getClassLoader(), classpathDir, libName, tempRoot);
+                if (extracted != null) {
+                    return bind(extracted);
+                }
             }
 
             // Fallback to OS dynamic loader search path
@@ -133,7 +144,9 @@ public final class OpenTuiLibrary {
             } catch (IllegalArgumentException e) {
                 throw new UnsatisfiedLinkError(
                     "Could not load OpenTUI native library (" + libName + "). Searched: " + searched
-                        + ". Set OPENTUI_LIB_DIR or -Dopentui.lib.dir=<dir>, or run ./scripts/fetch-native.sh."
+                        + ". Add the io.github.zchrysaylor:opentui4j-natives dependency with your platform's classifier"
+                        + " (e.g. " + platformDir + "), set OPENTUI_LIB_DIR or -Dopentui.lib.dir=<dir>, or run"
+                        + " ./scripts/fetch-native.sh."
                 );
             }
         }
@@ -238,31 +251,67 @@ public final class OpenTuiLibrary {
 
     // ---- classpath extraction ----------------------------------------------------------------------------------------
 
+    /** The classpath resource of a platform's native library. */
+    static String nativeResource(String platformDir, String libName) {
+        return NATIVE_RESOURCE_ROOT + "/" + platformDir + "/" + libName;
+    }
+
     /**
-     * Extracts a classpath native library into a version-addressed temp folder, atomically, and returns its path, or
-     * {@code null} when the classpath has no such resource. On warm runs, an already-extracted file is reused in O(1)
-     * without reading or re-hashing the embedded library bytes.
+     * The platform folders to search on the classpath, in order. Linux has a glibc and a musl build; the one matching
+     * the running libc comes first.
      */
-    private static Path extractResource(String resource, String platformDir, String libName) {
-        ClassLoader loader = OpenTuiLibrary.class.getClassLoader();
+    static List<String> classpathPlatformDirs(String platformDir, boolean musl) {
+        if (!platformDir.startsWith("linux-")) {
+            return List.of(platformDir);
+        }
+        String muslDir = platformDir + "-musl";
+        return musl ? List.of(muslDir, platformDir) : List.of(platformDir, muslDir);
+    }
+
+    /**
+     * Whether this process runs on musl libc. The mapped loader is authoritative, since a glibc distribution can have
+     * musl installed beside it; {@code /lib/ld-musl-*} is the fallback when the mappings are unreadable.
+     */
+    private static boolean isMuslLibc() {
+        if (!osFamily().equals("linux")) {
+            return false;
+        }
+        try (Stream<String> maps = Files.lines(Path.of("/proc/self/maps"), StandardCharsets.ISO_8859_1)) {
+            return maps.anyMatch(line -> line.contains("/ld-musl-"));
+        } catch (IOException | UncheckedIOException unreadable) {
+            try (DirectoryStream<Path> loaders = Files.newDirectoryStream(Path.of("/lib"), "ld-musl-*.so*")) {
+                return loaders.iterator().hasNext();
+            } catch (IOException | DirectoryIteratorException absent) {
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Extracts a classpath native library into a content-addressed folder under {@code tempRoot} and returns its path,
+     * or {@code null} when the classpath has no such resource. On warm runs, an already-extracted file is reused in
+     * O(1) without reading or re-hashing the embedded library bytes.
+     */
+    static Path extractResource(ClassLoader loader, String platformDir, String libName, Path tempRoot) {
+        String resource = nativeResource(platformDir, libName);
         if (loader.getResource(resource) == null) {
             return null;
         }
-        String key = bundledHeaderSha256().substring(0, 16);
-        Path dir = Path.of(System.getProperty("java.io.tmpdir"), "opentui4j-" + key, platformDir);
-        Path target = dir.resolve(libName);
+        Path target = tempRoot.resolve("opentui4j-" + cacheKey(loader, resource), platformDir, libName);
         try {
-            if (Files.isRegularFile(target) && Files.size(target) > 0) {
+            if (isExtracted(target)) {
                 return target;
             }
-            Files.createDirectories(dir);
-            Path temp = Files.createTempFile(dir, libName, ".tmp");
-            try (InputStream in = loader.getResourceAsStream(resource)) {
-                if (in == null) {
-                    throw new IOException("resource disappeared from the classpath");
+            Files.createDirectories(target.getParent());
+            Path temp = Files.createTempFile(target.getParent(), libName, ".tmp");
+            try {
+                try (InputStream in = loader.getResourceAsStream(resource)) {
+                    if (in == null) {
+                        throw new IOException("resource disappeared from the classpath");
+                    }
+                    Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
                 }
-                Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
-                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                moveIntoPlace(temp, target);
             } finally {
                 Files.deleteIfExists(temp);
             }
@@ -270,5 +319,43 @@ public final class OpenTuiLibrary {
         } catch (IOException error) {
             throw linkError("cannot extract " + resource + " to " + target + ": " + error.getMessage());
         }
+    }
+
+    /**
+     * The first 16 hex digits of the library's SHA-256, from its {@code .sha256} companion resource, so that a changed
+     * binary is never served from an old cache. Falls back to the header's hash when there is no valid companion.
+     */
+    static String cacheKey(ClassLoader loader, String resource) {
+        try (InputStream in = loader.getResourceAsStream(resource + ".sha256")) {
+            if (in != null) {
+                String hash = new String(in.readAllBytes(), StandardCharsets.US_ASCII).trim().toLowerCase(Locale.ROOT);
+                if (hash.matches("[0-9a-f]{16,}")) {
+                    return hash.substring(0, 16);
+                }
+            }
+        } catch (IOException unreadable) {
+            // Fall through to the header's hash
+        }
+        return bundledHeaderSha256().substring(0, 16);
+    }
+
+    /** Moves {@code temp} to {@code target}, accepting a target that a concurrent first run put there instead. */
+    private static void moveIntoPlace(Path temp, Path target) throws IOException {
+        try {
+            try {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException error) {
+            // Windows refuses to replace a library that another process has already loaded
+            if (!isExtracted(target)) {
+                throw error;
+            }
+        }
+    }
+
+    private static boolean isExtracted(Path target) throws IOException {
+        return Files.isRegularFile(target) && Files.size(target) > 0;
     }
 }

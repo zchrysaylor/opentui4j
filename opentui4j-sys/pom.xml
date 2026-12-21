@@ -7,10 +7,128 @@
     <parent>
         <groupId>io.github.zchrysaylor</groupId>
         <artifactId>opentui4j-parent</artifactId>
-        <version>0.1.0</version>
+        <version>0.2.0</version>
     </parent>
 
     <artifactId>opentui4j-sys</artifactId>
     <name>opentui4j-sys</name>
     <description>Raw Java 27 FFM bindings for OpenTUI's checked C ABI (opentui.h).</description>
+
+    <!--
+      Bring in the host platform's native library with no consumer configuration. The classifiers are literal, not a
+      property, so that build tools that ignore OS-activated profiles (Gradle) and other platforms still resolve this
+      POM; those declare the opentui4j-natives classifier themselves, as do musl Linux distributions.
+    -->
+    <profiles>
+        <profile>
+            <id>native-darwin-arm64</id>
+            <activation>
+                <os>
+                    <family>mac</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>io.github.zchrysaylor</groupId>
+                    <artifactId>opentui4j-natives</artifactId>
+                    <version>${project.version}</version>
+                    <classifier>darwin-arm64</classifier>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>native-darwin-x64</id>
+            <activation>
+                <os>
+                    <family>mac</family>
+                    <arch>x86_64</arch>
+                </os>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>io.github.zchrysaylor</groupId>
+                    <artifactId>opentui4j-natives</artifactId>
+                    <version>${project.version}</version>
+                    <classifier>darwin-x64</classifier>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>native-linux-x64</id>
+            <activation>
+                <os>
+                    <family>unix</family>
+                    <name>linux</name>
+                    <arch>amd64</arch>
+                </os>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>io.github.zchrysaylor</groupId>
+                    <artifactId>opentui4j-natives</artifactId>
+                    <version>${project.version}</version>
+                    <classifier>linux-x64</classifier>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>native-linux-arm64</id>
+            <activation>
+                <os>
+                    <family>unix</family>
+                    <name>linux</name>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>io.github.zchrysaylor</groupId>
+                    <artifactId>opentui4j-natives</artifactId>
+                    <version>${project.version}</version>
+                    <classifier>linux-arm64</classifier>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>native-windows-x64</id>
+            <activation>
+                <os>
+                    <family>windows</family>
+                    <arch>amd64</arch>
+                </os>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>io.github.zchrysaylor</groupId>
+                    <artifactId>opentui4j-natives</artifactId>
+                    <version>${project.version}</version>
+                    <classifier>windows-x64</classifier>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>native-windows-arm64</id>
+            <activation>
+                <os>
+                    <family>windows</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>io.github.zchrysaylor</groupId>
+                    <artifactId>opentui4j-natives</artifactId>
+                    <version>${project.version}</version>
+                    <classifier>windows-arm64</classifier>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
 </project>

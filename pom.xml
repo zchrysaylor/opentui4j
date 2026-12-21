@@ -6,7 +6,7 @@
 
     <groupId>io.github.zchrysaylor</groupId>
     <artifactId>opentui4j-parent</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <packaging>pom</packaging>
 
     <name>opentui4j-parent</name>
@@ -35,6 +35,7 @@
     </scm>
 
     <modules>
+        <module>opentui4j-natives</module>
         <module>opentui4j-sys</module>
         <module>opentui4j</module>
         <module>opentui4j-parts</module>
@@ -48,7 +49,6 @@
         <junit.version>5.12.2</junit.version>
         <graalvm.native.plugin.version>1.1.21</graalvm.native.plugin.version>
         <opentui.platform>darwin-arm64</opentui.platform>
-        <opentui.lib.dir>${maven.multiModuleProjectDirectory}/native/lib/${opentui.platform}</opentui.lib.dir>
         <central.skipPublishing>false</central.skipPublishing>
         <central.skipUpload>false</central.skipUpload>
     </properties>
@@ -114,6 +114,18 @@
             </activation>
             <properties>
                 <opentui.platform>windows-x64</opentui.platform>
+            </properties>
+        </profile>
+        <profile>
+            <id>windows-arm64</id>
+            <activation>
+                <os>
+                    <family>windows</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <opentui.platform>windows-arm64</opentui.platform>
             </properties>
         </profile>
         <profile>
@@ -192,6 +204,11 @@
         <dependencies>
             <dependency>
                 <groupId>io.github.zchrysaylor</groupId>
+                <artifactId>opentui4j-natives</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.zchrysaylor</groupId>
                 <artifactId>opentui4j-sys</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -242,9 +259,6 @@
                     <version>3.5.3</version>
                     <configuration>
                         <argLine>--enable-native-access=ALL-UNNAMED</argLine>
-                        <systemPropertyVariables>
-                            <opentui.lib.dir>${opentui.lib.dir}</opentui.lib.dir>
-                        </systemPropertyVariables>
                     </configuration>
                 </plugin>
                 <plugin>

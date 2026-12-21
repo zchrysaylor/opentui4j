@@ -1,0 +1,21 @@
+opentui4j-natives
+Copyright (c) 2026 Zachary Alan Saylor
+
+opentui4j is an independent Java project and is not affiliated with or endorsed
+by OpenTUI (Anomaly).
+
+The platform classifier JARs of this artifact redistribute the unmodified
+libopentui shared library from the official OpenTUI native releases:
+
+  Source:  https://github.com/anomalyco/opentui
+  License: MIT License, Copyright (c) 2025 opentui
+
+libopentui statically links third-party components under their own licenses,
+including a decode-only build of FFmpeg under LGPL-2.1-or-later, Yoga, Zig,
+LLVM, zlib, libwebp, wuffs, lcms2, stb, Ghostty, gdtoa, and mingw-w64.
+
+Each classifier JAR carries the full upstream notices in META-INF/opentui/
+(LICENSE*, AUTHORS-*, PATENTS-*). The FFmpeg license is
+META-INF/opentui/LICENSE-FFMPEG; META-INF/opentui/FFMPEG-SOURCE.md gives the
+FFmpeg source location, its checksum, and how to rebuild and relink libopentui
+with a modified FFmpeg.

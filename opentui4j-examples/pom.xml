@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.github.zchrysaylor</groupId>
         <artifactId>opentui4j-parent</artifactId>
-        <version>0.1.0</version>
+        <version>0.2.0</version>
     </parent>
 
     <artifactId>opentui4j-examples</artifactId>
@@ -41,7 +41,6 @@
                     <executable>java</executable>
                     <arguments>
                         <argument>--enable-native-access=ALL-UNNAMED</argument>
-                        <argument>-Dopentui.lib.dir=${opentui.lib.dir}</argument>
                         <argument>-classpath</argument>
                         <classpath/>
                         <argument>${example.main}</argument>
@@ -56,33 +55,6 @@
             <id>native</id>
             <build>
                 <plugins>
-                    <!-- Embed the host platform's native shared library so the GraalVM binary is a single standalone file -->
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-resources-plugin</artifactId>
-                        <executions>
-                            <execution>
-                                <id>bundle-opentui-native</id>
-                                <phase>prepare-package</phase>
-                                <goals>
-                                    <goal>copy-resources</goal>
-                                </goals>
-                                <configuration>
-                                    <outputDirectory>${project.build.outputDirectory}/META-INF/opentui/native/${opentui.platform}</outputDirectory>
-                                    <resources>
-                                        <resource>
-                                            <directory>${opentui.lib.dir}</directory>
-                                            <includes>
-                                                <include>libopentui.dylib</include>
-                                                <include>libopentui.so</include>
-                                                <include>opentui.dll</include>
-                                            </includes>
-                                        </resource>
-                                    </resources>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
                     <plugin>
                         <groupId>org.graalvm.buildtools</groupId>
                         <artifactId>native-maven-plugin</artifactId>

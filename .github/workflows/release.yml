@@ -25,11 +25,11 @@ jobs:
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           gpg-passphrase: MAVEN_GPG_PASSPHRASE
 
-      - name: Fetch OpenTUI native library
-        run: ./scripts/fetch-native.sh linux-x64
+      - name: Fetch OpenTUI native libraries
+        run: ./scripts/fetch-native.sh --all
 
       - name: Build, test, sign, and publish to Maven Central
-        run: ./mvnw -Prelease -B clean deploy
+        run: ./mvnw -Prelease,all-natives -B clean deploy
         env:
           MAVEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}

@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.zchrysaylor</groupId>
+        <artifactId>opentui4j-parent</artifactId>
+        <version>0.2.0</version>
+    </parent>
+
+    <artifactId>opentui4j-natives</artifactId>
+    <packaging>jar</packaging>
+    <name>opentui4j-natives</name>
+    <description>Prebuilt OpenTUI native shared libraries, one classifier JAR per platform.</description>
+
+    <!-- libopentui itself is MIT, but it bundles a decode-only LGPL FFmpeg -->
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/licenses/MIT</url>
+        </license>
+        <license>
+            <name>GNU Lesser General Public License v2.1 or later</name>
+            <url>https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html</url>
+        </license>
+    </licenses>
+
+    <properties>
+        <native.stage.dir>${project.build.directory}/natives</native.stage.dir>
+        <native.stage.target>stage-host</native.stage.target>
+    </properties>
+
+    <!--
+      By default only the host platform's JAR is built; -Pall-natives builds every platform's. The JARs are attached in
+      process-classes, not package, so that a reactor `mvn test` already resolves them for opentui4j-sys.
+    -->
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.2.0</version>
+                <executions>
+                    <execution>
+                        <id>stage-natives</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <property name="stage.script" location="${project.basedir}/src/build/stage-native.xml"/>
+                                <property name="native.lib.dir" location="${maven.multiModuleProjectDirectory}/native/lib"/>
+                                <property name="stage.dir" location="${native.stage.dir}"/>
+                                <property name="legal.dir" location="${project.basedir}/src/main/resources/META-INF"/>
+                                <property name="notices.dir" location="${project.basedir}/../opentui4j-sys/src/main/resources/META-INF/opentui"/>
+                                <property name="host.platform" value="${opentui.platform}"/>
+                                <ant antfile="${stage.script}" target="${native.stage.target}"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.5.1</version>
+                <configuration>
+                    <archive>
+                        <addMavenDescriptor>false</addMavenDescriptor>
+                    </archive>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>jar-host</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>jar</goal>
+                        </goals>
+                        <configuration>
+                            <classifier>${opentui.platform}</classifier>
+                            <classesDirectory>${native.stage.dir}/${opentui.platform}</classesDirectory>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <profile>
+            <id>all-natives</id>
+            <properties>
+                <native.stage.target>stage-all</native.stage.target>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <executions>
+                            <!-- The host platform is one of the executions below -->
+                            <execution>
+                                <id>jar-host</id>
+                                <phase>none</phase>
+                            </execution>
+                            <execution>
+                                <id>jar-darwin-arm64</id>
+                                <phase>process-classes</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>darwin-arm64</classifier>
+                                    <classesDirectory>${native.stage.dir}/darwin-arm64</classesDirectory>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>jar-darwin-x64</id>
+                                <phase>process-classes</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>darwin-x64</classifier>
+                                    <classesDirectory>${native.stage.dir}/darwin-x64</classesDirectory>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>jar-linux-x64</id>
+                                <phase>process-classes</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>linux-x64</classifier>
+                                    <classesDirectory>${native.stage.dir}/linux-x64</classesDirectory>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>jar-linux-arm64</id>
+                                <phase>process-classes</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>linux-arm64</classifier>
+                                    <classesDirectory>${native.stage.dir}/linux-arm64</classesDirectory>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>jar-linux-x64-musl</id>
+                                <phase>process-classes</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>linux-x64-musl</classifier>
+                                    <classesDirectory>${native.stage.dir}/linux-x64-musl</classesDirectory>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>jar-linux-arm64-musl</id>
+                                <phase>process-classes</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>linux-arm64-musl</classifier>
+                                    <classesDirectory>${native.stage.dir}/linux-arm64-musl</classesDirectory>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>jar-windows-x64</id>
+                                <phase>process-classes</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>windows-x64</classifier>
+                                    <classesDirectory>${native.stage.dir}/windows-x64</classesDirectory>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>jar-windows-arm64</id>
+                                <phase>process-classes</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>windows-arm64</classifier>
+                                    <classesDirectory>${native.stage.dir}/windows-arm64</classesDirectory>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <!-- javadoc fails on a module without classes; Central accepts a placeholder, here package-info.java -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <phase>none</phase>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>jar-javadoc-placeholder</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                                <configuration>
+                                    <classifier>javadoc</classifier>
+                                    <classesDirectory>${project.basedir}/src/main/java</classesDirectory>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

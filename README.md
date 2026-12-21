@@ -8,8 +8,9 @@ Java 25+ bindings for [OpenTUI](https://github.com/anomalyco/opentui) Core and [
 
 `opentui4j` keeps the vocabulary of `@opentui/core` (TypeScript) and `@tuiparts/core` so you do not have to relearn primitives when moving from TypeScript to Java:
 
-- **`io.github.zchrysaylor.opentui4j.renderable.*` (`opentui4j`)** mirrors `@opentui/core`: `Renderable`, `AbstractBoxRenderable`, `BoxRenderable`, `TextRenderable`, `EditBufferRenderable`, `InputRenderable`, `TextareaRenderable`, `ScrollBoxRenderable`, `SelectRenderable`, `TabSelectRenderable`, `SliderRenderable`, `TableRenderable`, `LineNumberRenderable`, `CodeRenderable`, `DiffRenderable`, `MarkdownRenderable`, `ImageRenderable`, `TerminalRenderable`, `FrameBufferRenderable`, and `CustomRenderable`.
+- **`io.github.zchrysaylor.opentui4j.renderable.*` (`opentui4j`)** mirrors `@opentui/core`: `Renderable`, `AbstractBoxRenderable`, `BoxRenderable`, `TextRenderable`, `AsciiFontRenderable` (with `AsciiFont`), `EditBufferRenderable`, `InputRenderable`, `TextareaRenderable`, `ScrollBoxRenderable`, `SelectRenderable`, `TabSelectRenderable`, `SliderRenderable`, `TableRenderable`, `LineNumberRenderable`, `CodeRenderable`, `DiffRenderable`, `MarkdownRenderable`, `ImageRenderable`, `TerminalRenderable`, `FrameBufferRenderable`, and `CustomRenderable`.
 - **`io.github.zchrysaylor.opentui4j.parts.*` (`opentui4j-parts`)** mirrors `@tuiparts/core`: `PartBox`, `RovingGroupBox`, `Pressable`, `Button`, `Checkbox`, `CheckboxGroup`, `Switch`, `Toggle`, `ToggleGroup`, `Radio`, `RadioGroup`, `Collapsible`, `Accordion`, `Tabs` (`Tabs.Root`, `Tabs.List`, `Tabs.Tab`, `Tabs.Panel`), `Slider`, `NumberField` (`NumberField.Input`), `Dialog` (`Dialog.Portal`, `Dialog.Backdrop`, `Dialog.Popup`), `Input`, `Textarea`, `Badge`, and `Recipes`.
+- **`AsciiFont`** draws large banner text from block and box-drawing characters. It has seven built-in fonts (`TINY`, `BLOCK`, `SHADE`, `SLICK`, `HUGE`, `GRID`, `PALLET`), and `AsciiFont.of(...)` defines your own. Use `AsciiFontRenderable` to place it in a layout, or `AsciiFont.renderTo(...)` to draw into a `Painter` or offscreen `Buffer`.
 - Because core classes use the `*Renderable` suffix while parts use short names (`Input`, `Textarea`, `Slider`), both packages can be imported together without name collisions.
 - Fluent event registration methods (`onKey`, `onMouse`, `onMouseDown`, `onFocus`, `onHover`, `onResize`, `onChange`, `onInput`, `onCommit`, `onSubmit`, `onCursorChange`, `onSelect`, `onScroll`) all return `this` (`SELF`) for chaining, while paired `add*Handler(...)` methods return a `HandlerId` for `removeHandler(HandlerId)`.
 
@@ -17,26 +18,33 @@ Java 25+ bindings for [OpenTUI](https://github.com/anomalyco/opentui) Core and [
 
 | Maven Artifact | Purpose |
 | --- | --- |
+| `io.github.zchrysaylor:opentui4j-natives` | Prebuilt OpenTUI v0.9.17 native libraries, one classifier JAR per platform: `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`, `windows-x64`, `windows-arm64`. In Maven, `opentui4j-sys` selects the JAR for your OS and architecture automatically; [Gradle, musl Linux, and cross-builds](#gradle-musl-linux-and-cross-building) name the classifier explicitly. |
 | `io.github.zchrysaylor:opentui4j-sys` | Raw Java 25+ FFM bindings generated from `opentui.h` (857 constants, 102 verified C struct layouts, 293 downcall symbols, upcall callback stubs, native library loader with `opentui.h` SHA-256 verification + classpath platform-JAR extraction, and third-party license notices). |
-| `io.github.zchrysaylor:opentui4j` | Safe Java Core framework: single-thread-confined `Context`, `Session` (including `drainStdout`), `Node`, `Draft`/`Capture`, `Recorder`, `Buffer`, `EditBuffer`/`EditorView`, `TextBuffer`/`TextView`, `MarkdownDoc`, `ImageResource`, `EmbeddedTerminal`, `ClipboardService`, FFM POSIX terminal backend, `Host`, `SplitFooter`/`Scrollback`, `App` event loop (`onKeyCapture`/`onKeyPrepend`/`onKey`/`onKeyPress`/`onKeyRelease`, `onPastePrepend`/`onPasteCapture`/`onPaste`, `onFocusChange`, `onLayoutChange`, `onThemeModeChange`, `setCursorHidden` & cursor helpers, `requestLive`/`dropLive`, `idle()`, `Cx.target()`), bounded `AppProxy` + virtual-thread `App.spawn(...)`, `Animation`/`Timeline`, `ColorMatrix` post-processing, all Core renderables (`io.github.zchrysaylor.opentui4j.renderable.*`), and headless `TestApp`. |
+| `io.github.zchrysaylor:opentui4j` | Safe Java Core framework: single-thread-confined `Context`, `Session` (including `drainStdout`), `Node`, `Draft`/`Capture`, `Recorder`, `Buffer`, `EditBuffer`/`EditorView`, `TextBuffer`/`TextView`, `MarkdownDoc`, `ImageResource`, `EmbeddedTerminal`, `ClipboardService`, FFM POSIX terminal backend, `Host`, `SplitFooter`/`Scrollback`, `App` event loop (`onKeyCapture`/`onKeyPrepend`/`onKey`/`onKeyPress`/`onKeyRelease`, `onPastePrepend`/`onPasteCapture`/`onPaste`, `onFocusChange`, `onLayoutChange`, `onThemeModeChange`, `setCursorHidden` & cursor helpers, `requestLive`/`dropLive`, `idle()`, `Cx.target()`), bounded `AppProxy` + virtual-thread `App.spawn(...)`, `Animation`/`Timeline`, `ColorMatrix` post-processing, all Core renderables (`io.github.zchrysaylor.opentui4j.renderable.*`), built-in and custom `AsciiFont`s, and headless `TestApp`. |
 | `io.github.zchrysaylor:opentui4j-parts` | Complete Java port of [tuiparts.sh](https://github.com/tuiparts/tuiparts): `PartBox`, `RovingGroupBox`, `Pressable`, `RovingCollection`, `ThemeStore` + 6 built-in themes (`terminal`, `catppuccin`, `cobaltDeep`, `gruvbox`, `rosePine`, `ascii`), all 16 Primitives (`Button`, `Checkbox`, `CheckboxGroup`, `Switch`, `Toggle`, `ToggleGroup`, `Radio`, `RadioGroup`, `Collapsible`, `Accordion`, `Tabs`, `Slider`, `NumberField`, `Dialog`, `Input`, `Textarea`), `Badge`, and all 16 theme-reactive `Recipes`. |
 | `io.github.zchrysaylor:opentui4j-examples` | Runnable interactive CLI examples (`HelloExample`, `ShowcaseExample`, `TuiPartsExample`). |
 
 ## Prerequisites
 
 - **JDK 25+** (e.g. `brew install openjdk` or `brew install graalvm` for Native Image builds)
-- **Apache Maven 3.10+** (or use the included `./mvnw` wrapper)
-- **OpenTUI native library (`v0.9.17`)** for your platform (`libopentui.dylib`, `libopentui.so`, or `opentui.dll`)
+- **Apache Maven 3.10+** to build this repository (or use the included `./mvnw` wrapper)
+
+The OpenTUI native library comes with the Maven artifacts, so there is nothing else to install.
 
 ## Quick Start
 
+These steps build this repository from source. To use the published artifacts in your own project, skip to [Using in Your Java CLI](#using-in-your-java-cli).
+
 ### 1. Fetch the native library
 
+Native binaries are not checked into git, so a fresh checkout needs them before it can build `opentui4j-natives`:
+
 ```bash
-./scripts/fetch-native.sh
+./scripts/fetch-native.sh         # your platform
+./scripts/fetch-native.sh --all   # all 8 platforms
 ```
 
-This downloads `opentui-native-v0.9.17-<platform>.zip` from the official [OpenTUI GitHub Releases](https://github.com/anomalyco/opentui/releases) into `native/lib/<platform>/`. You can also point to any extracted native archive via `OPENTUI_LIB_DIR=/path/to/extracted` or `-Dopentui.lib.dir=/path/to/extracted`.
+This downloads `opentui-native-v0.9.17-<platform>.zip` from the official [OpenTUI GitHub Releases](https://github.com/anomalyco/opentui/releases) into `native/lib/<platform>/`. The build packages your platform's library into its `opentui4j-natives` JAR. After fetching with `--all`, add `-Pall-natives` to a Maven build to package all 8.
 
 ### 2. Build and test
 
@@ -84,7 +92,7 @@ With GraalVM 25+ on your `PATH` (e.g. `export JAVA_HOME=/opt/homebrew/opt/graalv
   -Dnative.imageName=opentui4j-showcase
 ```
 
-The `-Pnative` profile embeds the host platform's `libopentui` inside the executable (`META-INF/opentui/native/<platform>/`) so the resulting binary runs anywhere with zero environment variables and no Java installation. On first run it extracts `libopentui` atomically into a versioned cache directory; subsequent runs reuse it in O(1). You can also ship `libopentui` side-by-side next to the binary (or in `./lib/`) without embedding it.
+`-Pnative` embeds the host platform's `libopentui` in the executable automatically: the library is already on the classpath in the `opentui4j-natives` JAR (`META-INF/opentui/native/<platform>/`), and the bundled metadata includes it in the image, so no resource-copy configuration is needed. The resulting binary runs on that platform with zero environment variables and no Java installation. On first run it extracts `libopentui` atomically into a versioned cache directory; subsequent runs reuse it in O(1). You can also ship `libopentui` side-by-side next to the binary (or in `./lib/`) without embedding it.
 
 ## Using in Your Java CLI
 
@@ -94,20 +102,51 @@ Add `opentui4j` (and optionally `opentui4j-parts`) to your `pom.xml`:
 <dependency>
     <groupId>io.github.zchrysaylor</groupId>
     <artifactId>opentui4j</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 </dependency>
 <dependency>
     <groupId>io.github.zchrysaylor</groupId>
     <artifactId>opentui4j-parts</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 
-Run your JVM with native access enabled and the native library directory configured:
+Maven also brings in the native library for your OS and architecture, so there is nothing to download or configure. Just run your JVM with native access enabled:
 
 ```bash
-java --enable-native-access=ALL-UNNAMED -Dopentui.lib.dir=/path/to/opentui-native -cp ... com.example.MyCli
+java --enable-native-access=ALL-UNNAMED -cp ... com.example.MyCli
 ```
+
+### Gradle, musl Linux, and Cross-Building
+
+`opentui4j-sys` selects the native library with OS-activated Maven profiles. Declare the `opentui4j-natives` classifier yourself when those profiles do not cover your target:
+
+**Gradle** ignores OS-activated profiles, so add the classifier for each platform you run on:
+
+```kotlin
+dependencies {
+    implementation("io.github.zchrysaylor:opentui4j:0.2.0")
+    runtimeOnly("io.github.zchrysaylor:opentui4j-natives:0.2.0:darwin-arm64")
+}
+```
+
+**musl Linux (Alpine)** looks the same as glibc Linux to Maven, so add `linux-x64-musl` or `linux-arm64-musl`:
+
+```xml
+<dependency>
+    <groupId>io.github.zchrysaylor</groupId>
+    <artifactId>opentui4j-natives</artifactId>
+    <version>0.2.0</version>
+    <classifier>linux-x64-musl</classifier>
+    <scope>runtime</scope>
+</dependency>
+```
+
+**Cross-building**, such as packaging on macOS for Linux, needs the target platform's classifier. Several can be on the classpath at once, and the loader picks the right one at runtime, including glibc or musl.
+
+### Using a Different Native Library (Optional)
+
+To load `libopentui` from disk instead of the bundled JAR, set `-Dopentui.lib.dir=/path/to/dir` or `OPENTUI_LIB_DIR=/path/to/dir`. Both take precedence over the classpath. If the directory contains an `opentui.h`, it must match the version these bindings were generated from.
 
 ### Minimal Example (Core)
 
@@ -173,7 +212,7 @@ bun scripts/generate-abi.mjs /path/to/opentui/packages/core/src/native-abi.gener
 
 This project builds on and ports work from:
 
-- **[OpenTUI](https://github.com/anomalyco/opentui)** (`Copyright (c) 2025 opentui`, MIT License) — `opentui4j-sys` binds OpenTUI's C ABI (`opentui.h`) and `opentui4j` provides idiomatic Java Core renderables and runtime APIs matching `@opentui/core`. The OpenTUI native library (`libopentui`) also bundles third-party components (including decode-only FFmpeg under LGPL-2.1-or-later, Yoga, Zig, LLVM, zlib, libwebp, wuffs, lcms2, stb, Ghostty, gdtoa, and mingw-w64); all required upstream notices are bundled in `opentui4j-sys/src/main/resources/META-INF/opentui/` and in the downloaded native archive.
+- **[OpenTUI](https://github.com/anomalyco/opentui)** (`Copyright (c) 2025 opentui`, MIT License) — `opentui4j-sys` binds OpenTUI's C ABI (`opentui.h`) and `opentui4j` provides idiomatic Java Core renderables and runtime APIs matching `@opentui/core`. The OpenTUI native library (`libopentui`) also bundles third-party components (including decode-only FFmpeg under LGPL-2.1-or-later, Yoga, Zig, LLVM, zlib, libwebp, wuffs, lcms2, stb, Ghostty, gdtoa, and mingw-w64); all required upstream notices are bundled under `META-INF/opentui/` in `opentui4j-sys` and in each `opentui4j-natives` platform JAR, which redistributes the unmodified `libopentui`.
 - **[tuiparts.sh](https://tuiparts.sh)** ([github.com/tuiparts/tuiparts](https://github.com/tuiparts/tuiparts), by Matt Simpson, MIT License) — `opentui4j-parts` is a Java port of `@tuiparts/core` primitives, themes, and component recipes.
 - **[OpenMono](https://github.com/anomalyco/openmono)** (SIL Open Font License 1.1) — embedded as the display/code typeface in [`docs/opentui4j.html`](docs/opentui4j.html).
 
