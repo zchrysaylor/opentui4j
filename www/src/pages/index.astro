@@ -235,7 +235,7 @@ const FEATURES: readonly FeatureDemo[] = [
             </ul>
 
             <p class="proof-line">
-              Zero JNI glue, zero JavaScript runtime — prebuilt native JARs for 8 platforms.
+              Yes, some of us still use Java.
             </p>
 
             <div class="divider-wrap">
@@ -272,6 +272,11 @@ const FEATURES: readonly FeatureDemo[] = [
                 <span>
                   MIT license. Built on <a href="https://opentui.com">OpenTUI</a> &amp;{" "}
                   <a href="https://tuiparts.sh">tuiparts.sh</a>.
+                </span>
+              </p>
+              <p class="footer-disclaimer">
+                <span>
+                  <strong>NOT</strong> an official <a href="https://anoma.ly">Anomaly</a> project.
                 </span>
               </p>
             </footer>
@@ -468,8 +473,9 @@ const FEATURES: readonly FeatureDemo[] = [
   .landing-body {
     position: relative;
     min-height: 100svh;
-    padding: 4.25rem var(--page-gutter) 4rem;
-    font: 400 15.5px/1.58 var(--body);
+    padding: 4rem var(--page-gutter);
+    /* Type scale, line height, and list indent match opentui.com. */
+    font: 400 1rem/1.5 var(--body);
     color: var(--copy);
   }
 
@@ -503,7 +509,7 @@ const FEATURES: readonly FeatureDemo[] = [
     position: absolute;
     z-index: -1;
     /* Fixed offset, not 50%, so the mark stays put when a feature preview expands. */
-    top: 3rem;
+    top: 3.5rem;
     left: 0;
     width: 100%;
     height: auto;
@@ -519,7 +525,7 @@ const FEATURES: readonly FeatureDemo[] = [
 
   .landing-h1 :global(.landing-logo) {
     display: block;
-    width: 316px;
+    width: 330px;
     height: auto;
     color: var(--ink);
   }
@@ -554,11 +560,8 @@ const FEATURES: readonly FeatureDemo[] = [
 
   .feature-list {
     margin: 0;
-    padding-inline-start: 1.45rem;
-  }
-
-  .feature-list li + li {
-    margin-top: 0.12rem;
+    /* At this indent every bullet already wraps at rest, so opening a preview never adds a line. */
+    padding-inline-start: 2.5rem;
   }
 
   .feature-trigger {
@@ -753,7 +756,6 @@ const FEATURES: readonly FeatureDemo[] = [
   .landing-footer {
     margin-block-start: 1.5rem;
     color: var(--faint);
-    font-size: 14px;
   }
 
   .landing-footer p {
@@ -764,12 +766,25 @@ const FEATURES: readonly FeatureDemo[] = [
     gap: 0;
   }
 
+  .landing-footer .footer-disclaimer {
+    margin-top: 0.5rem;
+    color: var(--accent);
+    font-size: 0.8125rem;
+    font-style: italic;
+  }
+
+  .footer-disclaimer strong {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
   .footer-theme {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1.05rem;
-    height: 1.05rem;
+    width: 1rem;
+    height: 1rem;
     color: var(--copy);
     padding: 0;
     transition: color .15s ease;
@@ -787,8 +802,8 @@ const FEATURES: readonly FeatureDemo[] = [
   .footer-github {
     display: inline-flex;
     align-items: center;
-    width: 1.05rem;
-    height: 1.05rem;
+    width: 1rem;
+    height: 1rem;
     margin-inline: 1ch;
     color: var(--copy);
     transition: color .15s ease;
@@ -864,7 +879,6 @@ const FEATURES: readonly FeatureDemo[] = [
 
     .landing-body {
       padding: 1.75rem var(--page-gutter) 2.5rem;
-      font-size: 14.5px;
     }
 
     .landing-page :global(.landing-engraving) {
@@ -872,11 +886,11 @@ const FEATURES: readonly FeatureDemo[] = [
     }
 
     .landing-h1 :global(.landing-logo) {
-      width: 248px;
+      width: 264px;
     }
 
     .feature-list {
-      padding-inline-start: 1.2rem;
+      padding-inline-start: 1.25rem;
     }
   }
 
