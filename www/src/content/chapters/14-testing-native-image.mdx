@@ -1,0 +1,166 @@
+---
+order: 14
+title: "Testing, native image & ref"
+topic: "testing, examples & diagnostics"
+headlineHtml: "<em>TestApp</em>, Native Image &amp; reference"
+leadHtml: "Test every renderable and timer headlessly without a TTY via <code>TestApp</code>, compile standalone 25 ms GraalVM Native Image executables with embedded <code>libopentui</code>, and trace any runtime symptom straight to its owning package."
+labId: "14"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/testing/TestApp.java"
+  - "opentui4j-examples/pom.xml"
+  - "opentui4j-sys/src/main/resources/META-INF/native-image/io.github.zchrysaylor/opentui4j-sys/reachability-metadata.json"
+  - "opentui4j-sys/src/main/resources/META-INF/native-image/io.github.zchrysaylor/opentui4j-sys/native-image.properties"
+  - "opentui4j/src/main/resources/META-INF/native-image/io.github.zchrysaylor/opentui4j/reachability-metadata.json"
+  - "opentui4j/src/main/resources/META-INF/native-image/io.github.zchrysaylor/opentui4j/native-image.properties"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+
+## Headless testing with `TestApp`
+
+Calling `TestApp.create(width, height)` constructs an `App.headless(...)` using `RemoteMode.REMOTE`, synthetic env (`TERM=xterm-256color`, `COLORTERM=truecolor`), no POSIX TTY, and a deterministic manual clock starting at `1 ns`. Pointer and key helpers (`click`, `doubleClick`, `tripleClick`, `drag`, `mouseDrag`, `scroll`, `scrollHorizontal`, `sendKey`) call `ensureFrame()` automatically when dirty so hit tests and handlers always see current Yoga layout; `advanceTime(Duration)` steps chronologically through every intermediate timer deadline; and `screenText()`, `row(y)`, and `render().cell(x, y)` inspect exact resolved graphemes, colors, attributes, and OSC 8 link IDs.
+
+<CodeBlock
+  file="opentui4j-parts/.../TuiPartsTest.java"
+  label="Zero-TTY interactive verification (standaloneCheckboxAndToggleInsideTabs)"
+  code={`@Test
+  void standaloneCheckboxAndToggleInsideTabs() {
+      Recipes ui = new Recipes();
+      Checkbox.Root cb = ui.checkbox(app, "Accept terms", false, null);
+      Toggle toggle = ui.toggle(app, "Bold", false, null);
+      BoxRenderable panel = new BoxRenderable(app).column().children(cb, toggle);
+      Tabs.Root tabs = ui.tabs(app, List.of(new Recipes.TabSection("main", "Main", panel)),
+              "main", Tabs.ActivationMode.AUTOMATIC);
+      t.root().add(tabs);
+      assertTrue(t.screenText().contains("Accept terms"));
+      cb.focus();
+      t.pressKey("space");
+      assertTrue(cb.isChecked());
+      toggle.focus();
+      t.pressKey("space");
+      assertTrue(toggle.isOn());
+  }`}
+/>
+
+## Standalone GraalVM Native Image binaries (`-Pnative`)
+
+Both `opentui4j-sys` and `opentui4j` ship pre-generated GraalVM reachability metadata covering all 73 deduplicated OpenTUI FFM downcall signatures, all 3 upcalls, all 12 POSIX libc downcalls (with `captureCallState` and `firstVariadicArg`), `sun.misc.Signal` reflection/proxy, and `--initialize-at-run-time` for `OpenTuiLibrary`, `OpenTuiSymbols$Handles`, `OpenTuiCallbacks`, and `Posix$Holder`. The host’s `libopentui` is already on the classpath in its `opentui4j-natives` JAR, under `META-INF/opentui/native/<platform>/`, and the `opentui4j-sys` metadata includes that folder in the image. The `-Pnative` profile therefore needs no resource-copy step, and the final native executable extracts it atomically once on first run and boots in ~20–30 ms with zero JDK installed.
+
+<CodeBlock
+  file="opentui4j-examples/pom.xml"
+  label="Standalone Native Image with libopentui embedded from the classpath"
+  lang="xml"
+  code={`<profile>
+      <id>native</id>
+      <build><plugins>
+          <plugin>
+              <groupId>org.graalvm.buildtools</groupId>
+              <artifactId>native-maven-plugin</artifactId>
+              <executions><execution>
+                  <phase>package</phase>
+                  <goals><goal>compile-no-fork</goal></goals>
+              </execution></executions>
+              <configuration><imageName>\${native.imageName}</imageName><mainClass>\${example.main}</mainClass><fallback>false</fallback></configuration>
+          </plugin>
+      </plugins></build>
+  </profile>`}
+/>
+
+## Symptom → first check
+
+<DataTable
+  headers={["Symptom", "First check", "Revisit"]}
+  rows={[
+    [
+      "<code>UnsatisfiedLinkError</code> / ABI mismatch",
+      "Check that your platform’s <code>opentui4j-natives</code> JAR is on the classpath (Gradle and musl need an explicit classifier). If you set <code>-Dopentui.lib.dir</code> or <code>OPENTUI_LIB_DIR</code>, check that folder and its <code>opentui.h</code> SHA-256.",
+      '<a class="srcbtn" href="/chapters/02-generated-ffm-abi">FFM ABI<svg class="ico ico-ref" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 9.5L9.5 2.5M5 2.5h4.5V7"/></svg></a>',
+    ],
+    [
+      "<code>WrongThreadException</code>",
+      "UI code ran on a worker thread; marshal mutations via <code>AppProxy.post()</code> or <code>App.spawn()</code>.",
+      '<a class="srcbtn" href="/chapters/03-confinement-resources">Confinement<svg class="ico ico-ref" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 9.5L9.5 2.5M5 2.5h4.5V7"/></svg></a>',
+    ],
+    [
+      "Terminal stuck in raw mode / stray logs",
+      "Verify <code>try (App app = ...)</code> teardown and enable <code>AppOptions.withCaptureStderr(true)</code>.",
+      '<a class="srcbtn" href="/chapters/04-posix-terminal-signals">POSIX<svg class="ico ico-ref" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 9.5L9.5 2.5M5 2.5h4.5V7"/></svg></a>',
+    ],
+    [
+      "Hotkey not firing or stolen",
+      "Trace <code>onKeyPrepend</code> → <code>bubble(focused)</code> → <code>app.onKey</code> → <code>Shortcut</code> normalization.",
+      '<a class="srcbtn" href="/chapters/07-app-event-loop">Event loop<svg class="ico ico-ref" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 9.5L9.5 2.5M5 2.5h4.5V7"/></svg></a>',
+    ],
+    [
+      "Custom renderable draws blank",
+      "Verify <code>Hooks.RENDER_SELF</code> is registered and coordinates stay inside local <code>Painter</code> scissor.",
+      '<a class="srcbtn" href="/chapters/08-frame-pipeline">Pipeline<svg class="ico ico-ref" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 9.5L9.5 2.5M5 2.5h4.5V7"/></svg></a>',
+    ],
+    [
+      "Split scrollback wipes history",
+      "Confirm <code>withSplitFooter(rows)</code> (forces main screen) and wait for cursor seeding.",
+      '<a class="srcbtn" href="/chapters/11-split-footer-scrollback">Split footer<svg class="ico ico-ref" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 9.5L9.5 2.5M5 2.5h4.5V7"/></svg></a>',
+    ],
+    [
+      "Arrow keys skip or trap focus",
+      "Inspect <code>RovingCollection</code> availability/<code>loopFocus</code> or open <code>DialogCoordinator</code> layers.",
+      '<a class="srcbtn" href="/chapters/12-primitives-roving-focus">Primitives<svg class="ico ico-ref" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 9.5L9.5 2.5M5 2.5h4.5V7"/></svg></a>',
+    ],
+    [
+      "Theme change leaves stale colors",
+      "Subscribe via <code>Recipes</code> / <code>Cleanups</code> instead of caching <code>Tokens</code> once at construction.",
+      '<a class="srcbtn" href="/chapters/13-themestore-recipes">Themes<svg class="ico ico-ref" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 9.5L9.5 2.5M5 2.5h4.5V7"/></svg></a>',
+    ],
+  ]}
+/>
+
+## Complete package map
+
+<DataTable
+  headers={["Package", "Owns"]}
+  rows={[
+    [
+      "<code>io.github.zchrysaylor.opentui4j.sys</code>",
+      "Generated <code>OpenTuiConstants</code>, <code>OpenTuiStructs</code>, <code>OpenTuiSymbols</code>, <code>OpenTuiCallbacks</code>, <code>OpenTuiLibrary</code>",
+    ],
+    [
+      "<code>io.github.zchrysaylor.opentui4j.nativeapi</code>",
+      "<code>Context</code>, <code>Session</code>, <code>Node</code>, <code>Draft</code>, <code>Capture</code>, <code>Recorder</code>, <code>Buffer</code>, <code>TextBuffer</code>/<code>EditBuffer</code>, <code>MarkdownDoc</code>, <code>ImageResource</code>, <code>EmbeddedTerminal</code>, <code>ClipboardService</code>",
+    ],
+    [
+      "<code>io.github.zchrysaylor.opentui4j.{term,input,host,app}</code>",
+      "POSIX FFM backend, <code>Terminal</code>, <code>SignalWatcher</code>, <code>StderrCapture</code>, <code>InputParser</code>, <code>Keymap</code>, <code>Host</code>, <code>App</code>, <code>AppProxy</code>, <code>Cx</code>",
+    ],
+    [
+      "<code>io.github.zchrysaylor.opentui4j.{layout,style,theme,animation,post}</code>",
+      "Yoga <code>Length</code>/<code>Rect</code>/<code>LayoutProperty</code>, <code>Color</code>, <code>Attributes</code>, <code>Style</code>, <code>Theme</code>, <code>Easing</code>/<code>Tween</code>/<code>Timeline</code>, <code>ColorMatrix</code>",
+    ],
+    [
+      "<code>io.github.zchrysaylor.opentui4j.{renderable,split,testing}</code>",
+      "20+ Core renderables, <code>AsciiFont</code>, <code>Painter</code>, <code>SplitFooter</code>/<code>Scrollback</code>, headless <code>TestApp</code>",
+    ],
+    [
+      "<code>io.github.zchrysaylor.opentui4j.parts.{.,primitive,theme,recipe}</code>",
+      "<code>Store</code>, <code>Cleanups</code>, <code>Pressable</code>, <code>RovingCollection</code>, 16 primitives, <code>ThemeStore</code> + 6 themes, <code>Badge</code> &amp; 16 <code>Recipes</code>",
+    ],
+  ]}
+/>
+
+<Callout title="Bundled licenses & platform scripts">
+
+`opentui4j-sys/src/main/resources/META-INF/opentui/` bundles all required upstream notices (`LICENSE-*` for Zig/Yoga/LLVM/Ghostty/FFmpeg/zlib/wuffs/stb/lcms2/gdtoa, `FFMPEG-SOURCE.md`, `PATENTS-LIBWEBP`), and every `opentui4j-natives` platform JAR carries the same notices. `scripts/fetch-native.sh` is only needed to build this repo from source; it honors `OPENTUI_VERSION` and takes an optional `<platform>` or `--all`; Maven wrappers include both `./mvnw` and `mvnw.cmd`.
+
+</Callout>
+
+<CodeBlock
+  file="scripts / mvn"
+  label="CLI quick reference"
+  lang="text"
+  code={`OPENTUI_VERSION=0.9.19 ./scripts/fetch-native.sh [--all | platform]
+  ./mvnw test
+  ./mvnw -pl opentui4j-examples exec:exec -Dexample.main=io.github.zchrysaylor.opentui4j.examples.TuiPartsExample
+  ./mvnw -Pnative -pl opentui4j-examples -am package -DskipTests
+  bun scripts/generate-abi.mjs /path/to/native-abi.generated.ts`}
+/>

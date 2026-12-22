@@ -1,0 +1,95 @@
+---
+order: 3
+title: "Confinement & resources"
+topic: "nativeapi · ownership & handles"
+headlineHtml: "Thread confinement &amp; <em>LIFO</em> cleanup"
+leadHtml: "Native memory stays safe without a garbage-collector finalizer race by combining three strict rules: every <code>Context</code> belongs to one thread, every handle carries a generation counter, and closing a <code>Context</code> destroys its children in reverse creation order."
+labId: "03"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/Status.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/OpenTuiException.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/Context.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/NativeResource.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/MeasureSupport.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/ClipboardService.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+
+## Thread confinement and generation-checked handles
+
+Creating a `Context` via `Context.create(ContextOptions)` first verifies `ot_context_abi_version() == 2`, allocates the native OpenTUI context (default capacity 16,384 objects and 512×512 max render cells), and captures `ownerThread = Thread.currentThread()`. Every `NativeResource`—`Session`, `Node`, `Buffer`, `TextBuffer`, `TextView`, `SyntaxStyle`, `EditBuffer`, `EditorView`, `MarkdownDoc`, `ImageResource`, and `EmbeddedTerminal`—accesses native memory through `ctx()`, which calls `Context.raw()` and throws `WrongThreadException` on any cross-thread call.
+
+Each resource holds a 16-byte `ot_handle` (`NativeHandle(contextId, slot, generation)`) in an auto-managed segment and registers itself in `Context`’s `LinkedHashSet<AutoCloseable> owned`. When `Context.close()` runs, it reverses that list so views close before their underlying buffers (`EditorView` before `EditBuffer`, `TextView` before `TextBuffer`) and nodes close before the session.
+
+<Callout title="ClipboardService is special">
+
+`ClipboardService` implements `AutoCloseable` and registers in `Context.owned`, but is not a `NativeResource` because it has no `ot_handle`. Its `close()` runs `begin_shutdown` and polls up to 2 seconds until retired async handles drain.
+
+</Callout>
+
+<CodeBlock
+  file="opentui4j/.../nativeapi/Context.java"
+  label="Thread guard & LIFO teardown with busy-context retry"
+  lang="java"
+  code={`void checkThread() {
+      Thread current = Thread.currentThread();
+      if (current != ownerThread) {
+          throw new WrongThreadException("OpenTUI Context and its resources must only be used"
+                  + " on their creating UI thread (" + ownerThread.getName() + "), called from "
+                  + current.getName());
+      }
+  }
+
+  @Override
+  public void close() {
+      checkThread();
+      if (closed) return;
+      List<AutoCloseable> owners = new ArrayList<>(owned);
+      Collections.reverse(owners);
+      for (AutoCloseable owner : owners) {
+          try { owner.close(); } catch (Throwable error) { /* log */ }
+      }
+      owned.clear();
+      for (int attempt = 0; attempt < 400; attempt++) {
+          int status = OpenTuiSymbols.ot_context_destroy(pointer);
+          if (status != OpenTuiConstants.OT_CONTEXT_BUSY) {
+              closed = true;
+              Native.cleanup("ot_context_destroy", status);
+              return;
+          }
+          Thread.sleep(5);
+      }
+  }`}
+/>
+
+## Status codes, busy teardown, and measure arenas
+
+All 40 native `OT_*` status codes map cleanly onto the `Status` enum and unchecked `OpenTuiException` (which distinguishes native C errors from Java-side `OpenTuiException.usage(...)` errors). Native destructors pass through `Native.cleanup`, which treats `OT_STALE_HANDLE` as a benign no-op if a parent already tore down a handle. If native clipboard worker threads are still unwinding when `Context.close()` finishes, the loop retries `ot_context_destroy` for up to 2 seconds (400 × 5 ms); if still busy after 400 attempts, it marks the `Context` closed and intentionally leaks the native pointer with a warning on `System.err` rather than freeing memory a live worker might touch.
+
+Custom Yoga measurement callbacks add one subtle lifetime requirement: `Node.setMeasure(callback)` allocates a per-node `Arena.ofShared()` for its upcall stub, registers the new stub with native first, and closes the previous arena only *after* native swaps the pointer. If the Java callback throws during layout, `MeasureSupport.record(error)` parks the exception in a `ThreadLocal<Throwable>` and returns `(0, 0)` to Yoga; the calling `Session.frame`, `paint`, or `measureLayout` rethrows it immediately once control exits native code.
+
+<CodeBlock
+  file="opentui4j/.../nativeapi/Node.java & MeasureSupport.java"
+  label="Safe upcall swap & deferred exception capture"
+  lang="java"
+  code={`// Node.setMeasure: register new stub before closing old arena
+  Arena arena = Arena.ofShared();
+  MemorySegment stub = OpenTuiCallbacks.sceneMeasureStub((..., out) -> {
+      float w = 0, hgt = 0;
+      try {
+          var size = callback.measure(width, Mode.fromRaw(widthMode), height, Mode.fromRaw(heightMode));
+          if (size != null) { w = size.width(); hgt = size.height(); }
+      } catch (Throwable error) {
+          MeasureSupport.record(error);
+      }
+      out.set(Native.F32, 0, w);
+      out.set(Native.F32, 4, hgt);
+  }, arena);
+  OpenTuiException.check("ot_scene_set_measure", OpenTuiSymbols.ot_scene_set_measure(ctx(), h(), stub));
+  closeMeasureArena();
+  measureArena = arena;`}
+/>
+
+`Context` also exposes two lightweight utility helpers: `drainDiagnostics()` pulls native log entries in batches of 8 into `Diagnostic(level, message, truncated)`, while `textWidth(text, widthMethod)` takes a fast Java ASCII loop for printable `0x20..0x7e` strings and falls back to an ephemeral native `ot_unicode` handle for emoji, CJK, and combining sequences.

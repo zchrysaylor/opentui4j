@@ -1,0 +1,99 @@
+---
+order: 12
+title: "Primitives & roving focus"
+topic: "opentui4j-parts · headless controls"
+headlineHtml: "Headless <em>primitives</em> &amp; roving focus"
+leadHtml: "<code>opentui4j-parts</code> separates interaction semantics from visual styling: immutable <code>Store&lt;S&gt;</code> snapshots, unified keyboard/pointer <code>Pressable</code>, roving single-tab-stop collections, and a stacked modal <code>DialogCoordinator</code> work identically regardless of theme."
+labId: "12"
+refs:
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/Store.java"
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/Pressable.java"
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/RovingCollection.java"
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/primitive/Dialog.java"
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/primitive/NumberField.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+
+## Stores, LIFO cleanups, and semantic `Pressable`
+
+Every primitive pairs a framework-neutral `Store<S>` (holding an immutable state record, supporting both controlled and uncontrolled usage, guarding updates with `Object.equals`, and wrapping each listener so duplicate method references receive independent unsubscribe handles) with compound unstyled widget shells backed by `Cleanups` (idempotent LIFO disposers run automatically on `onDestroy()`).
+
+<Callout title="Zero styling inside primitives">
+
+Primitives never touch colors, borders, or glyphs—they expose `onStateChange(Consumer<State>)` so either your own components or `Recipes` can paint them however you like.
+
+</Callout>
+
+`Pressable<SELF>` unifies activation across keyboard (plain Space/Enter on press/repeat), pointer (primary `DOWN` tracks pressed state; `UP` triggers only when released inside `bounds()`), and imperative `press()`—while disabling automatically clears pressed state, blurs if focused, and swallows non-scroll mouse events. Continuous controls (`Slider`, `NumberField`) use `Decimals` (`BigDecimal`-backed arithmetic) so stepping by `0.1` never drifts to `0.30000000000000004`.
+
+<CodeBlock
+  file="opentui4j-parts/.../RovingCollection.java"
+  label="Single tab-stop reconciliation (grant before revoke)"
+  code={`private void reconcile() {
+      ItemRegistration next = null;
+      if (!disabled && collectionAvailable) {
+          List<ItemRegistration> enabled = orderedItems().stream()
+                  .filter(i -> !i.disabled && i.item.isAvailable()).toList();
+          if (active != null && enabled.contains(active)) next = active;
+          else {
+              ItemRegistration pref = preferredTabStop.apply(enabled);
+              if (pref != null && enabled.contains(pref)) next = pref;
+              else if (tabStop != null && enabled.contains(tabStop)) next = tabStop;
+              else if (!enabled.isEmpty()) next = enabled.getFirst();
+          }
+      }
+      tabStop = next;
+      // Grant the new tab stop BEFORE revoking others so focus never hits a gap.
+      for (ItemRegistration i : List.copyOf(items)) if (i == tabStop) i.applyTabbable(true);
+      for (ItemRegistration i : List.copyOf(items)) if (i != tabStop) i.applyTabbable(false);
+  }`}
+/>
+
+## Roving focus, 16 primitives, and the modal `DialogCoordinator`
+
+<Callout title="Why RovingGroupBox hooks UPDATE">
+
+If an ancestor container is hidden with `visible(false)`, child renderables do not receive a direct visibility setter call. Subscribing to `Hooks.UPDATE` lets `RovingGroupBox` check live `isShown()` on every frame and reconcile the tab stop cleanly.
+
+</Callout>
+
+Composite controls (`CheckboxGroup`, `ToggleGroup`, `RadioGroup`, `Accordion`, `Tabs`) extend `RovingGroupBox`, backed by `RovingCollection`. Exactly **one** enabled item in a group is tabbable at a time—following priority `active → preferredTabStop (e.g. selected radio/tab) → retained tabStop → first enabled`. Arrow keys and Home/End move focus in live rendered tree order, skipping disabled or hidden items, and falling back to the nearest sibling if the focused item disappears.
+
+`Dialog` uses a per-`App` `DialogCoordinator` (in a `WeakHashMap`) to manage stacked modals: each open layer gets `zIndex = 1000 + depth * 10` (`Portal`, `+1 Backdrop`, `+2 Popup`), installs an `app.onKeyPrepend` hook that cancels plain `ESCAPE` on the topmost layer (respecting `preventDefault()` on `DialogOpenChangeDetails`) and traps `Tab`/`Shift+Tab` cyclically inside `Popup.liveTargets()`, dismisses on backdrop click, and restores focus to the opener (or underlying modal) on close.
+
+<DataTable
+  headers={["Primitive(s)", "Behavior Highlights"]}
+  rows={[
+    [
+      "<code>Button</code>, <code>Switch</code>",
+      "<code>Button</code> exposes pointer-pressed state; <code>Switch.Thumb</code> stays mounted and repaints on toggle.",
+    ],
+    [
+      "<code>Checkbox</code> / <code>CheckboxGroup</code>, <code>Toggle</code> / <code>ToggleGroup</code>",
+      "Share <code>BinaryRoot</code>/<code>BinaryStore</code>: work standalone or joined to a roving group (single or multiple selection).",
+    ],
+    [
+      "<code>Radio</code> / <code>RadioGroup</code>",
+      "All 4 arrow keys navigate via <code>anyArrowDirection</code> and select immediately; checked item is preferred tab stop.",
+    ],
+    [
+      "<code>Collapsible</code>, <code>Accordion</code>",
+      "Toggles panel visibility; <code>Accordion</code> adds vertical roving triggers &amp; single/multiple open values.",
+    ],
+    [
+      "<code>Tabs</code>",
+      "<code>AUTOMATIC</code> (select on arrow) or <code>MANUAL</code> (select on press) activation; auto-selects first enabled tab if null.",
+    ],
+    [
+      "<code>Slider</code>, <code>NumberField</code>",
+      "Decimal-safe stepping, <code>readOnly</code> vs <code>disabled</code>, regex draft validation, non-tabbable <code>[-]/[+]</code> buttons, and horizontal <code>ScrubArea</code> dragging.",
+    ],
+    [
+      "<code>Dialog</code>, <code>Input</code>, <code>Textarea</code>",
+      "Stacked z-index modal focus trap &amp; restore; disabled-aware wrappers over Core <code>InputRenderable</code> and <code>TextareaRenderable</code>.",
+    ],
+  ]}
+/>

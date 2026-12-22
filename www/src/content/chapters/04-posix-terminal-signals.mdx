@@ -1,0 +1,116 @@
+---
+order: 4
+title: "POSIX terminal & signals"
+topic: "term · raw mode & libc FFM"
+headlineHtml: "POSIX <em>raw mode</em> &amp; signals"
+leadHtml: "Putting a terminal into raw mode, watching window resizes, and redirecting <code>stderr</code> all happen in pure Java via FFM calls to <code>libc</code>—accounting for macOS and Linux differences down to the exact byte offset of <code>c_lflag</code>."
+labId: "04"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/term/Posix.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/term/Terminal.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/term/SignalWatcher.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/term/StderrCapture.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+
+## Calling `libc` without JNI
+
+Inside `Posix.java`, a lazy `Posix.Holder` binds `isatty`, `ioctl`, `tcgetattr`, `tcsetattr`, `cfmakeraw`, `fcntl`, `read`, `write`, `pipe`, `dup2`, `kill`, `close`, and the platform I/O multiplexer directly from `Linker.nativeLinker().defaultLookup()`. The interactive terminal backend supports **macOS and Linux only** (`Posix.java` throws `UnsupportedOperationException` on Windows, though `opentui4j-sys` and headless `TestApp` still have a `windows-x64` native profile). Every error-returning syscall attaches `Linker.Option.captureCallState("errno")` so thread-local `errno` is read safely without races. Variadic functions (`ioctl`, `fcntl`) additionally attach `Linker.Option.firstVariadicArg(2)`—mandatory on macOS arm64 where variadic arguments pass on the stack.
+
+<DataTable
+  headers={["Detail", "macOS (Darwin)", "Linux", "Why it matters"]}
+  rows={[
+    [
+      "<code>struct termios</code>",
+      "72 bytes (<code>c_lflag</code> u64 @ +24)",
+      "60 bytes (<code>c_lflag</code> u32 @ +12)",
+      "<code>Terminal</code> strips <code>PENDIN</code> from saved <code>c_lflag</code>",
+    ],
+    [
+      "<code>TIOCGWINSZ</code>",
+      "<code>0x40087468</code>",
+      "<code>0x5413</code>",
+      "Queries 8-byte <code>winsize</code> (rows, cols, xpx, ypx)",
+    ],
+    [
+      "Multiplexer",
+      "<code>select()</code> (128B <code>fd_set</code>)",
+      "<code>poll()</code> (8B <code>pollfd</code>)",
+      "macOS <code>poll()</code> fails on TTY character devices",
+    ],
+    [
+      "<code>O_NONBLOCK</code> / <code>EAGAIN</code>",
+      "<code>0x0004</code> / <code>35</code>",
+      "<code>0x0800</code> / <code>11</code>",
+      "Non-blocking stdin reads &amp; stdout backpressure",
+    ],
+    [
+      "<code>F_DUPFD_CLOEXEC</code> / <code>SIGSTOP</code>",
+      "<code>67</code> / <code>17</code>",
+      "<code>1030</code> / <code>19</code>",
+      "<code>StderrCapture</code> dup &amp; Ctrl+Z job control",
+    ],
+  ]}
+/>
+
+<CodeBlock
+  file="opentui4j/.../term/Posix.java"
+  label="Variadic FFM downcalls & Darwin select vs Linux poll"
+  lang="java"
+  code={`Linker.Option errno = Linker.Option.captureCallState("errno");
+  Linker.Option variadic = Linker.Option.firstVariadicArg(2);
+
+  ioctl = handle(linker, libc, "ioctl",
+          FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, ADDRESS), errno, variadic);
+  fcntlSet = handle(linker, libc, "fcntl",
+          FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT), errno, variadic);
+
+  if (platform == Platform.DARWIN) {
+      // macOS poll() does not work on terminal devices; select() does.
+      select = handle(linker, libc, "select",
+              FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS), errno);
+  } else {
+      poll = handle(linker, libc, "poll",
+              FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, JAVA_INT), errno);
+  }`}
+/>
+
+## Raw mode, self-pipe signals, and `stderr` capture
+
+<Callout title="Pre-app theme probe">
+
+When `AppOptions.lightTheme()` is configured, `Terminal.queryThemeMode(250ms)` opens a brief raw terminal before widgets are built, writes `ESC ] 11 ; ? BEL` plus a DA1 sentinel `ESC [ c`, and returns as soon as DA1 completes the round trip.
+
+</Callout>
+
+`Terminal.open()` verifies both stdin and stdout are TTYs, saves original `termios` into a shared `Arena` while stripping `PENDIN` (macOS sets `PENDIN` when leaving canonical mode; saving it would corrupt later restores), installs a JVM shutdown hook for crash-safe restoration, creates a non-blocking `FD_CLOEXEC` wakeup self-pipe, installs `SignalWatcher`, and calls `cfmakeraw` + `O_NONBLOCK`.
+
+<Callout title="Fallback without SIGWINCH">
+
+If the JVM runs with `-Xrs` or without `sun.misc.Signal`, `SignalWatcher` skips unwatchable signals cleanly. Whenever `WINCH` is not installed, `Terminal.poll()` falls back to calling `ioctl(TIOCGWINSZ)` on every wakeup so terminal resizes are still detected.
+
+</Callout>
+
+`SignalWatcher` uses reflection and a dynamic `Proxy` over `sun.misc.Signal` to watch `WINCH`, `INT`, `TERM`, `HUP`, `TSTP`, and `CONT`. Handlers never run app code on the JVM signal thread—they OR a bit into `AtomicInteger pollSignals` and write 1 byte to `wakeWrite`, waking `Terminal.poll()` immediately. Meanwhile, `StderrCapture` duplicates fd 2 via `F_DUPFD_CLOEXEC`, redirects fd 2 onto a blocking pipe via `dup2`, and reads lines on a daemon thread so stray logs or native warnings never tear the alternate screen—replaying up to 1 MiB to real `System.err` after exit.
+
+<CodeBlock
+  file="opentui4j/.../term/Terminal.java"
+  label="Unified poll() over stdin, wake pipe, stdout & signals"
+  lang="java"
+  code={`int[] ready = posix.wait(
+          new int[] {Posix.STDIN, wakeRead, watchWritable ? Posix.STDOUT : -1},
+          new boolean[] {true, true, false},
+          new boolean[] {false, false, watchWritable},
+          timeoutMillis);
+  if ((ready[1] & Posix.POLLIN) != 0) drainWake();
+  int bits = pollSignals.getAndSet(0);
+  boolean terminated = (bits & TERMINATION_BITS) != 0;
+  boolean resized = (bits & ((1 << WINCH.ordinal()) | (1 << CONT.ordinal()))) != 0;
+  if (resized || !signals.watches(SignalKind.WINCH)) {
+      TerminalSize now = querySize();
+      if (!now.equals(lastSize)) { lastSize = now; resized = true; }
+  }`}
+/>

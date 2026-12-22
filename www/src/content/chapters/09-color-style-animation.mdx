@@ -1,0 +1,54 @@
+---
+order: 9
+title: "Color, style, animation & post"
+topic: "style, theme, animation & post"
+headlineHtml: "Colors, <em>timelines</em> &amp; matrices"
+leadHtml: "Colors carry terminal intent alongside RGBA bytes, 32-bit cell attributes pack OSC 8 hyperlink IDs in their upper 24 bits, timelines ride <code>App.onTick</code>, and 4×4 RGBA color matrices post-process frames without a fifth offset column."
+labId: "09"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/style/Color.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/style/Attributes.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/theme/Theme.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/animation/Easing.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/animation/Timeline.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/post/ColorMatrix.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+
+## Wire-encoded colors and 32-bit attribute/link words
+
+An immutable `Color` record `(r, g, b, a, Intent, paletteSlot)` stores four `0..255` byte channels plus whether the color is literal `RGB`, ANSI `INDEXED` (0–255), or terminal `DEFAULT`. For `INDEXED` and `DEFAULT` colors, `(r, g, b, a)` always holds a fallback RGBA snapshot (computed via xterm-256 cube/grayscale tables) so blending, dimming, and color matrices still work cleanly. On the C ABI wire, every color fits in `uint16_t[4]` (8 bytes): `word0 = r | (slot << 8)`, `word1 = g | (intent << 8)`, `word2 = b`, `word3 = a`.
+
+`Attributes` stores 8 style flags (`BOLD`, `DIM`, `ITALIC`, `UNDERLINE`, `BLINK`, `INVERSE`, `HIDDEN`, `STRIKETHROUGH`) in the low byte and packs a 24-bit OSC 8 hyperlink ID into bits 8..31 via `packWithLink(linkId)`. `Style` merges nullable `fg`/`bg`/`link` with OR’d attributes, `Span` pairs text with a `Style`, `BorderStyle` provides 11-codepoint tables (`SINGLE`, `DOUBLE`, `ROUNDED`, `HEAVY`), and Core’s 21-field `Theme` pairs with `ThemeMode.fromBackground` (BT.601 luma `299r + 587g + 114b > 128,000`).
+
+<CodeBlock
+  file="opentui4j/.../style/Color.java & post/ColorMatrix.java"
+  label="uint16_t[4] color packing & 4×4 RGBA matrix math"
+  code={`// Color.java: RGBA bytes in low bytes, palette slot & intent in high bytes
+  public short word0() { return (short) (r | (paletteSlot << 8)); }
+  public short word1() { return (short) (g | (intent.raw() << 8)); }
+  public short word2() { return (short) b; }
+  public short word3() { return (short) a; }
+
+  // ColorMatrix.java: col 3 multiplies input alpha (a=1 => additive offset)
+  for (int ch = 0; ch < 4; ch++) {
+      int base = ch * 4;
+      float transformed = values[base]*in[0] + values[base+1]*in[1]
+                        + values[base+2]*in[2] + values[base+3]*in[3];
+      out[ch] = Color.floatToByte(in[ch] + (transformed - in[ch]) * s);
+  }`}
+/>
+
+## Explicit timelines and 4×4 RGBA post-processing
+
+`Easing` ships 25 built-in curves (linear, quad, cubic, quart, sine, expo, circ, back with overshoot 1.70158, bounce, elastic) wrapped in `Easing.clamped()`, which clamps input `t` to `[0, 1]` while letting `BACK` and `ELASTIC` curves overshoot naturally. `Tween` supports delays, finite or infinite loops (`forever()`), alternating ping-pong playback, and lifecycle hooks; `Timeline` sequences tweens and one-shot callbacks. Rather than hiding a global animation thread, apps drive timelines explicitly inside `app.onTick((cx, tick) -> timeline.update(tick.deltaMs()))`—registering a tick handler automatically keeps `App.needsRender()` true.
+
+<Callout title="Palette intent after filters">
+
+When a `ColorMatrix` transforms an `INDEXED` or `DEFAULT` cell, it multiplies the color’s fallback RGBA snapshot and emits a literal `Intent.RGB` cell so the terminal renders the exact filtered hue.
+
+</Callout>
+
+`ColorMatrix` implements `Filter` (composable via `Filter.andThen`) using a row-major **4×4** float matrix plus `strength` and `Channels` (`FOREGROUND`, `BACKGROUND`, `BOTH`). Because column 3 multiplies normalized input alpha (which is `1.0` for opaque terminal cells), column 3 acts as an additive offset—enabling `INVERT`, `brightness`, `contrast`, and `tint` alongside 15 presets (including Protanopia/Deuteranopia/Tritanopia simulation &amp; compensation, Sepia, Grayscale, Technicolor, Solarization, and Synthwave). Filters run via native `ot_buffer_color_matrix` across the whole frame or over sparse `(x, y, weight)` cell masks; any `Filter` overriding `animated()` to return `true` (or wrapped via `filter.asAnimated()`) keeps `App.needsRender()` active at `maxFps` and receives per-filter `elapsedMs`.

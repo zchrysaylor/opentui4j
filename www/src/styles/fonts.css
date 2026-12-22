@@ -1,0 +1,40 @@
+/*
+ * OpenMono Kinky (https://github.com/anomalyco/openmono).
+ * Copyright 2015-2026 Renzhi Li (Belleve Invis); Copyright 2025 Ahmed Hatem; Copyright 2026 Anomaly.
+ * Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org/).
+ */
+@font-face {
+  font-family: "OpenMono Kinky";
+  src: url("/fonts/openmono-kinky-regular.woff2?v=1") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono Kinky";
+  src: url("/fonts/openmono-kinky-italic.woff2?v=1") format("woff2");
+  font-weight: 400 500;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono Kinky";
+  src: url("/fonts/openmono-kinky-medium.woff2?v=1") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono Kinky";
+  src: url("/fonts/openmono-kinky-bold.woff2?v=1") format("woff2");
+  font-weight: 600 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono Kinky";
+  src: url("/fonts/openmono-kinky-bold-italic.woff2?v=1") format("woff2");
+  font-weight: 600 800;
+  font-style: italic;
+  font-display: swap;
+}

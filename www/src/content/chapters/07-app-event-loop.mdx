@@ -1,0 +1,82 @@
+---
+order: 7
+title: "The App event loop"
+topic: "app · routing, timers & concurrency"
+headlineHtml: "The <em>App</em> event loop"
+leadHtml: "<code>App</code> turns a stream of raw events, timers, clipboard completions, and virtual-thread callbacks into a deterministic single-threaded UI loop—paced to 60 fps and guarded against re-entrancy and unbounded queues."
+labId: "07"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/app/App.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/app/AppProxy.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/app/Cx.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/app/Handlers.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Anatomy of one loop iteration
+
+<Callout title="Why focus events are deferred">
+
+Calling `renderable.focus()` inside a click or key handler immediately updates native `node.setFocus(bool)`, but queues `dispatchFocus(false)` / `dispatchFocus(true)` and `App.onFocusChange` into `deferred` so blur/focus callbacks never nest re-entrantly inside another renderable’s handler or mid-destroy.
+
+</Callout>
+
+<Ladder>
+  <li><strong>Dispatch polled events.</strong> Iterate a snapshot of events from `host.poll`, aborting early on `quit`, `suspendRequested`, or `pendingRelease`. A `dispatchDepth` counter defers focus and scroll notifications until the outer dispatch returns.</li>
+  <li><strong>Drain async queues &amp; timers.</strong> Run up to 4,096 actions from `AppProxy`, poll native `ClipboardService` completions, fire due one-shot and interval timers (clamping real-clock intervals to `now + intervalNs` to prevent catch-up storms), and flush deferred callbacks.</li>
+  <li><strong>Handle lifecycle &amp; render at `maxFps`.</strong> If `needsRender()` (`dirty`, tick handlers, or animated filters) or `host.wantsFrame()` and `1s / maxFps` has elapsed, run `paint()` → `postProcess()` → `host.present()`. A `SKIPPED` outcome restores `dirty = true`.</li>
+  <li><strong>Compute exact sleep deadline.</strong> Take the minimum of the next timer, frame retry (`earliest` if FPS-paced, omitted when `outputBlocked` so the loop sleeps waiting for `POLLOUT`, or `now + 2 ms` if `!canRender()`), and clipboard poll interval (1 ms active / 8 ms draining). Only `proxy.hasPending()` forces `timeoutMillis = 0` before blocking inside `host.poll(timeoutMillis, events)`.</li>
+</Ladder>
+
+## Capture, bubble, hit-testing, and virtual-thread `spawn()`
+
+Keys travel through four explicit stages: `keyCapture` (supporting `onKeyPrepend` newest-first for modal dialogs and `onKeyCapture` FIFO, matching `@opentui/core`’s `keyInput`), upward `bubble(focused)` from the focused renderable to root, global `keyHandlers` (`onKey`, `onKeyPress`, `onKeyRelease`), and finally `defaultKey()` (`Tab`/`Shift+Tab` focus traversal, `Ctrl+C` quit, `Ctrl+Z` suspend) unless stopped or default-prevented. Paste events follow the same capture/bubble pipeline via `onPastePrepend`, `onPasteCapture`, focused renderable bubble, and `onPaste`. Mouse events (`MouseEvent` with `MouseButton` `LEFT/MIDDLE/RIGHT/BACK/FORWARD/NONE` and `Cx.target()`) resolve their target via native `session.hitTest(x, y)`, update hover paths by diffing ancestors (leave innermost-first, enter outermost-first), lock pointer capture from `DOWN` to `UP` (emitting `DRAG_END` / `DROP` on drag release), clear text selections on unprevented clicks outside selectable content, and support multi-renderable `CELL`/`WORD`/`LINE` drag selection with `copyOnSelect`.
+
+Background work runs on Java virtual threads (finalized in JDK 21) via `App.spawn(...)` and marshals results back onto the UI thread through `AppProxy`—a thread-safe wrapper around a bounded `ArrayBlockingQueue` of capacity **1,024**. Direct `proxy.post()` is non-blocking (returns `false` when full so producers never OOM the heap), while `App.spawn()` backs off exponentially with `LockSupport.parkNanos` (50 µs → 10 ms) so spawned task completions are never silently dropped.
+
+<DataTable
+  headers={["AppOptions / App API", "Defaults &amp; Behavior"]}
+  rows={[
+    [
+      "<code>AppOptions</code> defaults",
+      "<code>maxFps=60</code>, <code>exitOnCtrlC=true</code>, <code>suspendOnCtrlZ=true</code>, <code>tabFocus=true</code>, <code>focusOnClick=true</code>, <code>copyOnSelect=true</code>, <code>withCaptureStderr(false)</code>, <code>lightTheme=null</code>, <code>title=null</code>",
+    ],
+    [
+      "Timers &amp; Render Control",
+      "<code>setTimeout</code>, <code>setInterval</code>, <code>cancelTimer</code>, <code>requestLive()</code> / <code>dropLive()</code>, <code>setMaxFps(int)</code>, <code>idle()</code>",
+    ],
+    [
+      "App Hooks &amp; Cursor",
+      "<code>onKeyPrepend</code>/<code>Capture</code>/<code>Press</code>/<code>Release</code>, <code>onPastePrepend</code>/<code>Capture</code>, <code>onFocusChange</code>, <code>onLayoutChange</code>, <code>onThemeModeChange</code>, <code>setCursorHidden</code>, <code>setCursorPosition</code>/<code>Style</code>/<code>Color</code>, <code>onTick</code>, <code>onStderr</code>, <code>addFilter</code>, <code>onSelection</code>, <code>copyToClipboard</code> / <code>readClipboard</code>",
+    ],
+  ]}
+/>
+
+<Callout title="Re-entrancy safe Handlers">
+
+`Handlers<T>.emit()` iterates over `List.copyOf(entries)` while checking each entry’s O(1) `removed` flag. Adding a handler during dispatch takes effect next event; removing a handler takes effect immediately.
+
+</Callout>
+
+<CodeBlock
+  file="opentui4j/.../app/App.java"
+  label="Four-stage key dispatch & default bindings"
+  lang="java"
+  code={`private void dispatchKey(KeyEvent key) {
+      Cx cx = new Cx(this);
+      keyCapture.emit(cx, key);               // 1. Prepend (modals) & capture
+      if (!cx.isStopped()) {
+          bubble(focused, cx, (w, c) -> w.dispatchKey(c, key)); // 2. Target -> root
+      }
+      if (!cx.isStopped()) {
+          keyHandlers.emit(cx, key);          // 3. App-level listeners
+      }
+      if (!cx.isStopped() && !cx.isDefaultPrevented()) {
+          defaultKey(key);                    // 4. Tab focus, Ctrl+C, Ctrl+Z
+      }
+  }`}
+/>

@@ -1,0 +1,95 @@
+---
+order: 6
+title: "Host & session transport"
+topic: "host · lifecycle & backpressure"
+headlineHtml: "Host lifecycle &amp; <em>backpressure</em>"
+leadHtml: "<code>Host</code> bridges the POSIX <code>Terminal</code> and native <code>Session</code>—managing capability detection, non-blocking stdout backpressure, Ctrl+Z job control, external-process terminal release, and stalled-link shutdown."
+labId: "06"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/host/Host.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/host/HostOptions.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/Session.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/Capabilities.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Three output delivery paths and non-blocking backpressure
+
+A native `Session` never writes to stdout behind the host’s back during rendering. Instead, frames queue encoded ANSI bytes inside native memory and `Host.flush()` pumps `session.pump(nowNs, 64)` up to 1,024 steps per turn. When `PumpResult.Kind.OUTPUT_PENDING` fires, `Host` calls `session.drainStdout(256 KiB)`—a zero-upcall, zero-copy direct write to fd 1. If the kernel pipe is full (`written <= 0`), `Host` marks `outputBlocked = true` and instructs `Terminal.poll(true, timeout)` to wait for `POLLOUT` before resuming.
+
+Outside interactive TTYs, `Session` also exposes two alternate drains: upcall-driven `drainOutput(OutputWriter, maxBytes)` and pull-based `copyOutput(byte[])` returning a single-flight `OutputTicket` completed via `completeOutput(ticket, delivered)` (used by headless `TestApp`).
+
+<Callout title="Explicit env forwarding">
+
+`Session.attachRenderer` packs up to 256 env vars (≤ 64 KiB) as length-prefixed UTF-8 pairs into `ot_session_attach_renderer_with_env`. Headless tests pass synthetic `TERM=xterm-256color` / `COLORTERM=truecolor` without mutating process environment.
+
+</Callout>
+
+<Ladder>
+  <li><strong>Startup &amp; capability window.</strong> During `Host.start()` / `newSession()`, `Host` attaches the renderer with 35 forwarded env vars (`TMUX`, `ZELLIJ`, `TERM`, `COLORTERM`, `SSH_*`, etc.) so native code never reads process env directly. `attach()` then opens raw mode, detects multiplexers, runs `setupTerminal` until `TerminalState.ACTIVE`, and opens a 250 ms capability window forwarding DECRPM, Kitty, XTVERSION, and cursor reports to `session.sendCapabilityResponse`.</li>
+  <li><strong>Deferred resize.</strong> When `SIGWINCH` fires, `checkSize()` clamps the new dimensions to `renderCellsMax`. `applyResize()` defers cleanly if native returns `OUTPUT_BUSY`/`FRAME_BUSY` or if `SplitFooter` still has snapshots queued at the old width.</li>
+  <li><strong>Suspend &amp; `releaseTerminal`.</strong> Both Ctrl+Z (`SIGSTOP`) and spawning an interactive child like `$EDITOR` route through `Host.release()`: drain split scrollback, suspend native modes, leave raw mode, flush kernel input, run the task (capturing any task failure), re-enter raw mode, check resize, resume native modes, re-run the Kitty file probe, re-read buffered stdin, reset parser state, and force a full repaint—rethrowing any task error with resume failures attached as suppressed.</li>
+  <li><strong>Progress-guarded shutdown.</strong> `Host.shutdown()` calls `session.closeSession()` and pumps under a `Progress` watchdog (1 s stall window, 10 s cap). On the first stall over a slow SSH link, it calls `session.dropOutput()` to discard queued frames so terminal restoration sequences flush first; on a second stall it calls `session.cancel()` and always restores raw mode in `finally`.</li>
+</Ladder>
+
+Once capability replies arrive, `session.capabilities()` exposes a `Capabilities` record containing 18 `CapabilityFlags` (`KITTY_KEYBOARD`, `KITTY_GRAPHICS`, `RGB`, `ANSI256`, `SGR_PIXELS`, `COLOR_SCHEME_UPDATES`, `EXPLICIT_WIDTH`, `SCALED_TEXT`, `SIXEL`, `FOCUS_TRACKING`, `SYNC`, `BRACKETED_PASTE`, `HYPERLINKS`, `OSC52`, `NOTIFICATIONS`, `EXPLICIT_CURSOR_POSITIONING`, `REMOTE`, `PROGRAM_STATUS`), detected `Multiplexer`, `ImageProtocol`, tri-state `osc52`, and terminal name/version.
+
+<DataTable
+  headers={["HostOptions / Sub-options", "Default &amp; Purpose"]}
+  rows={[
+    [
+      "<code>withAlternateScreen</code> / <code>withSplitFooter</code>",
+      "<code>true</code> / <code>null</code> — fullscreen alt-screen vs main-screen inline or pinned split footer",
+    ],
+    [
+      "<code>withMouse</code> (<code>MouseTracking</code>)",
+      "<code>BUTTONS</code> (<code>OFF</code>, <code>BUTTONS</code>, <code>MOTION</code>)",
+    ],
+    [
+      "<code>withKittyKeyboard</code> (<code>KittyKeyboard</code>)",
+      "<code>DISAMBIGUATE | ALTERNATE_KEYS</code> (5-bit mask up to <code>ALL=31</code>)",
+    ],
+    [
+      "<code>withCapabilityWindow</code> / <code>withCloseTimeout</code>",
+      "<code>250 ms</code> startup probe window; <code>1 s</code> shutdown stall watchdog (capped at 10×)",
+    ],
+    [
+      "<code>withRemote</code> (<code>RemoteMode</code>)",
+      "<code>AUTO</code> (<code>LOCAL</code> / <code>REMOTE</code>); <code>SessionOptions</code> defaults 64 KiB chunk, 4 MiB cap",
+    ],
+  ]}
+/>
+
+<CodeBlock
+  file="opentui4j/.../host/Host.java"
+  label="Suspend / releaseTerminal handover with suppressed resume errors"
+  lang="java"
+  code={`drainSplit();
+  if (split != null) split.suspended();
+  session.suspendTerminal();
+  driveUntil(TerminalState.SUSPENDED);
+  try { terminal.leaveRaw(); } catch (RuntimeException ignored) {}
+  OpenTuiSymbols.ot_terminal_flush_input();
+  RuntimeException taskFailure = null;
+  try {
+      output = task.get();              // SIGSTOP or child $EDITOR
+  } catch (RuntimeException error) {
+      taskFailure = error;
+  }
+  try {
+      terminal.enterRaw(); checkSize(); applyResize(events);
+      if (split != null) split.beforeResume();
+      session.resumeTerminal(); driveUntil(TerminalState.ACTIVE);
+      if (split != null) split.resumed();
+      session.startKittyFileProbe(); parser.resume(); route(events);
+      forceNextFrame = true; events.add(new Event.Resumed());
+  } catch (RuntimeException resumeError) {
+      if (taskFailure != null) { taskFailure.addSuppressed(resumeError); throw taskFailure; }
+      throw resumeError;
+  }
+  if (taskFailure != null) throw taskFailure;`}
+/>

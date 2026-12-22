@@ -1,0 +1,96 @@
+---
+order: 1
+title: "The architecture"
+topic: "Overview · five modules"
+headlineHtml: "Five modules, one <em>C ABI</em>"
+leadHtml: "Press Space on a checkbox in a Java terminal app and raw bytes travel through POSIX libc, a Zig native C ABI, a retained Yoga layout tree, a cooperative frame recorder, and an ANSI diff back to stdout—with zero JNI glue and zero JavaScript runtime."
+labId: "01"
+refs:
+  - "pom.xml"
+  - "README.md"
+  - "opentui4j-natives/pom.xml"
+  - "opentui4j-sys/pom.xml"
+  - "opentui4j/pom.xml"
+  - "opentui4j-parts/pom.xml"
+  - "opentui4j-examples/pom.xml"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Five Maven artifacts, one native engine
+
+Built directly over OpenTUI Core’s checked C ABI (`opentui.h`, v0.9.19, ABI v2) via Java’s finalized Foreign Function &amp; Memory API (`java.lang.foreign`, finalized in JDK 22; compiled with `maven.compiler.release=25` for JDK 25+), `opentui4j` pairs a zero-JNI native binding with an ergonomic renderable and theming framework mirroring `@opentui/core` and `@tuiparts/core`. Instead of reimplementing Flexbox, grapheme clustering, diff-based ANSI emission, or terminal emulation in Java, every heavy engine runs inside `libopentui` while Java owns safe types, event routing, renderable state, and theming.
+
+<Ladder>
+  <li><strong>Prebuilt native libraries (`opentui4j-natives`).</strong> One classifier JAR per platform for all 8 OpenTUI v0.9.19 targets: macOS, glibc Linux, musl Linux, and Windows, each on x64 and arm64. OS-activated Maven profiles in `opentui4j-sys` pick the right one, so Maven apps need no native setup.</li>
+  <li><strong>Raw FFM layer (`opentui4j-sys`).</strong> Generated C ABI bindings from OpenTUI’s compiler-verified metadata (857 constants, 102 C struct layouts, 293 downcall symbols) paired with hand-written upcall stub factories and a 9-step native library loader guarded by an `opentui.h` SHA-256 check.</li>
+  <li><strong>Safe Core framework (`opentui4j`).</strong> Enforces single-thread confinement via `Context`, wraps every `ot_handle` with LIFO teardown, drives raw TTYs via FFM libc (`term`), decodes input natively (`input`), orchestrates lifecycle &amp; backpressure (`host`), runs the FPS-paced event loop (`app`), supports inline scrollback (`split`), ships 20+ `*Renderable` controls, animations, `ColorMatrix` filters, and headless `TestApp`.</li>
+  <li><strong>Accessible design system (`opentui4j-parts`).</strong> A full Java port of `tuiparts.sh`: immutable `Store<S>` state machines, `Pressable`, roving tab-stop focus (`RovingCollection`), 16 public headless primitive classes, a reactive `ThemeStore` with 6 built-in themes, `Badge`, and 16 styled `Recipes`.</li>
+  <li><strong>Runnable apps &amp; native binaries (`opentui4j-examples`).</strong> Interactive showcases (`HelloExample`, `ShowcaseExample`, `TuiPartsExample`) plus a `-Pnative` GraalVM profile that embeds `libopentui` from `opentui4j-natives` into a single standalone executable (~20–30 ms startup).</li>
+</Ladder>
+
+<Callout title="Why zero JNI">
+
+Every C call crosses `java.lang.foreign.Linker` directly into `libopentui` and POSIX `libc`. There is no C compiler step during Maven builds, no JNI header drift, and full GraalVM Native Image reachability metadata generated straight from the ABI.
+
+</Callout>
+
+<CodeBlock
+  file="README.md (adapted from HelloExample.java)"
+  label="Minimal OpenTUI Core app"
+  lang="java"
+  code={`try (App app = App.create(AppOptions.defaults().withTitle("My CLI"))) {
+      BoxRenderable card = new BoxRenderable(app)
+          .border(BorderStyle.ROUNDED)
+          .title(" Hello ")
+          .padding(1, 2)
+          .child(new TextRenderable(app, "Hello from Java + OpenTUI!").fg(Color.CYAN));
+      app.root().add(card);
+      app.onKey((cx, key) -> {
+          if (key.isPress() && key.matches("q")) {
+              cx.quit();
+          }
+      });
+      app.run();
+  }`}
+/>
+
+<Callout title="Attribution & lineage">
+
+The split between `opentui4j-sys` and `opentui4j` mirrors <a href="https://github.com/anomalyco/opentui" target="_blank" rel="noopener">OpenTUI</a>’s Rust crates directly—down to single-thread `Context` confinement, `Draft`/`Recorder` frame stepping, `SplitFooter` scrollback, and `AppProxy` concurrency (MIT License, Copyright © 2025 opentui). On top of Core, `opentui4j-parts` ports <a href="https://github.com/tuiparts/tuiparts" target="_blank" rel="noopener">tuiparts.sh</a> (`@tuiparts/core` primitives, themes, and recipes by Matt Simpson, MIT License). `opentui4j` is an independent Java project and is not affiliated with or endorsed by OpenTUI (Anomaly) or tuiparts.sh.
+
+</Callout>
+
+<DataTable
+  headers={["Module", "Depends on", "Owns"]}
+  rows={[
+    [
+      "<code>opentui4j-natives</code>",
+      "—",
+      "Prebuilt <code>libopentui</code> and its upstream license notices, one classifier JAR per platform",
+    ],
+    [
+      "<code>opentui4j-sys</code>",
+      "<code>opentui4j-natives</code> (runtime, host platform)",
+      "Generated constants, struct offsets, 293 downcalls, 3 upcalls, library loader, GraalVM foreign metadata",
+    ],
+    [
+      "<code>opentui4j</code>",
+      "<code>opentui4j-sys</code>",
+      "<code>nativeapi</code>, <code>term</code>, <code>input</code>, <code>host</code>, <code>app</code>, <code>layout</code>, <code>style</code>, <code>animation</code>, <code>post</code>, <code>renderable</code>, <code>split</code>, <code>testing</code>",
+    ],
+    [
+      "<code>opentui4j-parts</code>",
+      "<code>opentui4j</code>",
+      "<code>Store</code>, <code>Pressable</code>, <code>RovingCollection</code>, 16 headless primitives, <code>ThemeStore</code>, 6 themes, <code>Badge</code>, 16 <code>Recipes</code>",
+    ],
+    [
+      "<code>opentui4j-examples</code>",
+      "<code>opentui4j</code>, <code>opentui4j-parts</code>",
+      "<code>HelloExample</code>, <code>ShowcaseExample</code>, <code>TuiPartsExample</code>, smoke tests, <code>-Pnative</code> standalone packaging",
+    ],
+  ]}
+/>

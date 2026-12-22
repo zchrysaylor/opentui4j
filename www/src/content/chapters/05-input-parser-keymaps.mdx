@@ -1,0 +1,100 @@
+---
+order: 5
+title: "Input parser & keymaps"
+topic: "input · native state machine"
+headlineHtml: "Input decoding &amp; <em>keymaps</em>"
+leadHtml: "Instead of maintaining a brittle ANSI escape parser in Java, <code>InputParser</code> feeds raw stdin slices into OpenTUI’s native <code>Session</code> state machine and translates typed records into sealed Java <code>Event</code>s, replies, and normalized <code>Shortcut</code>s."
+labId: "05"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/input/InputParser.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/input/TerminalReply.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/input/KeyEvent.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/input/Shortcut.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/input/Keymap.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+
+## Native byte decoding with reusable scratch buffers
+
+Backed by a thread-confined `Arena`, `InputParser` owns three reusable native scratch buffers: an array of 64 `OtInputEvent` records, a 16 KiB payload buffer (copied into a Java `byte[]` via `MemorySegment.copy` on each pass before reuse), and an `OtInputDrain` header. Every `feed(bytes, off, len, nowNs, out)` loops calling `session.inputFeed(...)` until all bytes are consumed—throwing a usage error if a pass makes zero progress on remaining bytes, and always making at least one call even for 0 bytes so `expire(nowNs, out)` flushes timed-out standalone `ESC` prefixes once `ESCAPE_TIMEOUT_NS` elapses.
+
+Multi-chunk bracketed pastes reassemble across `OT_INPUT_PASTE_START` / `OT_INPUT_PASTE_END` inside a 4 MiB-capped buffer (stripping any leading UTF-8 BOM). Multi-codepoint text payloads split into one `KeyEvent` per code point, legacy `\n` maps to `LINE_FEED`, and `Shift+Tab` normalizes to `BACK_TAB`. Any unrecognized sequence or terminal query response emits an `InputItem.ReplyItem(byte[])`.
+
+<Callout title="Suspend-safe parser reset">
+
+`InputParser.resume()` calls `inputReset(OT_INPUT_RESET_KEEP_REPLY)` after returning from Ctrl+Z or `releaseTerminal`, dropping stale partial keys or pastes without discarding an expected startup reply.
+
+</Callout>
+
+<CodeBlock
+  file="opentui4j/.../input/InputParser.java"
+  label="Drain loop with no-progress guard over session.inputFeed"
+  lang="java"
+  code={`while (true) {
+      OtInputDrain.init(drain);
+      session.inputFeed(bytes, position, rest, this.nowNs, records,
+              recordCount, payload, payloadCapacity, drain);
+      int consumed = drain.get(U32, OtInputDrain.CONSUMED_OFFSET);
+      int count = drain.get(U32, OtInputDrain.COUNT_OFFSET);
+      int payloadLength = Math.min(payloadCapacity, drain.get(U32, OtInputDrain.PAYLOAD_LEN_OFFSET));
+      deadlineNs = drain.get(U64, OtInputDrain.DEADLINE_NS_OFFSET);
+      if (count > 0 && payloadLength > 0) {
+          MemorySegment.copy(payload, U8, 0, payloadCopy, 0, payloadLength);
+      }
+      for (int i = 0; i < Math.min(count, recordCount); i++) {
+          translate(OtInputEvent.slice(records, i), payloadLength, out);
+      }
+      if (consumed <= 0 && count <= 0 && rest > 0) {
+          throw OpenTuiException.usage("native input parser made no progress");
+      }
+      position += Math.min(Math.max(consumed, 0), rest);
+      rest -= Math.min(Math.max(consumed, 0), rest);
+      if (rest == 0) return;
+  }`}
+/>
+
+## Terminal replies, canonical shortcuts, and O(1) keymaps
+
+<Callout title="Standalone parser for probes">
+
+`InputParser.standalone()` spins up a tiny owned `Context(4, 1)` + `Session` so `Terminal.queryBackgroundColor()` can parse OSC 11 and DA1 replies before the real `App` or `Host` even exists.
+
+</Callout>
+
+`TerminalReply` classifies raw `ReplyItem` bytes for `Host`: capability probes (DECRPM, Kitty keyboard, DA1, explicit-width CPR, XTVERSION, XTGETTCAP for `Ms`/`RGB`/`Tc`, Kitty graphics &amp; notifications, iTerm2 capabilities), DEC mode 2031 live dark/light notices (`ESC[?997;1n` / `;2n`), OSC 10/11 foreground/background RGB scaling, and CSI 14t pixel resolution.
+
+For application bindings, `Shortcut` normalizes every chord into a canonical `(KeyCode, Modifiers)` record: lock bits (Caps/Num Lock) are stripped, `SHIFT` folds into uppercase `KeyCode.Char`, and both `shift+tab` and `backtab` collapse to `(BACK_TAB, SHIFT)`. `Keymap<A>` stores bindings in a `LinkedHashMap<Shortcut, A>` so `resolve(KeyEvent)` is an O(1) lookup that automatically ignores `KeyEventKind.RELEASE`.
+
+<DataTable
+  headers={["Type", "Role", "Key details"]}
+  rows={[
+    [
+      "<code>Event</code> (sealed)",
+      "8 UI events",
+      "<code>Key</code>, <code>Mouse</code>, <code>Paste</code>, <code>Focus</code>, <code>Resize</code>, <code>Terminate</code>, <code>Suspended</code>, <code>Resumed</code>",
+    ],
+    [
+      "<code>KeyCode</code> (sealed)",
+      "4 key variants",
+      "<code>Char(cp)</code>, <code>Special</code> (50 enum values), <code>Function(1..35)</code>, <code>Other(code)</code>",
+    ],
+    [
+      "<code>Modifiers</code>",
+      "8-bit mask",
+      "<code>SHIFT</code>, <code>ALT</code>, <code>CTRL</code>, <code>SUPER</code>, <code>HYPER</code>, <code>META</code>, <code>CAPS_LOCK</code>, <code>NUM_LOCK</code>",
+    ],
+    [
+      "<code>Expectations</code>",
+      "Parser hints",
+      "<code>REPLIES</code>, <code>KITTY_KEYBOARD</code>, <code>CURSOR_POSITION</code>, <code>SENTINEL</code>, <code>ESCAPE_PREFIX</code>",
+    ],
+    [
+      "<code>Shortcut</code> / <code>Keymap</code>",
+      "Chord matching",
+      "Parses <code>\"ctrl+shift+p\"</code>, <code>\"ctrl++\"</code>, aliases (<code>cmd</code>, <code>option</code>, <code>esc</code>)",
+    ],
+  ]}
+/>

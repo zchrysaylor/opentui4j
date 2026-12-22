@@ -1,0 +1,83 @@
+---
+order: 13
+title: "ThemeStore & Recipes"
+topic: "opentui4j-parts · tokens & 16 builders"
+headlineHtml: "<em>ThemeStore</em> &amp; Recipes"
+leadHtml: "<code>ThemeStore</code> composes semantic tokens across base, theme, dark/light, and override layers—and <code>Recipes</code> ships 16 theme-reactive builders (wrapping the headless primitives plus <code>Badge</code>, with radios composed via <code>radioGroup</code>) so toggling dark mode or switching themes restyles every live widget in place."
+labId: "13"
+refs:
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/theme/Tokens.java"
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/theme/ThemeStore.java"
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/theme/Themes.java"
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/recipe/Badge.java"
+  - "opentui4j-parts/src/main/java/io/github/zchrysaylor/opentui4j/parts/recipe/Recipes.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+
+## Four-layer token resolution and 6 built-in themes
+
+Semantic design tokens live in `Tokens`: 16 `Colors` (`background`, `surface`, `foreground`, `mutedForeground`, `border`, `focus`, `primary`/`Foreground`, `destructive`/`Foreground`, `success`/`Foreground`, `warning`/`Foreground`, `disabled`/`Foreground`), 4 `Glyphs` (`check`, `radio`, `thumb`, `track`), a `BorderStyle`, and `Density(paddingX, comfortablePaddingX)`.
+
+`ThemeStore` resolves every snapshot eagerly as `base ⊕ active.tokens ⊕ active[resolvedMode] ⊕ overrides`, where `ThemeModeSetting.SYSTEM` tracks terminal-detected dark/light mode from `Host`. `Themes.createDefaultStore()` registers six ready-to-use themes: `terminal` (ANSI-indexed palette inheriting the user’s terminal theme), `catppuccin` (Mocha / Latte), `cobaltDeep` (tuiparts.sh signature dark/light), `gruvbox`, `rosePine` (Main / Dawn), and `ascii` (ASCII glyphs `x`, `*`, `-` for non-Unicode environments). Call `themeStore.register("brand", new ThemeDefinition(...))` to add a partial theme layered over `terminal`, or `themeStore.override(t -> t.withBorderStyle(BorderStyle.ROUNDED))` to tweak every theme globally without rebuilding widgets.
+
+<CodeBlock
+  file="opentui4j-parts/.../theme/ThemeStore.java & recipe/Recipes.java"
+  label="Layer composition & automatic theme+state restyling"
+  code={`// ThemeStore.resolve(): base -> shared tokens -> dark/light -> user overrides
+  Tokens tokens = definition == null ? base : definition.resolve(base, resolvedMode());
+  if (overrides != null) {
+      tokens = overrides.apply(tokens);
+  }
+  snapshot = Objects.requireNonNull(tokens);
+
+  // Recipes: bind theme + primitive state changes, auto-unsubscribing on destroy()
+  private void bind(Consumer<Runnable> addCleanup, Consumer<Tokens> apply) {
+      apply.accept(theme.get());
+      addCleanup.accept(theme.subscribe(apply));
+  }
+
+  private <S> void bindRestyle(Consumer<Runnable> addCleanup,
+          Consumer<Consumer<S>> onStateChange, Runnable restyle) {
+      bind(addCleanup, tokens -> restyle.run());
+      onStateChange.accept(state -> restyle.run());
+  }`}
+/>
+
+## All 16 theme-reactive `Recipes` builders
+
+Every builder in `Recipes` creates the corresponding headless primitive, attaches a single idempotent restyle closure via `bindRestyle`, and registers the `ThemeStore.subscribe` handle inside the widget’s `Cleanups`—so destroyed widgets never leak subscriptions.
+
+<DataTable
+  headers={["Category", "Recipe Builders", "Visual Behavior"]}
+  rows={[
+    [
+      "Actions &amp; Status",
+      "<code>button</code>, <code>badge</code>",
+      "5 button variants (<code>PRIMARY</code>, <code>SECONDARY</code>, <code>OUTLINE</code>, <code>GHOST</code>, <code>DESTRUCTIVE</code>) with <code>Themes.tint</code> on pointer press; 6 <code>Badge.Variant</code> roles.",
+    ],
+    [
+      "Binary &amp; Choice",
+      "<code>checkbox</code>, <code>checkboxGroup</code>, <code>switchControl</code>, <code>toggle</code>, <code>toggleGroup</code>, <code>radioGroup</code>",
+      "Uses <code>glyphs.check</code> / <code>radio</code> / <code>track</code> / <code>thumb</code>; <code>switchControl</code> slides its <code>Thumb</code> from <code>left(0)</code> to <code>left(2)</code> on a 3-cell track.",
+    ],
+    [
+      "Disclosure &amp; Tabs",
+      "<code>collapsible</code>, <code>accordion</code>, <code>tabs</code>",
+      "<code>▸</code>/<code>▾</code> chevrons, indented panels, selected tab highlighted with <code>primary</code>, focused with <code>surface</code>.",
+    ],
+    [
+      "Inputs &amp; Modal",
+      "<code>slider</code>, <code>numberField</code>, <code>input</code>, <code>textarea</code>, <code>dialog</code>",
+      "20-cell track with <code>Range</code> + <code>Thumb</code>, scrubbable <code>NumberField</code> with <code>[-]/[+]</code>, themed inputs, and <code>DialogHandle</code> subscribing both <code>root</code> and <code>portal</code>.",
+    ],
+  ]}
+/>
+
+<Callout title="Mounting DialogHandle">
+
+`Recipes.dialog(...)` returns a `DialogHandle(root, trigger, portal, popup, closeButton, store)`. Mount `handle.root()` inline where the trigger belongs and mount `handle.portal()` last on `app.root()` so its backdrop covers the entire screen.
+
+</Callout>

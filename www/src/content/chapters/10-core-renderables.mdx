@@ -1,0 +1,84 @@
+---
+order: 10
+title: "Core renderables catalog"
+topic: "renderable · 20+ retained controls"
+headlineHtml: "Retained <em>Core</em> renderables"
+leadHtml: "Every UI element extends the CRTP base <code>Renderable&lt;SELF&gt;</code>, binding a native Yoga <code>Node</code>, a hit-test ID, local paint mirroring, event hooks, and post-order teardown—spanning simple flexbox boxes up to streaming Markdown and embedded PTYs."
+labId: "10"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/Renderable.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/ScrollBoxRenderable.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/EditorCore.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/CodeRenderable.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/MarkdownRenderable.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/EmbeddedTerminalRenderable.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/AsciiFontRenderable.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/AsciiFont.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+
+## Anatomy of `Renderable<SELF>`
+
+Every built-in and custom control extends `Renderable<SELF>`, giving subclasses fluent layout/paint chaining that returns `SELF` and automatically flags `app.requestRender()`. Each renderable allocates a unique `int num` passed to `Node.create(session, kind, num)` and registered in `App` so native hit testing (`session.hitTest`) and frame hooks map back to live Java instances in O(1). Notice one deliberate ergonomic distinction: positive `grow(n)` also sets `flexBasis(0)` so flex children share space evenly, while `flexGrow(n)` sets only `flexGrow` and preserves `flexBasis`.
+
+Event dispatch follows a strict precedence contract: user-attached handlers (`onKey`, `onMouse`, `onPaste`) always run *before* the subclass’s protected `handleKey`/`handleMouse`/`handlePaste`. If the user handler calls neither `stopPropagation()` nor `preventDefault()`, the built-in behavior runs—and returning `true` stops propagation automatically. Focus and resize invert that order so built-in state updates settle before user listeners observe them (and `onResize` automatically enables `Hooks.RESIZE`). Hiding (`visible(false)`), detaching, or calling `destroy()` invokes `app.subtreeRemoved(this)` to clear focus, hover, capture, and selection cleanly before closing native nodes in post-order.
+
+<CodeBlock
+  file="opentui4j/.../renderable/Renderable.java"
+  label="User handlers run first; built-in handled stops bubble"
+  code={`private static <T> void dispatch(Cx cx, Handlers<T> handlers, T event, BiPredicate<Cx, T> builtIn) {
+      handlers.emit(cx, event);
+      if (!cx.isStopped() && !cx.isDefaultPrevented() && builtIn.test(cx, event)) {
+          cx.stopPropagation();
+      }
+  }
+
+  public final void dispatchFocus(Cx cx, boolean focused) {
+      handleFocusChange(cx, focused); // built-in settles first
+      focusHandlers.emit(cx, focused);
+  }`}
+/>
+
+## The five renderable families
+
+<DataTable
+  headers={["Family", "Renderables", "Native backing &amp; standout mechanics"]}
+  rows={[
+    [
+      "Containers &amp; Text",
+      "<code>AbstractBoxRenderable</code>, <code>BoxRenderable</code>, <code>TextRenderable</code>, <code>ScrollBoxRenderable</code>",
+      "<code>BoxRenderable</code> adds <code>BoxDetails</code> titles &amp; custom borders (<code>borderChars</code>/<code>customBorderChars</code>). <code>TextRenderable</code> wraps/truncates spans natively (<code>wrapMode</code>, <code>content</code>, <code>selectionBg/Fg</code>) and is selectable by default. <code>ScrollBoxRenderable</code> wraps an inner <code>shrink(0)</code> column with native scroll, sticky edges (<code>TOP/BOTTOM/LEFT/RIGHT</code>), inset or overlay scrollbars, <code>scrollTop</code>/<code>scrollLeft</code>, <code>scrollChildIntoView</code>, <code>scrollAnchor</code>, and wheel passthrough at scroll limits.",
+    ],
+    [
+      "Editors",
+      "<code>InputRenderable</code>, <code>TextareaRenderable</code> (via <code>EditBufferRenderable</code> + <code>EditorCore</code>)",
+      "Rope-backed native <code>EditBuffer</code> + <code>EditorView</code> on <code>NodeKind.EDITOR</code>: undo/redo, Emacs &amp; standard navigation, Shift/mouse selection, ANSI-sanitized paste, placeholder spans, <code>maxLength</code>, <code>cursorOffset</code>/<code>cursorPosition</code>, and fluent <code>onChange</code>/<code>onInput</code>/<code>onCommit</code>/<code>onSubmit</code>/<code>onCursorChange</code> (+ <code>add*Handler</code>).",
+    ],
+    [
+      "Selection &amp; Data",
+      "<code>SelectRenderable</code>, <code>TabSelectRenderable</code>, <code>TextTableRenderable</code>, <code>SliderRenderable</code>",
+      "<code>OptionList</code> powers <code>SelectRenderable</code> (descriptions + scroll thumb) and <code>TabSelectRenderable</code> (horizontal tabs + overflow chevrons). <code>TextTableRenderable</code> lays out styled-text grids with box-drawing borders, wrapping, and cell selection. <code>SliderRenderable</code> uses native <code>NodeKind.SLIDER</code> with track drag &amp; wheel steps.",
+    ],
+    [
+      "Code, Diff &amp; Docs",
+      "<code>LineNumberRenderable</code>, <code>CodeRenderable</code>, <code>DiffRenderable</code>, <code>MarkdownRenderable</code>",
+      "<code>LineNumberRenderable</code> wraps any <code>LineInfoProvider</code> (including <code>CodeRenderable</code>, <code>TextRenderable</code>, or <code>TextareaRenderable</code>). <code>CodeRenderable</code> uses native <code>TextBuffer</code>/<code>TextView</code>/<code>SyntaxStyle</code> + pluggable <code>TreeSitterClient</code>. <code>DiffRenderable</code> composes two panes for unified/split diffs with <code>WrapMode</code>. <code>MarkdownRenderable</code> streams CommonMark+GFM via native <code>MarkdownDoc</code> into live child renderables.",
+    ],
+    [
+      "Surfaces &amp; Custom",
+      "<code>ImageRenderable</code>, <code>VideoRenderable</code>, <code>EmbeddedTerminalRenderable</code>, <code>FrameBufferRenderable</code>, <code>AsciiFontRenderable</code>, <code>CustomRenderable</code>",
+      "<code>ImageRenderable</code> decodes PNG/JPEG/WebP/GIF for Kitty/Sixel/half-blocks; <code>VideoRenderable</code> plays native FFmpeg video nodes. <code>EmbeddedTerminalRenderable</code> composes a Ghostty <code>EmbeddedTerminal</code> (10M scrollback) onto an alpha <code>Buffer</code>. <code>FrameBufferRenderable</code> exposes direct cell drawing; <code>AsciiFontRenderable</code> draws banner text in an <code>AsciiFont</code> (<code>TINY</code>, <code>BLOCK</code>, <code>SHADE</code>, <code>SLICK</code>, <code>HUGE</code>, <code>GRID</code>, <code>PALLET</code>, or your own via <code>AsciiFont.of(...)</code>); <code>CustomRenderable</code> takes <code>onPaint(Painter)</code> + <code>onMeasure</code>.",
+    ],
+  ]}
+/>
+
+<Callout title="ImageRenderable ownership rule">
+
+Loading via `loadFile`, `loadBytes`, or `loadRgba` transfers ownership of the native `ImageResource` to `ImageRenderable` (closed automatically on replace or destroy). Passing an external `image(ImageResource)` leaves disposal to the caller.
+
+</Callout>
+
+Surface-backed renderables (`ImageRenderable`, `VideoRenderable`, `EmbeddedTerminalRenderable`, `FrameBufferRenderable`) manage their own native buffers and tear them down inside `onDestroy()`. Across the custom-painted renderables (`SelectRenderable`, `TabSelectRenderable`, `TextTableRenderable`, `LineNumberRenderable`, `DiffRenderable`, `AsciiFontRenderable`, and `CustomRenderable`), shared package-private helpers keep layout and navigation consistent: `Cells` provides display-width measurement, ellipsis truncation (`…`), and `LEFT`/`CENTER`/`RIGHT` padding, while `RenderableKeys` centralizes plain-key checks, `j`/`k`/arrow/Page/Home/End line scrolling, and 3-row wheel scrolling.

@@ -1,0 +1,69 @@
+---
+order: 8
+title: "Cooperative frame pipeline"
+topic: "nativeapi · Draft, Recorder & Buffer"
+headlineHtml: "Cooperative <em>frame</em> stepping"
+leadHtml: "Native OpenTUI owns the Yoga layout tree and cell buffers, yet custom widgets paint from Java. A cooperative stepping loop lets native yield control for updates, resizes, and binary draw recordings before committing a single diffed frame."
+labId: "08"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/Session.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/Draft.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/Recorder.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/nativeapi/Capture.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/renderable/Painter.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/layout/LayoutProperty.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Retained Yoga nodes and 4-group layout encoding
+
+Every widget owns a retained native `Node` of one of 10 `NodeKind`s (`ROOT`, `BOX`, `TEXT`, `SLIDER`, `ARROW`, `EDITOR`, `CUSTOM`, `TEXT_VIEW`, `IMAGE`, `VIDEO`). Layout properties are encoded by `LayoutProperty` into four native style groups: `OT_STYLE_ENUM` (direction, flexDirection, justify, align, wrap, overflow, display, boxSizing, `LayoutMode.FLEX` vs `LIST`), `OT_STYLE_FLOAT` (flex, grow, shrink, aspectRatio), `OT_STYLE_VALUE` (widths, heights, margins, paddings, positions, gaps using `Length` in cells, percent, auto, or undefined), and `OT_STYLE_DIMENSION` (`fixedWidth`/`fixedHeight`, which atomically sets `OT_STYLE_DISABLE_FLEX_SHRINK`).
+
+Reading back geometry via `node.layout(Observation)` (or `renderable.layout(Observation)`) never triggers a layout pass; callers choose `PUBLIC` (prepared frame + absolute `screenX/Y`), `YOGA` (raw Yoga offsets), `PAINT` (final paint rect), or `CONTENT` (content rect inset by padding for text nodes).
+
+## Stepping a frame: `Session.frame` → `Recorder` → `Draft`
+
+<Ladder>
+  <li><strong>Cooperative step loop.</strong> `Session.frame(FrameOptions, handler)` loops calling `ot_scene_frame_step_with_geometry` (capped by `maxHostRequests = 65,536` and `maxLayoutRounds = 8`), rethrowing any deferred `MeasureSupport` error on every iteration.</li>
+  <li><strong>Host requests.</strong> Native pauses and yields a sealed `HostRequest`: `Update`, `Resize`, `LayoutChanged`, `Scroll`, or `Record(slots, recorder)`, driven by each node’s `Hooks` bitmask (`UPDATE`, `RESIZE`, `LAYOUT_CHANGED`, `RENDER_BEFORE`, `RENDER_SELF`, `RENDER_AFTER`, `IDLE_UPDATE`, `SCROLL`). Widgets react to geometry changes immediately so subsequent layout rounds converge in the same frame.</li>
+  <li><strong>8-byte-aligned binary command stream.</strong> During `Record`, widgets draw through `Painter` into a single reusable `Recorder` (heap `byte[]` capped at 64 MiB). `Recorder.begin(slotIndex, phase)` enforces strictly ascending `(slot, BEFORE → BODY → AFTER)` order, and `Painter` automatically pushes the widget’s clip scissor on first draw.</li>
+  <li><strong>Draft, post-process, commit.</strong> When native returns `OT_SCENE_FRAME_DONE`, Java receives a live `Draft`. `App` applies any `ColorMatrix` post-processing filters directly to the draft’s next buffer, then calls `draft.commit(force)` → `RenderOutcome` (`PRESENTED`, `PENDING`, `SKIPPED`, or `FAILED`). If any handler throws before `DONE`, `finally` cancels the in-flight frame natively.</li>
+</Ladder>
+
+<Callout title="Capture lease tainting">
+
+Calling `draft.capture()` acquires an `OT_SESSION_BUFFER_NEXT` lease, resolves pooled UTF-8 graphemes, reads raw color/attribute pointers, and releases the lease in `finally`. Reading the buffer intentionally taints incremental diffing so the following frame repaints cleanly.
+
+</Callout>
+
+<CodeBlock
+  file="opentui4j/.../nativeapi/Session.java & renderable/Painter.java"
+  label="Cooperative stepping switch & lazy Painter scissor"
+  code={`// Session.frame(): dispatch each native request until OT_SCENE_FRAME_DONE
+  switch (kind) {
+      case OT_SCENE_FRAME_DONE -> {
+          live = false;
+          return new Draft(this, kept);
+      }
+      case OT_SCENE_FRAME_UPDATE -> handler.accept(new HostRequest.Update(node, num));
+      case OT_SCENE_FRAME_RESIZE -> handler.accept(new HostRequest.Resize(node, num, width, height));
+      case OT_SCENE_FRAME_LAYOUT_CHANGED -> handler.accept(new HostRequest.LayoutChanged(width, height));
+      case OT_SCENE_FRAME_RECORD -> {
+          List<PaintSlot> slots = readSlots(arena, ctx, session, request);
+          recorder.reset();
+          handler.accept(new HostRequest.Record(slots, recorder));
+          recorded = !recorder.isEmpty();
+      }
+      case OT_SCENE_FRAME_SCROLL -> handler.accept(new HostRequest.Scroll(node, num));
+      default -> throw OpenTuiException.usage("unknown frame request " + kind);
+  }
+
+  // Painter.start(): open slot in latest registered phase & clip to widget bounds
+  recorder.begin(slot.index(), phase);
+  recorder.pushScissor(originX(), originY(), width(), height());`}
+/>
+
+Outside the live frame pass, offscreen `Buffer` instances (created via `Buffer.create` or `Buffer.withAlpha`) share the exact same `DrawRecords` binary serializer as `Recorder`. Offscreen buffers back `FrameBufferRenderable`, `EmbeddedTerminalRenderable` (via `node.setSurface(buffer)`), and `SplitSnapshot` scrollback commits (via `Buffer.rowWidths(cols)`).

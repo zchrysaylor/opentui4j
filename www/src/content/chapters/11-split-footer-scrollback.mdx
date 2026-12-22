@@ -1,0 +1,63 @@
+---
+order: 11
+title: "Split footer & scrollback"
+topic: "split · inline terminal apps"
+headlineHtml: "Main-screen <em>split</em> footer"
+leadHtml: "CLI agents and REPLs often want a live multi-line input bar at the bottom of the terminal while streaming permanent output into the shell’s normal scrollback buffer. <code>SplitFooter</code> and <code>Scrollback</code> make both coexist with zero flicker."
+labId: "11"
+refs:
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/split/SplitFooter.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/split/Scrollback.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/split/SplitControl.java"
+  - "opentui4j/src/main/java/io/github/zchrysaylor/opentui4j/split/SplitSnapshot.java"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Main screen pinning and offscreen scrollback rendering
+
+Enabling `HostOptions.defaults().withSplitFooter(rows)` automatically sets `alternateScreen = false` and sizes the native renderer to `splitHeight = min(footerHeight, terminalHeight)` rows, pinned at `pinnedRenderOffset = terminalHeight - splitHeight`. Everything above that row remains normal terminal scrollback selectable with your terminal’s native scroll wheel and copy tools.
+
+<Callout title="Snapshot ownership">
+
+Calling `SplitFooter.write(snapshot)` transfers ownership of the underlying `Buffer` to `SplitFooter`. It is closed automatically when `settle()` finishes, on oversize drop, or during `close()`—never close a submitted snapshot manually.
+
+</Callout>
+
+To print rich styled widgets into scrollback without disturbing the live footer, `Scrollback` creates a detached `Session` + `App` inside the same `Context` (synced via `detached.syncDetached(parent)` so character widths and capabilities match). `Scrollback.snapshot(widget, width, ...)` mounts the widget in a fixed-width column, runs up to 4 layout/paint passes (`preserveUnwritten = true`) until measured height converges, copies the `Draft` into a parent-Context `Buffer`, and returns a `SplitSnapshot` carrying per-row cell widths and newline flags.
+
+<Ladder>
+  <li><strong>Cursor-report seeding.</strong> After `setupTerminal` finishes, `SplitFooter` waits up to 120 ms for the terminal’s cursor position report (`ESC[r;cR`) and calls `SplitControl.RESET` with `seedRows = cursorState().y()`—so scrollback starts directly below existing shell lines instead of erasing them.</li>
+  <li><strong>Atomic single-write commit.</strong> On each frame, `SplitFooter.present(draft, force)` batches up to 8 queued snapshots whose total cells fit `session.writeLimit() / 24` and calls `session.renderSplit(draft, batch, pinnedRenderOffset, force)`—appending scrollback above the footer and repainting the footer in one synchronized write.</li>
+  <li><strong>Settling &amp; oversize recovery.</strong> Once the frame flushes, `settle()` issues `SplitControl.SYNC`, advances `tailColumn` for partial-line wrapping, and closes completed snapshot buffers. If native reports a dropped oversized frame, `dropped()` steps `commitLimit` down to 1 so snapshots retry individually; if a single snapshot still fails as oversized, it is dropped and closed (discarding its output) so the live footer never wedges.</li>
+  <li><strong>Height transitions, resize &amp; clean exit.</strong> Growing/shrinking the footer or calling `leave()` waits for queued snapshots, then emits `SplitControl.TRANSITION` (`MODE_VIEWPORT_SCROLL` or `MODE_CLEAR_STALE_ROWS`) or clears only the footer region so the shell prompt lands cleanly beneath the last scrollback line. Resizes defer automatically while old-width snapshots are still draining.</li>
+</Ladder>
+
+<CodeBlock
+  file="opentui4j/.../split/SplitFooter.java"
+  label="Batched atomic scrollback + footer presentation"
+  code={`public RenderOutcome present(Draft draft, boolean force) {
+      boolean forced = force || this.force;
+      this.force = false;
+      if (splitHeight == 0) {
+          return draft.commit(forced);
+      }
+      int count = replay != null && replay.remaining == 0 ? 0
+              : batch(replay == null ? Integer.MAX_VALUE : replay.remaining);
+      RenderOutcome outcome = session.renderSplit(
+              draft, head(count), pinnedRenderOffset(), forced);
+      if (outcome.accepted()) {
+          accepted = count;
+      } else {
+          this.force |= forced;
+      }
+      if (outcome == RenderOutcome.FAILED) {
+          dropped(count); // step commitLimit down to 1 on oversize frames
+      }
+      return outcome;
+  }`}
+/>
+
+To reset or replay scrollback history mid-session, `clearScrollback()` and `resetForReplay(clearSavedLines)` wait for prior queued snapshots to settle, emit `ESC[r ESC[0m ESC[H ESC[2J` (plus `ESC[3J` when clearing saved scrollback), and call `SplitControl.RESET(0)` so fresh replayed output renders cleanly from row 0.
