@@ -49,6 +49,7 @@
         <junit.version>5.12.2</junit.version>
         <graalvm.native.plugin.version>1.1.21</graalvm.native.plugin.version>
         <opentui.platform>darwin-arm64</opentui.platform>
+        <opentui.natives.version>0.3.0</opentui.natives.version>
         <central.skipPublishing>false</central.skipPublishing>
         <central.skipUpload>false</central.skipUpload>
     </properties>
@@ -152,6 +153,9 @@
                         <configuration>
                             <doclint>none</doclint>
                             <quiet>true</quiet>
+                            <additionalOptions>
+                                <additionalOption>--no-fonts</additionalOption>
+                            </additionalOptions>
                         </configuration>
                         <executions>
                             <execution>
@@ -205,7 +209,7 @@
             <dependency>
                 <groupId>io.github.zchrysaylor</groupId>
                 <artifactId>opentui4j-natives</artifactId>
-                <version>${project.version}</version>
+                <version>${opentui.natives.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.github.zchrysaylor</groupId>

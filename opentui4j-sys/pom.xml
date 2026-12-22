@@ -32,7 +32,7 @@
                 <dependency>
                     <groupId>io.github.zchrysaylor</groupId>
                     <artifactId>opentui4j-natives</artifactId>
-                    <version>${project.version}</version>
+                    <version>${opentui.natives.version}</version>
                     <classifier>darwin-arm64</classifier>
                     <scope>runtime</scope>
                 </dependency>
@@ -50,7 +50,7 @@
                 <dependency>
                     <groupId>io.github.zchrysaylor</groupId>
                     <artifactId>opentui4j-natives</artifactId>
-                    <version>${project.version}</version>
+                    <version>${opentui.natives.version}</version>
                     <classifier>darwin-x64</classifier>
                     <scope>runtime</scope>
                 </dependency>
@@ -69,7 +69,7 @@
                 <dependency>
                     <groupId>io.github.zchrysaylor</groupId>
                     <artifactId>opentui4j-natives</artifactId>
-                    <version>${project.version}</version>
+                    <version>${opentui.natives.version}</version>
                     <classifier>linux-x64</classifier>
                     <scope>runtime</scope>
                 </dependency>
@@ -88,7 +88,7 @@
                 <dependency>
                     <groupId>io.github.zchrysaylor</groupId>
                     <artifactId>opentui4j-natives</artifactId>
-                    <version>${project.version}</version>
+                    <version>${opentui.natives.version}</version>
                     <classifier>linux-arm64</classifier>
                     <scope>runtime</scope>
                 </dependency>
@@ -106,7 +106,7 @@
                 <dependency>
                     <groupId>io.github.zchrysaylor</groupId>
                     <artifactId>opentui4j-natives</artifactId>
-                    <version>${project.version}</version>
+                    <version>${opentui.natives.version}</version>
                     <classifier>windows-x64</classifier>
                     <scope>runtime</scope>
                 </dependency>
@@ -124,7 +124,7 @@
                 <dependency>
                     <groupId>io.github.zchrysaylor</groupId>
                     <artifactId>opentui4j-natives</artifactId>
-                    <version>${project.version}</version>
+                    <version>${opentui.natives.version}</version>
                     <classifier>windows-arm64</classifier>
                     <scope>runtime</scope>
                 </dependency>

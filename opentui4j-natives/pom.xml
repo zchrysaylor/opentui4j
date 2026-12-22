@@ -11,6 +11,8 @@
     </parent>
 
     <artifactId>opentui4j-natives</artifactId>
+    <!-- Versioned independently of the Java modules; bump only when libopentui changes (keep in sync with opentui.natives.version in root pom.xml). -->
+    <version>0.3.0</version>
     <packaging>jar</packaging>
     <name>opentui4j-natives</name>
     <description>Prebuilt OpenTUI native shared libraries, one classifier JAR per platform.</description>
@@ -30,6 +32,10 @@
     <properties>
         <native.stage.dir>${project.build.directory}/natives</native.stage.dir>
         <native.stage.target>stage-host</native.stage.target>
+        <!-- Skipped during normal Java releases; enabled via -Ppublish-natives when opentui.natives.version bumps. -->
+        <natives.skipPublishing>true</natives.skipPublishing>
+        <central.skipPublishing>${natives.skipPublishing}</central.skipPublishing>
+        <maven.deploy.skip>${natives.skipPublishing}</maven.deploy.skip>
     </properties>
 
     <!--
@@ -90,6 +96,12 @@
     </build>
 
     <profiles>
+        <profile>
+            <id>publish-natives</id>
+            <properties>
+                <natives.skipPublishing>false</natives.skipPublishing>
+            </properties>
+        </profile>
         <profile>
             <id>all-natives</id>
             <properties>
