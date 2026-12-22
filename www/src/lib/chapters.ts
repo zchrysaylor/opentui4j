@@ -63,7 +63,7 @@ export function chapterByOrder(order: number): ChapterMeta | undefined {
 
 /**
  * Resolve the canonical path for a chapter by its 1-based order.
- * Chapter 1 lives at `/`, and chapters 2..14 live at `/chapters/<slug>`.
+ * Chapters 1..14 live at `/chapters/<slug>`.
  *
  * @param order - 1-based chapter number (1..14).
  * @returns Absolute site path for the chapter.
@@ -71,7 +71,7 @@ export function chapterByOrder(order: number): ChapterMeta | undefined {
 export function chapterHref(order: number): string {
   const chapter = chapterByOrder(order);
   if (!chapter) throw new RangeError(`Unknown chapter order: ${order}`);
-  return chapter.order === 1 ? "/" : `/chapters/${chapter.slug}`;
+  return `/chapters/${chapter.slug}`;
 }
 
 /**

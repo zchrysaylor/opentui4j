@@ -47,11 +47,11 @@ const ICONS_THEME =
 ---
 
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="night">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <script is:inline>try{var _t=JSON.parse(localStorage.getItem('opentui4j.guide.theme'));if(_t==='night'||_t==='dark')document.documentElement.dataset.theme='night'}catch(e){}</script>
+    <script is:inline>try{var _t=JSON.parse(localStorage.getItem('opentui4j.guide.theme'));if(_t==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
     <slot name="head" />
     <title>{`${chapter?.title ?? title} · opentui4j monograph`}</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -82,7 +82,7 @@ const ICONS_THEME =
       <div class="spread">
         <aside class="rail-left">
           <div class="rail-head">
-            <a class="brand" href="/" title="Return to Chapter 01">
+            <a class="brand" href="/" title="Back to opentui4j home">
               <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="1.5" y="1.5" width="21" height="21" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"></rect>
                 <circle cx="12" cy="12" r="5" fill="none" stroke="var(--accent)" stroke-width="1.8"></circle>
@@ -90,7 +90,7 @@ const ICONS_THEME =
               </svg>
               <span>opentui4j</span>
             </a>
-            <button id="theme" type="button" aria-label="Switch to dark grey edition" title="Toggle edition" set:html={ICONS_THEME} />
+            <button id="theme" type="button" aria-label="Switch to light grey edition" title="Toggle edition" set:html={ICONS_THEME} />
           </div>
           <div class="byline">
             <span>Contents</span>
@@ -112,7 +112,7 @@ const ICONS_THEME =
             }
           </nav>
           <nav class="navsmall" aria-label="Select chapter">
-            <a class="mini-home" href="/" aria-label="Chapter 01"><svg class="ico ico-seal" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5L14.5 8 8 14.5 1.5 8Z"></path><path d="M8 4.6L11.4 8 8 11.4 4.6 8Z"></path></svg></a>
+            <a class="mini-home" href="/" aria-label="opentui4j home"><svg class="ico ico-seal" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5L14.5 8 8 14.5 1.5 8Z"></path><path d="M8 4.6L11.4 8 8 11.4 4.6 8Z"></path></svg></a>
             <select id="chooser" aria-label="Chapter" autocomplete="off">
               {!chapter && <option value="" selected disabled>{title}</option>}
               {CHAPTERS.map((c) => <option value={chapterHref(c.order)} selected={c.order === order}>{`${c.id} · ${c.title}`}</option>)}
@@ -120,7 +120,7 @@ const ICONS_THEME =
             <span id="total">{chapter && <><span class="num">{pad2(order)}</span><span class="slash">/</span><span class="num">{total}</span></>}</span>
             <button id="back" type="button" aria-label="Previous chapter" disabled={!previous} set:html={ICON_PREVIOUS} />
             <button id="forward" type="button" aria-label="Next chapter" disabled={!next} set:html={ICON_NEXT} />
-            <button id="themeSmall" type="button" aria-label="Switch to dark grey edition" title="Toggle edition" set:html={ICONS_THEME} />
+            <button id="themeSmall" type="button" aria-label="Switch to light grey edition" title="Toggle edition" set:html={ICONS_THEME} />
           </nav>
         </aside>
         <main

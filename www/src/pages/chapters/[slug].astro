@@ -5,11 +5,7 @@ import MonographLayout from "../../layouts/MonographLayout.astro";
 
 export const getStaticPaths = (async () => {
   const entries = await getCollection("chapters");
-  // Chapter 01 is served canonically at `/` (`src/pages/index.astro`);
-  // `/chapters/01-architecture` redirects there via `public/_redirects`.
-  return entries
-    .filter((entry) => entry.data.order !== 1)
-    .map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+  return entries.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 }) satisfies GetStaticPaths;
 
 const { entry } = Astro.props;

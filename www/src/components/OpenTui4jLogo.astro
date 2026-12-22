@@ -1,0 +1,76 @@
+---
+interface Props {
+  class?: string;
+}
+
+const { class: className = "wordmark" } = Astro.props;
+const maskId = "opentui4j-duke-cutout";
+---
+
+<svg
+  class={className}
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 330 88"
+  role="img"
+  aria-label="opentui4j"
+  focusable="false"
+>
+  <defs>
+    <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="330" height="88">
+      <rect x="0" y="0" width="330" height="88" fill="#fff" />
+      <!-- Upper triangular hollow inside the 4 + diagonal slash cutting down-left through the corner -->
+      <path d="M 297.5 5.5 L 297.5 48.5 L 269.5 48.5 L 265.5 44.5 Z" fill="#000" />
+      <line x1="272" y1="42" x2="246.5" y2="69" stroke="#000" stroke-width="4.4" />
+      <!-- Dark circular socket framing Duke's red nose -->
+      <circle cx="281.5" cy="41" r="14.2" fill="#000" />
+      <!-- Duke's stylized waving arm & five-fingered hand cutting across the lower stem and crossbar -->
+      <path
+        d="M 280.5 85 L 296.5 62.5"
+        fill="none"
+        stroke="#000"
+        stroke-width="4.4"
+        stroke-linecap="butt"
+      />
+      <circle cx="298.5" cy="60.5" r="4.1" fill="#000" />
+      <g fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round">
+        <path d="M 295.8 59.5 L 294.8 53.6" />
+        <path d="M 297.8 58.2 L 299.6 51.8" />
+        <path d="M 299.6 58.5 L 304.4 52.8" />
+        <path d="M 301.0 60.0 L 307.8 56.2" />
+        <path d="M 301.5 61.8 L 308.6 60.4" />
+      </g>
+    </mask>
+  </defs>
+
+  <!-- Crisp geometric opentui + j letterforms (uniform 8-unit inter-letter spacing) -->
+  <g fill="currentColor">
+    <!-- o (0..30) -->
+    <path fill-rule="evenodd" d="M 0 27.5 H 30 V 67.5 H 0 Z M 10 37.5 V 57.5 H 20 V 37.5 Z" />
+    <!-- p (38..68) -->
+    <path fill-rule="evenodd" d="M 38 27.5 H 68 V 67.5 H 48 V 77.5 H 38 Z M 48 37.5 V 57.5 H 58 V 37.5 Z" />
+    <!-- e (76..106) -->
+    <path d="M 76 27.5 H 106 V 47.5 H 96 V 37.5 H 86 V 57.5 H 106 V 67.5 H 76 Z" />
+    <!-- n (114..144) -->
+    <path d="M 114 27.5 H 134 V 37.5 H 144 V 67.5 H 134 V 37.5 H 124 V 67.5 H 114 Z" />
+    <!-- t (152..182) -->
+    <path d="M 152 17.5 H 162 V 27.5 H 182 V 37.5 H 162 V 57.5 H 172 V 47.5 H 182 V 67.5 H 152 Z" />
+    <!-- u (190..220) -->
+    <path d="M 190 27.5 H 200 V 57.5 H 210 V 27.5 H 220 V 67.5 H 190 Z" />
+    <!-- i (228..238) -->
+    <rect x="228" y="12.5" width="10" height="10" />
+    <rect x="228" y="27.5" width="10" height="40" />
+    <!-- j (foot 310..330, stem 320..330) -->
+    <rect x="320" y="12.5" width="10" height="10" />
+    <path d="M 320 27.5 H 330 V 86 H 310 V 76 H 320 Z" />
+  </g>
+
+  <!-- Geometric Duke-4 hybrid silhouette (246..312, 8 units from i and 8 units from j) -->
+  <path
+    fill="currentColor"
+    mask={`url(#${maskId})`}
+    d="M 282 0 H 302 V 48.5 H 312 V 67.5 H 302 V 86 H 282 V 67.5 H 246 V 50 Z"
+  />
+
+  <!-- Duke's iconic red nose -->
+  <circle cx="281.5" cy="41" r="10.4" fill="var(--logo-nose, var(--accent))" />
+</svg>

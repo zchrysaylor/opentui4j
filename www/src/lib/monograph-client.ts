@@ -27,7 +27,7 @@ function paintTile(fill: (data: Uint8ClampedArray, random: () => number) => void
   return `url(${canvas.toDataURL("image/png")})`;
 }
 
-function applyPaperTextures(): void {
+export function applyPaperTextures(): void {
   const grain = paintTile((data, random) => {
     for (let i = 0; i < data.length; i += 4) {
       data[i] = data[i + 1] = data[i + 2] = Math.floor(random() * 255);
@@ -179,11 +179,15 @@ function toggleTheme(): void {
   }
 }
 
-function initTheme(): void {
+export function initTheme(): void {
   applyTheme(currentTheme());
   for (const button of document.querySelectorAll("#theme, #themeSmall")) {
     button.addEventListener("click", toggleTheme);
   }
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    applyTheme(readStoredTheme() ?? currentTheme());
+  });
 }
 
 function initNavigation(): void {

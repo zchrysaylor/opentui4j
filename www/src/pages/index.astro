@@ -1,22 +1,875 @@
 ---
-import { getEntry, render } from "astro:content";
-import MonographLayout from "../layouts/MonographLayout.astro";
+import OpenTui4jLogo from "../components/OpenTui4jLogo.astro";
 import { CHAPTERS, chapterHref } from "../lib/chapters";
+import "../styles/fonts.css";
+import "../styles/monograph.css";
 
-const entry = await getEntry("chapters", "01-architecture");
-if (!entry) throw new Error("Chapter 01-architecture is missing from the chapters collection");
-const { Content } = await render(entry);
 const hrefs = JSON.stringify(CHAPTERS.map((chapter) => chapterHref(chapter.order)));
+
+const speculationRules = JSON.stringify(
+  Object.fromEntries(
+    ["prefetch", "prerender"].map((action) => [
+      action,
+      [
+        {
+          where: {
+            and: [
+              { href_matches: ["/", "/chapters/*"] },
+              { not: { href_matches: "/chapters/*.md" } },
+            ],
+          },
+          eagerness: "conservative",
+        },
+      ],
+    ]),
+  ),
+);
+
+const ICONS_THEME =
+  '<svg class="ico ico-celestial ico-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4"/><circle cx="10" cy="10" r=".9" fill="currentColor" stroke="none"/><path d="M10 1.8v2.6M10 15.6v2.6M1.8 10h2.6M15.6 10h2.6M4.4 4.4l1.7 1.7M13.9 13.9l1.7 1.7M15.6 4.4l-1.7 1.7M6.1 13.9l-1.7 1.7"/></svg>' +
+  '<svg class="ico ico-celestial ico-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.8 3.2A6.9 6.9 0 1 0 16.8 14.3A5.4 5.4 0 1 1 12.8 3.2Z"/><path d="M14.5 5.2v2.4M13.3 6.4h2.4"/></svg>';
+
+interface FeatureDemo {
+  readonly id: string;
+  readonly label: string;
+  readonly title: string;
+  readonly meta: string;
+  readonly lines: readonly string[];
+  readonly captionPrefix: string;
+  readonly chapterHref: string;
+  readonly chapterLabel: string;
+}
+
+const FEATURES: readonly FeatureDemo[] = [
+  {
+    id: "ffm",
+    label: "It binds OpenTUI's Zig core via Java's Foreign Function & Memory API.",
+    title: "opentui.h · v0.9.19",
+    meta: "java.lang.foreign",
+    lines: [
+      '<span class="tok-cm">// zero JNI glue · verified SHA-256 ABI</span>',
+      '<span class="tok-kw">var</span> lib = <span class="tok-fn">OpenTuiNative</span>.load();',
+      'downcalls  <span class="tok-nu">295</span>  <span class="tok-cm">// MemorySegment</span>',
+      'structs    <span class="tok-nu">103</span>  <span class="tok-cm">// StructLayout</span>',
+      'constants  <span class="tok-nu">858</span>  <span class="tok-cm">// generated ABI</span>',
+      '<span class="tok-st">✓</span> darwin · linux · musl · windows',
+    ],
+    captionPrefix: "Read the bindings in",
+    chapterHref: "/chapters/02-generated-ffm-abi",
+    chapterLabel: "Chapter 02",
+  },
+  {
+    id: "renderables",
+    label: "You write idiomatic Java renderables and headless tuiparts components.",
+    title: "HelloExample.java",
+    meta: "opentui4j",
+    lines: [
+      '<span class="tok-kw">var</span> card = <span class="tok-kw">new</span> <span class="tok-fn">BoxRenderable</span>(app)',
+      '  .border(BorderStyle.<span class="tok-nu">ROUNDED</span>)',
+      '  .padding(<span class="tok-nu">1</span>, <span class="tok-nu">2</span>)',
+      '  .child(<span class="tok-kw">new</span> <span class="tok-fn">TextRenderable</span>(app,',
+      '    StyledText.<span class="tok-fn">t</span>(<span class="tok-st">"Hello, "</span>, <span class="tok-fn">bold</span>(<span class="tok-st">"Java"</span>))));',
+      '<span class="tok-cm">// fluent events · Core + Parts</span>',
+    ],
+    captionPrefix: "Explore widgets in",
+    chapterHref: "/chapters/10-core-renderables",
+    chapterLabel: "Chapter 10",
+  },
+  {
+    id: "flexbox",
+    label: "You arrange boxes, scroll views, and tables with flexbox.",
+    title: "yoga-flexbox · 80×24",
+    meta: "60 fps diff",
+    lines: [
+      '┌─ nav ──┬─ TextTableRenderable ──┐',
+      '│ <span class="tok-kw">▸</span> core │ module       size      │',
+      '│   parts│ <span class="tok-fn">sys</span>         <span class="tok-nu">295</span> fns   │',
+      '│   labs │ <span class="tok-fn">parts</span>        <span class="tok-nu">16</span> parts │',
+      '└────────┴────────────────────────┘',
+      '<span class="tok-cm">SplitFooter · ScrollBox · AsciiFont</span>',
+    ],
+    captionPrefix: "See split layouts in",
+    chapterHref: "/chapters/11-split-footer-scrollback",
+    chapterLabel: "Chapter 11",
+  },
+  {
+    id: "controls",
+    label: "You add selects, inputs, tabs, and dialogs with keyboard and mouse controls.",
+    title: "opentui4j-parts",
+    meta: "6 themes",
+    lines: [
+      'Tabs  <span class="tok-kw">[General]</span>  Theme  Keymap',
+      '  [<span class="tok-st">✓</span>] Enable turbo mode',
+      '  (<span class="tok-kw">●</span>) gruvbox   ( ) catppuccin',
+      '  slider  <span class="tok-fn">━━━━━━━━</span><span class="tok-kw">●</span>───  <span class="tok-nu">68%</span>',
+      '  <span class="tok-cm">roving focus · SGR mouse · CSI</span>',
+      '<span class="tok-st">✓</span> 16 headless primitives &amp; recipes',
+    ],
+    captionPrefix: "Inspect themes in",
+    chapterHref: "/chapters/13-themestore-recipes",
+    chapterLabel: "Chapter 13",
+  },
+  {
+    id: "native",
+    label: "You test headlessly in JUnit and compile to GraalVM Native Image binaries.",
+    title: "TestApp + native-image",
+    meta: "~25 ms boot",
+    lines: [
+      '<span class="tok-kw">try</span> (<span class="tok-fn">TestApp</span> t = TestApp.<span class="tok-fn">create</span>(<span class="tok-nu">60</span>, <span class="tok-nu">12</span>)) {',
+      '  t.<span class="tok-fn">pressKey</span>(<span class="tok-st">"space"</span>);',
+      '  <span class="tok-fn">assertTrue</span>(t.screenText().contains(<span class="tok-st">"✓"</span>));',
+      '}',
+      '<span class="tok-cm">$ ./opentui4j-hello  # no JDK needed</span>',
+      '<span class="tok-st">✓</span> bundled reachability metadata',
+    ],
+    captionPrefix: "Build binaries in",
+    chapterHref: "/chapters/14-testing-native-image",
+    chapterLabel: "Chapter 14",
+  },
+];
 ---
 
-<MonographLayout chapter={entry.data}>
-  <script is:inline slot="head" data-hrefs={hrefs}>
-    // The single-file guide addressed chapters as #chapter-N.
-    (() => {
-      const legacy = /^#chapter-(\d+)$/.exec(location.hash);
-      const href = legacy && JSON.parse(document.currentScript.dataset.hrefs)[legacy[1] - 1];
-      if (href && href !== "/") location.replace(href);
-    })();
-  </script>
-  <Content />
-</MonographLayout>
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script is:inline>try{var _t=JSON.parse(localStorage.getItem('opentui4j.guide.theme'));if(_t==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
+    <script is:inline data-hrefs={hrefs}>
+      (() => {
+        const legacy = /^#chapter-(\d+)$/.exec(location.hash);
+        const href = legacy && JSON.parse(document.currentScript.dataset.hrefs)[legacy[1] - 1];
+        if (href) location.replace(href);
+      })();
+    </script>
+    <title>opentui4j</title>
+    <meta
+      name="description"
+      content="Java 25+ bindings for OpenTUI Core and tuiparts.sh over the Foreign Function & Memory API — zero JNI glue, zero JavaScript runtime."
+    />
+    <link rel="canonical" href={new URL("/", Astro.site)} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/fonts/openmono-kinky-regular.woff2?v=1" as="font" type="font/woff2" crossorigin />
+    <link rel="describedby" href="/llms.txt" />
+    <script is:inline type="speculationrules" set:html={speculationRules} />
+  </head>
+  <body class="landing-body">
+    <div class="page-grain" aria-hidden="true"></div>
+    <div class="landing-wash" aria-hidden="true">
+      <svg class="wash-day" viewBox="0 0 900 400" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="lw-dsky" x2="0" y2="1"><stop offset="0" stop-color="#d8dde3"/><stop offset=".55" stop-color="#bcc4ce"/><stop offset="1" stop-color="#d8dde3"/></linearGradient>
+          <radialGradient id="lw-dhalo" cx=".72" cy=".28" r=".3"><stop offset="0" stop-color="#e9edf2" stop-opacity=".82"/><stop offset="1" stop-color="#d8dde3" stop-opacity="0"/></radialGradient>
+          <pattern id="lw-dgrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0v24" fill="none" stroke="#6f7b89" stroke-opacity=".14" stroke-width="1"/></pattern>
+          <filter id="lw-dblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"/></filter>
+        </defs>
+        <rect width="900" height="400" fill="url(#lw-dsky)"/>
+        <rect width="900" height="400" fill="url(#lw-dgrid)"/>
+        <circle cx="648" cy="112" r="126" fill="url(#lw-dhalo)"/>
+        <path d="M-20 265 Q160 185 330 235 T640 198 Q780 170 920 235 L920 400 L-20 400 Z" fill="#7c8693" opacity=".32" filter="url(#lw-dblur)"/>
+      </svg>
+      <svg class="wash-night" viewBox="0 0 900 400" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="lw-nsky" x2="0" y2="1"><stop offset="0" stop-color="#252628"/><stop offset=".62" stop-color="#343638"/><stop offset="1" stop-color="#1d1e1f"/></linearGradient>
+          <radialGradient id="lw-nhalo" cx=".72" cy=".28" r=".3"><stop offset="0" stop-color="#f55d53" stop-opacity=".2"/><stop offset=".5" stop-color="#9a9c9e" stop-opacity=".1"/><stop offset="1" stop-color="#252628" stop-opacity="0"/></radialGradient>
+          <pattern id="lw-ngrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0v24" fill="none" stroke="#9a9c9e" stroke-opacity=".08" stroke-width="1"/></pattern>
+          <filter id="lw-nblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"/></filter>
+        </defs>
+        <rect width="900" height="400" fill="url(#lw-nsky)"/>
+        <rect width="900" height="400" fill="url(#lw-ngrid)"/>
+        <circle cx="648" cy="112" r="128" fill="url(#lw-nhalo)"/>
+        <path d="M-20 265 Q160 185 330 235 T640 198 Q780 170 920 235 L920 400 L-20 400 Z" fill="#292a2c" opacity=".72" filter="url(#lw-nblur)"/>
+      </svg>
+      <div class="wash-tint"></div>
+      <div class="wash-fade"></div>
+    </div>
+
+    <div class="landing-page">
+      <main class="landing-reading">
+        <header class="landing-header">
+          <h1 class="landing-h1">
+            <OpenTui4jLogo class="landing-logo" />
+          </h1>
+          <p class="landing-lead">A Java 25+ library to build terminal user interfaces.</p>
+        </header>
+
+        <div class="band" data-band>
+          <div class="screen" id="feature-preview" aria-hidden="true">
+            <div class="plate">
+              <div class="plate-head">
+                <span class="plate-title" data-plate-title></span>
+                <span class="plate-meta" data-plate-meta></span>
+                <button class="plate-close" type="button" aria-label="Close preview" title="Close (Esc)">×</button>
+              </div>
+              <pre class="plate-term" data-plate-body></pre>
+              <div class="plate-foot">
+                <span>[j/k] cycle</span>
+                <span>[esc] close</span>
+              </div>
+            </div>
+            <p class="plate-caption">
+              <span data-caption-prefix></span>{" "}
+              <a href="/chapters/01-architecture" data-caption-link></a>.
+            </p>
+          </div>
+
+          <div class="copy">
+            <ul class="feature-list">
+              {
+                FEATURES.map((feature, index) => (
+                  <li>
+                    <button
+                      type="button"
+                      class="feature-trigger"
+                      data-feature-index={index}
+                      aria-controls="feature-preview"
+                      aria-expanded="false"
+                    >
+                      {feature.label}
+                    </button>
+                  </li>
+                ))
+              }
+            </ul>
+
+            <p class="proof-line">
+              Zero JNI glue, zero JavaScript runtime — prebuilt native JARs for 8 platforms.
+            </p>
+
+            <div class="divider-wrap">
+              <pre class="block-divider" data-block-divider="hopper" aria-hidden="true">▄▁▁▁▁▁▁▁▁▁▁▁</pre>
+            </div>
+
+            <nav class="primary-nav" aria-label="Primary">
+              <a href="/chapters/01-architecture">Documentation</a>
+              <a href="/chapters/11-split-footer-scrollback">Scrollback</a>
+              <a href="/chapters/13-themestore-recipes">Parts &amp; Themes</a>
+              <a href="/chapters/14-testing-native-image">Native Image</a>
+            </nav>
+
+            <footer class="landing-footer">
+              <p>
+                <button
+                  id="theme"
+                  class="footer-theme"
+                  type="button"
+                  aria-label="Switch to light grey edition"
+                  title="Toggle edition"
+                  set:html={ICONS_THEME}
+                />
+                <a
+                  class="footer-github"
+                  href="https://github.com/zchrysaylor/opentui4j"
+                  aria-label="opentui4j on GitHub"
+                  title="GitHub"
+                >
+                  <svg viewBox="-2.5 -2.5 21 21" aria-hidden="true">
+                    <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-1.08-2.7-1.08-.37-.93-.9-1.18-.9-1.18-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.6.83-2.16-.09-.2-.36-1.02.07-2.13 0 0 .68-.22 2.2.82A7.7 7.7 0 0 1 8 3.69a7.7 7.7 0 0 1 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.11.17 1.93.09 2.13.51.56.82 1.28.82 2.16 0 3.08-1.88 3.75-3.66 3.95.29.25.54.74.54 1.5v2.23c0 .21.14.46.55.38A8 8 0 0 0 8 0Z" />
+                  </svg>
+                </a>
+                <span>
+                  MIT license. Built on <a href="https://opentui.com">OpenTUI</a> &amp;{" "}
+                  <a href="https://tuiparts.sh">tuiparts.sh</a>.
+                </span>
+              </p>
+            </footer>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script id="feature-demos" type="application/json" set:html={JSON.stringify(FEATURES)} />
+
+    <script>
+      import { applyPaperTextures, initTheme } from "../lib/monograph-client";
+
+      applyPaperTextures();
+      initTheme();
+
+      // 110ms Unicode block hopper divider (adapted from opentui.com)
+      const divider = document.querySelector<HTMLPreElement>("[data-block-divider]");
+      if (divider) {
+        const range = Array.from({ length: 12 }, (_, idx) => idx);
+        const bounce = [...range, ...range.slice(1, -1).reverse()];
+        const draw = (pos: number, ch: string): string =>
+          range.map((col) => (col === pos ? ch : "▁")).join("");
+        const frames: string[] = [];
+        for (let i = 0; i < bounce.length; i++) {
+          const cur = bounce[i] ?? 0;
+          const next = bounce[(i + 1) % bounce.length] ?? 0;
+          frames.push(draw(cur, "▄"), draw(cur, "▄"), draw(cur, "▀"), draw(next, "▀"));
+        }
+
+        const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+        let tick = 0;
+        let remaining = 0;
+        let active = false;
+        let timer = 0;
+
+        const stop = (): void => {
+          if (timer) {
+            window.clearInterval(timer);
+            timer = 0;
+          }
+        };
+
+        const step = (): void => {
+          if (!active) {
+            stop();
+            return;
+          }
+          const idx = tick % frames.length;
+          if (remaining <= 0 && idx === 0) {
+            active = false;
+            divider.textContent = frames[0] ?? "";
+            stop();
+            return;
+          }
+          divider.textContent = frames[idx] ?? "";
+          tick++;
+          remaining--;
+        };
+
+        const run = (durationMs: number): void => {
+          if (reduced.matches || active) return;
+          tick = 0;
+          remaining = Math.max(frames.length, Math.round(durationMs / 110));
+          active = true;
+          if (!timer) timer = window.setInterval(step, 110);
+        };
+
+        divider.textContent = frames[0] ?? "";
+        divider.addEventListener("pointerenter", () => run(0));
+        divider.addEventListener("click", () => run(0));
+        run(3600);
+
+        reduced.addEventListener("change", (event) => {
+          if (event.matches) {
+            active = false;
+            stop();
+            divider.textContent = frames[0] ?? "";
+          }
+        });
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) stop();
+          else if (active && !timer) timer = window.setInterval(step, 110);
+        });
+      }
+
+      // 75ms stepped expanding feature stage with j/k/Arrow/Escape keyboard navigation
+      interface FeaturePayload {
+        title: string;
+        meta: string;
+        lines: string[];
+        captionPrefix: string;
+        chapterHref: string;
+        chapterLabel: string;
+      }
+
+      const raw = document.querySelector<HTMLScriptElement>("#feature-demos")?.textContent;
+      const band = document.querySelector<HTMLElement>("[data-band]");
+      const screen = band?.querySelector<HTMLElement>("#feature-preview");
+      const list = band?.querySelector<HTMLElement>(".feature-list");
+      const titleEl = band?.querySelector<HTMLElement>("[data-plate-title]");
+      const metaEl = band?.querySelector<HTMLElement>("[data-plate-meta]");
+      const bodyEl = band?.querySelector<HTMLElement>("[data-plate-body]");
+      const prefixEl = band?.querySelector<HTMLElement>("[data-caption-prefix]");
+      const linkEl = band?.querySelector<HTMLAnchorElement>("[data-caption-link]");
+      const closeBtn = band?.querySelector<HTMLButtonElement>(".plate-close");
+      const triggers = [...(band?.querySelectorAll<HTMLButtonElement>("[data-feature-index]") ?? [])];
+
+      if (raw && band && screen && list && titleEl && metaEl && bodyEl && prefixEl && linkEl) {
+        const demos = JSON.parse(raw) as FeaturePayload[];
+        let activeBtn: HTMLButtonElement | null = null;
+
+        const open = (btn: HTMLButtonElement): void => {
+          const idx = Number(btn.dataset.featureIndex);
+          const demo = demos[idx];
+          if (!demo) return;
+
+          titleEl.textContent = demo.title;
+          metaEl.textContent = demo.meta;
+          bodyEl.innerHTML = demo.lines.join("\n");
+          prefixEl.textContent = demo.captionPrefix;
+          linkEl.href = demo.chapterHref;
+          linkEl.textContent = demo.chapterLabel;
+
+          band.classList.add("playing");
+          screen.setAttribute("aria-hidden", "false");
+          activeBtn = btn;
+
+          for (const item of triggers) {
+            const selected = item === btn;
+            item.classList.toggle("active", selected);
+            item.setAttribute("aria-expanded", String(selected));
+          }
+        };
+
+        const close = (restoreFocus = false): void => {
+          const previous = activeBtn;
+          band.classList.remove("playing");
+          screen.setAttribute("aria-hidden", "true");
+          activeBtn = null;
+          for (const item of triggers) {
+            item.classList.remove("active");
+            item.setAttribute("aria-expanded", "false");
+          }
+          if (restoreFocus) previous?.focus();
+        };
+
+        for (const btn of triggers) {
+          btn.addEventListener("click", () => {
+            if (activeBtn === btn) close();
+            else open(btn);
+          });
+        }
+
+        closeBtn?.addEventListener("click", () => close(true));
+
+        const stepByKey: Record<string, number> = {
+          ArrowDown: 1,
+          j: 1,
+          ArrowUp: -1,
+          k: -1,
+        };
+
+        window.addEventListener("keydown", (event) => {
+          if (event.metaKey || event.ctrlKey || event.altKey) return;
+          if (event.key === "Escape") {
+            if (activeBtn) close(true);
+            return;
+          }
+          const delta = stepByKey[event.key];
+          if (!delta) return;
+          const scrollable = document.documentElement.scrollHeight > window.innerHeight;
+          if (event.key.startsWith("Arrow") && scrollable && !list.contains(document.activeElement)) return;
+          event.preventDefault();
+          const currentIdx = activeBtn ? triggers.indexOf(activeBtn) : delta > 0 ? -1 : 0;
+          const nextBtn = triggers[(currentIdx + delta + triggers.length) % triggers.length];
+          if (nextBtn) {
+            nextBtn.focus();
+            open(nextBtn);
+          }
+        });
+      }
+    </script>
+  </body>
+</html>
+
+<style>
+  :root {
+    --content-width: 36rem;
+    --page-gutter: 1.5rem;
+    --motion-step: 75ms;
+  }
+
+  .landing-body {
+    position: relative;
+    min-height: 100svh;
+    padding: 4.25rem var(--page-gutter) 4rem;
+    font: 400 15.5px/1.58 var(--body);
+    color: var(--copy);
+  }
+
+  .landing-wash {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 400px;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+  }
+  .landing-wash svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    transition: opacity .6s ease;
+  }
+
+  .landing-page {
+    position: relative;
+    z-index: 1;
+    width: min(100%, var(--content-width));
+    margin-inline: auto;
+  }
+
+  .landing-h1 {
+    margin: 0 0 1.5rem;
+    text-align: left;
+    text-transform: none;
+    letter-spacing: 0;
+    line-height: 1;
+  }
+
+  .landing-h1 :global(.landing-logo) {
+    display: block;
+    width: 316px;
+    height: auto;
+    color: var(--ink);
+  }
+
+  .landing-lead {
+    margin: 0;
+    color: var(--ink);
+  }
+
+  .band {
+    position: relative;
+    width: 100%;
+    margin-block: 1.5rem 0;
+    transition: width var(--motion-step) linear var(--motion-step);
+  }
+
+  .band.playing {
+    width: min(55.5rem, calc(50vw + var(--content-width) / 2 - var(--page-gutter)));
+    min-height: 19rem;
+    transition-delay: 0s;
+  }
+
+  .copy {
+    width: 100%;
+    transition: width var(--motion-step) linear var(--motion-step);
+  }
+
+  .band.playing .copy {
+    width: calc(100% - 22.5rem);
+    transition-delay: 0s;
+  }
+
+  .feature-list {
+    margin: 0;
+    padding-inline-start: 1.45rem;
+  }
+
+  .feature-list li + li {
+    margin-top: 0.12rem;
+  }
+
+  .feature-trigger {
+    display: block;
+    color: var(--copy);
+    font: inherit;
+    text-align: left;
+    transition: color .15s ease;
+  }
+
+  .feature-trigger:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .feature-trigger.active {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .proof-line {
+    margin: 1.5rem 0 0;
+    color: var(--copy);
+  }
+
+  .screen {
+    position: absolute;
+    inset: -0.15rem 0 auto auto;
+    width: 21rem;
+    clip-path: inset(0 100% 0 0);
+    visibility: hidden;
+    pointer-events: none;
+    overflow: hidden;
+    transition:
+      clip-path var(--motion-step) linear,
+      visibility 0s linear var(--motion-step);
+  }
+
+  .band.playing .screen {
+    clip-path: inset(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: var(--motion-step), var(--motion-step);
+  }
+
+  .plate {
+    position: relative;
+    isolation: isolate;
+    background: var(--panel);
+    border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+    border-radius: 2px;
+    padding: 10px 10px 8px;
+  }
+
+  .plate::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--cotton) 0 0 / 256px 256px;
+    mix-blend-mode: multiply;
+    opacity: .16;
+  }
+
+  :root[data-theme="night"] .plate::after {
+    mix-blend-mode: screen;
+    opacity: .1;
+  }
+
+  .plate-head,
+  .plate-term,
+  .plate-foot {
+    position: relative;
+    z-index: 1;
+  }
+
+  .plate-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 0 2px 7px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+    font: 600 10.5px/1.35 var(--display);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  .plate-title {
+    color: var(--accent);
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 11px;
+  }
+
+  .plate-meta {
+    margin-left: auto;
+    color: var(--faint);
+    font-weight: 500;
+  }
+
+  .plate-close {
+    color: var(--faint);
+    font: 600 13px/1 var(--mono);
+    padding: 0 2px;
+    transition: color .15s ease;
+  }
+
+  .plate-close:hover {
+    color: var(--accent);
+  }
+
+  .plate-term {
+    margin: 8px 0 0;
+    padding: 11px 12px;
+    background: var(--well);
+    border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+    border-left: 2px solid var(--accent);
+    border-radius: 1px;
+    white-space: pre;
+    overflow-x: auto;
+    font: 400 11.2px/1.56 var(--mono);
+    color: var(--ink);
+  }
+
+  .plate-foot {
+    display: flex;
+    justify-content: space-between;
+    padding: 7px 2px 0;
+    font: 500 10px/1.3 var(--mono);
+    color: var(--faint);
+  }
+
+  .plate-caption {
+    margin: 0.45rem 0 0;
+    font: 400 12px/1.45 var(--body);
+    color: var(--faint);
+  }
+
+  .plate-caption a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .plate-caption a:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .divider-wrap {
+    margin-block-start: 1.5rem;
+  }
+
+  .block-divider {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    line-height: 1.5;
+    white-space: pre;
+    overflow: hidden;
+    cursor: pointer;
+    user-select: none;
+    width: fit-content;
+  }
+
+  .primary-nav {
+    margin-block-start: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .primary-nav a {
+    color: var(--accent);
+    font-weight: 700;
+    text-decoration: none;
+    width: fit-content;
+    transition: opacity .15s ease;
+  }
+
+  .primary-nav a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .landing-footer {
+    margin-block-start: 1.5rem;
+    color: var(--faint);
+    font-size: 14px;
+  }
+
+  .landing-footer p {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0;
+  }
+
+  .footer-theme {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.05rem;
+    height: 1.05rem;
+    color: var(--copy);
+    padding: 0;
+    transition: color .15s ease;
+  }
+
+  .footer-theme:hover {
+    color: var(--accent);
+  }
+
+  .footer-theme :global(.ico-celestial) {
+    width: 16px;
+    height: 16px;
+  }
+
+  .footer-github {
+    display: inline-flex;
+    align-items: center;
+    width: 1.05rem;
+    height: 1.05rem;
+    margin-inline: 1ch;
+    color: var(--copy);
+    transition: color .15s ease;
+  }
+
+  .footer-github:hover {
+    color: var(--accent);
+  }
+
+  .footer-github svg {
+    width: 100%;
+    height: 100%;
+    fill: currentColor;
+    display: block;
+  }
+
+  .landing-footer a:not(.footer-github) {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .landing-footer a:not(.footer-github):hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  @media (width <= 64rem) {
+    .band,
+    .band.playing {
+      width: 100%;
+      min-height: 0;
+      position: static;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 0fr auto;
+      row-gap: 0;
+      transition:
+        grid-template-rows calc(2 * var(--motion-step)) linear,
+        row-gap calc(2 * var(--motion-step)) linear;
+    }
+
+    .band.playing {
+      grid-template-rows: 1fr auto;
+      row-gap: 1.5rem;
+    }
+
+    .screen {
+      position: static;
+      inset: auto;
+      grid-area: 1 / 1;
+      width: min(100%, 26rem);
+      min-height: 0;
+      clip-path: none;
+      transition: visibility 0s linear calc(2 * var(--motion-step));
+    }
+
+    .band.playing .screen {
+      transition-delay: 0s;
+    }
+
+    .copy,
+    .band.playing .copy {
+      grid-area: 2 / 1;
+      width: auto;
+      transition: none;
+    }
+  }
+
+  @media (width <= 40rem) {
+    :root {
+      --page-gutter: 1rem;
+    }
+
+    .landing-body {
+      padding: 1.75rem var(--page-gutter) 2.5rem;
+      font-size: 14.5px;
+    }
+
+    .landing-h1 :global(.landing-logo) {
+      width: 248px;
+    }
+
+    .feature-list {
+      padding-inline-start: 1.2rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .band,
+    .copy,
+    .screen,
+    .landing-wash svg {
+      transition: none;
+    }
+  }
+</style>

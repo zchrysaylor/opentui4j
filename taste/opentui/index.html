@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · opentui.com</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,700;1,400&display=swap">
+<style>
+  /* The canvas around the pieces, never the pieces themselves. */
+  :root {
+    --canvas: #141414;
+    --canvas-ink: #8a8a8a;
+    --canvas-ink-strong: #ededed;
+    --canvas-panel: rgba(28, 28, 28, .92);
+    --canvas-line: rgba(255, 255, 255, .1);
+  }
+  /* The taste's values, named by role. Pieces use these, so they can be lifted in one go. */
+  :root {
+    --taste-ground: #000000;
+    --taste-ink: #ededed;
+    --taste-ink-soft: #8a8a8a;
+    --taste-link: #4d8eff;
+    --taste-light-ground: #ffffff;
+    --taste-cobalt-ground: #fffdf8;
+    --taste-cobalt-ink: #200f1a;
+    --taste-cobalt-link: #2046e8;
+    --taste-cobalt-accent: #ff381d;
+    --taste-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --taste-step: 75ms;
+    --taste-radius: 0px;
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · opentui.com
+Source:   https://opentui.com/ · captured 2026-12-22
+Feels:    stark terminal manifesto: pure black void, one 36rem monospace column, raw links, and stepped 75ms mechanical wipes
+Rules:    - Dark default: ink #ededed and link #4d8eff on #000000; alternates swap to #fff/#000, #fff/#1131e9, or #fffdf8/#2046e8/#ff381d
+          - Single monospace family at 16/24 (400) for reading, 14/21 UI, 12/18 captions; 700 bold only on primary nav links, tracking 0
+          - One centred column capped at 36rem (576px, 40% of 1440px), 64px top padding, 24px vertical rhythm between blocks
+          - Zero boxes, borders, shadows, or radii (0px everywhere); links and bullet triggers signal interactivity with underline on hover
+          - Expanding stage opens in two 75ms linear steps: column shifts left 75ms before 320px media wipes open via clip-path inset
+          - 12-glyph Unicode block divider steps at 110ms on load, hover, and click; 4-mode theme switcher cycles via a 16px half-disc
+Swaps:    OpenMono (400/700, SIL OFL) -> IBM Plex Mono (400/700, OFL via Google Fonts) to avoid linking source font files
+Avoid:    cards, borders, rounded corners, drop shadows, sans-serif headings, easing curves on mechanical wipes, decorative colour
+          source.png is the reference: not committed, remove it before sharing.
+-->
+
+<template id="source" data-name="Source · opentui.com, first screen" data-w="720">
+  <style>
+    :host { display: block; background: #000000; color: #ededed; font: 400 12px/18px var(--taste-mono); }
+    figure { margin: 0; }
+    img { display: block; width: 100%; height: auto; }
+    figcaption { padding: 12px 16px; color: var(--taste-ink-soft); border-top: 1px solid rgba(255, 255, 255, .12); }
+  </style>
+  <figure>
+    <img src="source.png" alt="Reference capture of opentui.com first screen at 1440 by 900 pixels">
+    <figcaption>https://opentui.com/ · 1440 × 900 · dark default</figcaption>
+  </figure>
+</template>
+
+<template id="palette" data-name="Palette · dark void, electric link and three print modes" data-w="680">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 400 12px/18px var(--taste-mono); }
+    .wrap { padding: 28px; }
+    .strip { display: flex; height: 108px; outline: 1px solid rgba(255, 255, 255, .16); }
+    .keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 14px; margin-top: 20px; }
+    .keys i { display: block; width: 16px; height: 16px; margin-bottom: 8px; outline: 1px solid rgba(255, 255, 255, .2); }
+    .role { color: var(--taste-ink-soft); margin-top: 2px; }
+    .sub-head { margin: 24px 0 10px; color: var(--taste-ink-soft); }
+    .alt-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .mode-bar { padding: 10px 12px; display: flex; justify-content: space-between; align-items: baseline; }
+  </style>
+  <div class="wrap">
+    <div class="strip">
+      <div style="flex:82;background:#000000"></div>
+      <div style="flex:12;background:#ededed"></div>
+      <div style="flex:4;background:#4d8eff"></div>
+      <div style="flex:2;background:#8a8a8a"></div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#000000"></i>#000000<div class="role">ground · void, 82%</div></div>
+      <div><i style="background:#ededed"></i>#ededed<div class="role">ink · copy &amp; mark, 12%</div></div>
+      <div><i style="background:#4d8eff"></i>#4d8eff<div class="role">link · nav &amp; credit, 4%</div></div>
+      <div><i style="background:#8a8a8a"></i>#8a8a8a<div class="role">muted · captions, 2%</div></div>
+    </div>
+    <div class="sub-head">alternate themes cycled by footer toggle</div>
+    <div class="alt-strip">
+      <div class="mode-bar" style="background:#ffffff;color:#000000"><span>light</span><span style="color:#0000ee">#fff / #000</span></div>
+      <div class="mode-bar" style="background:#ffffff;color:#1131e9"><span>blue</span><span style="color:#6e8bff">#1131e9</span></div>
+      <div class="mode-bar" style="background:#fffdf8;color:#200f1a"><span>cobalt</span><span style="color:#ff381d">#2046e8 · #ff381d</span></div>
+    </div>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · single monospace family in two weights" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-mono); }
+    .card { padding: 28px; display: grid; grid-template-columns: auto 1fr; gap: 10px 28px; align-items: end; }
+    .aa { font-size: 96px; line-height: .88; font-weight: 400; letter-spacing: 0; }
+    .set { font-size: 14px; line-height: 22px; color: var(--taste-ink-soft); word-break: break-all; }
+    .weights { grid-column: 1 / -1; margin-top: 20px; border-top: 1px solid rgba(255, 255, 255, .14); }
+    .weights div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; border-bottom: 1px solid rgba(255, 255, 255, .14); font-size: 16px; line-height: 24px; }
+    .weights span { font-size: 12px; font-weight: 400; color: var(--taste-ink-soft); white-space: nowrap; }
+    .name { grid-column: 1 / -1; margin-top: 14px; font-size: 12px; line-height: 18px; color: var(--taste-ink-soft); }
+  </style>
+  <div class="card">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 ▁▂▃▄▅▆▇█</div>
+    <div class="weights">
+      <div style="font-weight:400">Cell-level layout without a browser. <span>400 · reading copy, bullets, footer</span></div>
+      <div style="font-weight:700;color:var(--taste-link)">Reference manual <span>700 · primary nav links only</span></div>
+    </div>
+    <div class="name">OpenMono (SIL OFL) → swapped here to IBM Plex Mono (OFL)</div>
+  </div>
+</template>
+
+<template id="type-scale" data-name="Type scale · tight monospace ladder from heading to caption" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-mono); }
+    .row { display: grid; grid-template-columns: 1fr 228px; align-items: baseline; gap: 20px; padding: 14px 28px; border-top: 1px solid rgba(255, 255, 255, .12); }
+    .row:first-child { border-top: 0; padding-top: 28px; }
+    .row:last-child { padding-bottom: 28px; }
+    .label { font-size: 12px; line-height: 18px; color: var(--taste-ink-soft); font-variant-numeric: tabular-nums; }
+  </style>
+  <div class="row"><span style="font: 400 30px/36px var(--taste-mono)">Terminal primitives</span><span class="label">h1 · 400 · 30/36 · 0</span></div>
+  <div class="row"><span style="font: 400 18px/27px var(--taste-mono)">Layout engine notes</span><span class="label">h2 · 400 · 18/27 · 0</span></div>
+  <div class="row"><span style="font: 700 16px/24px var(--taste-mono); color: var(--taste-link)">Architecture guide</span><span class="label">nav · 700 · 16/24 · 0</span></div>
+  <div class="row"><span style="font: 400 16px/24px var(--taste-mono)">A toolkit for grid-aligned console apps.</span><span class="label">reading · 400 · 16/24 · 0</span></div>
+  <div class="row"><span style="font: 400 14px/21px var(--taste-mono)">MIT license. Source on GitHub.</span><span class="label">ui body · 400 · 14/21 · 0</span></div>
+  <div class="row"><span style="font: 400 12px/18px var(--taste-mono); color: var(--taste-ink-soft)">Frame demo captured at 60 fps.</span><span class="label">caption · 400 · 12/18 · 0</span></div>
+</template>
+
+<template id="signature" data-name="Signature · crisp pixel mark, bullet triggers and 75ms wipe stage" data-w="960">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 400 16px/1.5 var(--taste-mono); }
+    .sheet { padding: 48px 56px; }
+    .col { width: 520px; }
+    .mark { width: 224px; height: 54px; display: block; margin-bottom: 24px; color: var(--taste-ink); }
+    .lead { margin: 0 0 24px; }
+    .band { position: relative; width: 100%; margin: 24px 0; transition: width var(--taste-step) linear var(--taste-step); }
+    .band.playing { width: 848px; min-height: 278px; transition-delay: 0s; }
+    .copy { width: 100%; transition: width var(--taste-step) linear var(--taste-step); }
+    .band.playing .copy { width: calc(100% - 344px); transition-delay: 0s; }
+    ul { margin: 0; padding-left: 24px; }
+    li button { display: block; appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    li button:hover, li button[aria-expanded="true"] { text-decoration: underline; }
+    li button:focus-visible { outline: 2px solid var(--taste-link); outline-offset: 2px; }
+    .note { margin: 24px 0 0; }
+    .screen { position: absolute; inset: 0 0 auto auto; width: 320px; clip-path: inset(0 100% 0 0); visibility: hidden; transition: clip-path var(--taste-step) linear, visibility 0s linear var(--taste-step); }
+    .band.playing .screen { clip-path: inset(0); visibility: visible; transition-delay: var(--taste-step), var(--taste-step); }
+    .stage { aspect-ratio: 5 / 4; background: #08090c; border: 1px solid rgba(255, 255, 255, .14); padding: 14px; display: grid; grid-template-rows: auto 1fr auto; gap: 10px; font-size: 12px; line-height: 1.4; }
+    .stage-bar { display: flex; justify-content: space-between; color: var(--taste-ink-soft); }
+    .stage-body { display: grid; align-content: center; gap: 6px; font-size: 11px; color: #ededed; }
+    .stage-foot { color: var(--taste-ink-soft); display: flex; justify-content: space-between; }
+    .caption { margin: 6px 0 0; font-size: 12px; line-height: 18px; color: var(--taste-ink-soft); }
+    .caption a { color: var(--taste-link); text-decoration: none; }
+    .caption a:hover { text-decoration: underline; }
+    .caption a:focus-visible { outline: 2px solid var(--taste-link); outline-offset: 2px; }
+    .divider { margin: 24px 0; font: inherit; line-height: 1.5; white-space: pre; }
+    nav { display: grid; justify-items: start; margin-bottom: 24px; }
+    nav a { color: var(--taste-link); font-weight: 700; text-decoration: none; }
+    nav a:hover { text-decoration: underline; }
+    nav a:focus-visible { outline: 2px solid var(--taste-link); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .band, .copy, .screen { transition: none; } }
+  </style>
+  <div class="sheet">
+    <div class="col">
+      <svg class="mark" viewBox="0 0 21 6" shape-rendering="crispEdges" role="img" aria-label="gridui">
+        <g fill="currentColor">
+          <path d="M0 1h3v1H0zM0 1h1v4H0zM0 4h3v1H0zM2 3h1v3H2zM0 5h3v1H0zM4 1h3v1H4zM4 1h1v4H4zM8 1h1v4H8zM10 1h3v1h-3zM12 0h1v5h-1zM10 4h3v1h-3zM10 1h1v4h-1zM14 1h1v4h-1zM16 1h1v4h-1zM14 4h3v1h-3zM18 1h1v4h-1z"/>
+        </g>
+      </svg>
+      <p class="lead">A compact toolkit for building console applications.</p>
+      <div class="band playing">
+        <div class="screen" aria-hidden="false">
+          <div class="stage" role="img" aria-label="Rendered terminal buffer preview">
+            <div class="stage-bar"><span data-stage-title>cell-diff.tty</span><span>60 fps</span></div>
+            <div class="stage-body" data-stage-body>
+              <div>┌─ viewport 80×24 ──────────────┐</div>
+              <div>│ dirty rects: 2 · bytes: 148   │</div>
+              <div>│ <span style="color:#4d8eff">██████████████</span>░░░░░░░░  64%   │</div>
+              <div>└───────────────────────────────┘</div>
+            </div>
+            <div class="stage-foot"><span>[j/k] cycle</span><span>[esc] close</span></div>
+          </div>
+          <p class="caption"><span data-caption-text>Renderer capture by</span> <a href="#signature" data-caption-author>@studio</a>.</p>
+        </div>
+        <div class="copy">
+          <ul>
+            <li><button type="button" aria-expanded="true" data-demo="0">It renders diffs directly to raw TTY streams.</button></li>
+            <li><button type="button" aria-expanded="false" data-demo="1">You compose panels and lists with flexbox.</button></li>
+            <li><button type="button" aria-expanded="false" data-demo="2">You wire keyboard shortcuts and mouse hitboxes.</button></li>
+            <li><button type="button" aria-expanded="false" data-demo="3">You test every screen headlessly in CI.</button></li>
+          </ul>
+          <p class="note">Click any bullet to toggle the 75ms wipe stage.</p>
+        </div>
+      </div>
+      <pre class="divider" aria-hidden="true">▁▁▁▁▁▁▁▀▁▁▁▁</pre>
+      <nav aria-label="Specimen links">
+        <a href="#signature">Handbook</a>
+        <a href="#signature">Scrollback</a>
+        <a href="#signature">Artifacts</a>
+        <a href="#signature">Changelog</a>
+      </nav>
+    </div>
+  </div>
+</template>
+<script>
+  taste.setup('signature', (root) => {
+    const band = root.querySelector('.band')
+    const screen = root.querySelector('.screen')
+    const title = root.querySelector('[data-stage-title]')
+    const body = root.querySelector('[data-stage-body]')
+    const cap = root.querySelector('[data-caption-text]')
+    const buttons = [...root.querySelectorAll('li button')]
+    const demos = [
+      {
+        title: 'cell-diff.tty',
+        cap: 'Renderer capture by',
+        lines: [
+          '┌─ viewport 80×24 ──────────────┐',
+          '│ dirty rects: 2 · bytes: 148   │',
+          '│ <span style="color:#4d8eff">██████████████</span>░░░░░░░░  64%   │',
+          '└───────────────────────────────┘'
+        ]
+      },
+      {
+        title: 'flexbox.tty',
+        cap: 'Layout inspector by',
+        lines: [
+          '┌─ sidebar ──┬─ main ───────────┐',
+          '│ 01 tree    │ flex-grow: 1     │',
+          '│ 02 glyphs  │ gap: 1 cell      │',
+          '└────────────┴──────────────────┘'
+        ]
+      },
+      {
+        title: 'input.tty',
+        cap: 'Event trace by',
+        lines: [
+          '┌─ keymap ──────────────────────┐',
+          '│ CSI 1;5A   -> focus.prev      │',
+          '│ SGR <0;18;4M -> select(row=2) │',
+          '└───────────────────────────────┘'
+        ]
+      },
+      {
+        title: 'snapshot.tty',
+        cap: 'Headless test by',
+        lines: [
+          '┌─ test-buffer ─────────────────┐',
+          '│ assertContains("✓ ready")  OK │',
+          '│ elapsed: 1.4ms · tty: none    │',
+          '└───────────────────────────────┘'
+        ]
+      }
+    ]
+    let active = 0
+    const setDemo = (idx) => {
+      if (active === idx) {
+        active = -1
+        band.classList.remove('playing')
+        screen.setAttribute('aria-hidden', 'true')
+        buttons.forEach((b) => b.setAttribute('aria-expanded', 'false'))
+        return
+      }
+      active = idx
+      const d = demos[idx]
+      title.textContent = d.title
+      cap.textContent = d.cap
+      body.innerHTML = d.lines.map((l) => `<div>${l}</div>`).join('')
+      band.classList.add('playing')
+      screen.setAttribute('aria-hidden', 'false')
+      buttons.forEach((b, i) => b.setAttribute('aria-expanded', String(i === idx)))
+    }
+    buttons.forEach((btn, i) => btn.addEventListener('click', () => setDemo(i)))
+  })
+</script>
+
+<template id="bullet-triggers" data-name="Control · bullet triggers, rest, hover, active and cobalt" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 400 16px/1.5 var(--taste-mono); }
+    .wrap { padding: 28px; display: grid; gap: 18px; }
+    .row { display: grid; grid-template-columns: 96px 1fr; gap: 16px; align-items: baseline; }
+    .state { font-size: 12px; color: var(--taste-ink-soft); }
+    ul { margin: 0; padding-left: 20px; }
+    button { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    button:hover, .is-hover { text-decoration: underline; }
+    button:focus-visible, .is-focus { outline: 2px solid var(--taste-link); outline-offset: 3px; }
+    .cobalt { background: var(--taste-cobalt-ground); color: var(--taste-cobalt-ink); padding: 14px 16px; }
+    .cobalt .is-active { color: var(--taste-cobalt-link); text-decoration: underline; }
+  </style>
+  <div class="wrap">
+    <div class="row"><span class="state">rest</span><ul><li><button type="button">Direct cell buffer diffing with zero allocations.</button></li></ul></div>
+    <div class="row"><span class="state">hover</span><ul><li><button type="button" class="is-hover">Direct cell buffer diffing with zero allocations.</button></li></ul></div>
+    <div class="row"><span class="state">focus</span><ul><li><button type="button" class="is-focus">Direct cell buffer diffing with zero allocations.</button></li></ul></div>
+    <div class="row"><span class="state">cobalt active</span><div class="cobalt"><ul><li><button type="button" class="is-active">Direct cell buffer diffing with zero allocations.</button></li></ul></div></div>
+  </div>
+</template>
+
+<template id="nav-and-footer" data-name="Navigation · stacked bold links and compact footer bar" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 400 16px/1.5 var(--taste-mono); }
+    .wrap { padding: 28px; display: grid; gap: 24px; }
+    nav { display: grid; justify-items: start; }
+    nav a { color: var(--taste-link); font-weight: 700; text-decoration: none; }
+    nav a:hover, nav a.is-hover { text-decoration: underline; }
+    nav a:focus-visible { outline: 2px solid var(--taste-link); outline-offset: 2px; }
+    footer { display: flex; align-items: center; flex-wrap: wrap; gap: 0; }
+    .toggle { appearance: none; background: none; border: 0; padding: 0; width: 16px; height: 16px; color: inherit; cursor: pointer; display: inline-flex; vertical-align: text-bottom; }
+    .toggle:focus-visible, .gh:focus-visible, footer a:focus-visible { outline: 2px solid var(--taste-link); outline-offset: 2px; }
+    .toggle svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.25; }
+    .toggle path { fill: currentColor; stroke: none; }
+    .gh { width: 16px; height: 16px; color: inherit; margin: 0 1ch; display: inline-flex; vertical-align: text-bottom; }
+    .gh svg { width: 100%; height: 100%; fill: currentColor; }
+    footer a.credit { color: var(--taste-link); text-decoration: none; }
+    footer a.credit:hover { text-decoration: underline; }
+  </style>
+  <div class="wrap">
+    <nav aria-label="Example primary links">
+      <a href="#nav-and-footer">Documentation</a>
+      <a href="#nav-and-footer" class="is-hover">Scrollback</a>
+      <a href="#nav-and-footer">Packages</a>
+      <a href="#nav-and-footer">Releases</a>
+    </nav>
+    <footer>
+      <button class="toggle" type="button" aria-label="Cycle theme mode">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z"/></svg>
+      </button>
+      <a class="gh" href="#nav-and-footer" aria-label="Source repository">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a7 7 0 0 0-2.2 13.6c.35.06.48-.15.48-.34v-1.2c-1.95.42-2.36-.94-2.36-.94-.32-.81-.78-1.02-.78-1.02-.64-.44.05-.43.05-.43.71.05 1.08.73 1.08.73.63 1.07 1.65.76 2.05.58.06-.45.25-.76.45-.94-1.56-.18-3.2-.78-3.2-3.47 0-.77.27-1.4.72-1.89-.07-.18-.31-.9.07-1.87 0 0 .59-.19 1.93.72a6.7 6.7 0 0 1 3.52 0c1.34-.91 1.93-.72 1.93-.72.38.97.14 1.69.07 1.87.45.49.72 1.12.72 1.89 0 2.7-1.64 3.29-3.21 3.46.25.22.48.65.48 1.31v1.94c0 .19.13.41.48.34A7 7 0 0 0 8 1z"/></svg>
+      </a>
+      <span>MIT license. © 2026 <a class="credit" href="#nav-and-footer">Northwind</a>.</span>
+    </footer>
+  </div>
+</template>
+
+<template id="theme-modes" data-name="Modes · four surface palettes and cobalt multiply ink" data-w="680">
+  <style>
+    :host { display: block; background: #141414; font: 400 13px/1.45 var(--taste-mono); }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: rgba(255, 255, 255, .12); }
+    .tile { padding: 20px; display: grid; gap: 10px; }
+    .tile svg { width: 92px; height: 22px; display: block; }
+    .tile a { font-weight: 700; text-decoration: none; width: fit-content; }
+    .tile a:hover { text-decoration: underline; }
+    .tile a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .dark { background: #000000; color: #ededed; } .dark a { color: #4d8eff; }
+    .light { background: #ffffff; color: #000000; } .light a { color: #0000ee; }
+    .blue { background: #ffffff; color: #1131e9; } .blue a { color: #1131e9; text-decoration: underline; }
+    .cobalt { background: #fffdf8; color: #200f1a; } .cobalt a { color: #2046e8; }
+    .cobalt svg { isolation: isolate; }
+    .cobalt .c { fill: #2046e8; } .cobalt .m { fill: #ff381d; mix-blend-mode: multiply; }
+  </style>
+  <div class="grid">
+    <div class="tile dark">
+      <svg viewBox="0 0 11 3" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M0 0h3v1H0zM0 0h1v3H0zM0 2h3v1H0zM4 0h3v1H4zM5 0h1v3H5zM8 0h1v3H8zM10 0h1v3h-1zM8 2h3v1H8z"/></svg>
+      <div>dark · default system match</div>
+      <a href="#theme-modes">Reference</a>
+    </div>
+    <div class="tile light">
+      <svg viewBox="0 0 11 3" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M0 0h3v1H0zM0 0h1v3H0zM0 2h3v1H0zM4 0h3v1H4zM5 0h1v3H5zM8 0h1v3H8zM10 0h1v3h-1zM8 2h3v1H8z"/></svg>
+      <div>light · raw paper and black</div>
+      <a href="#theme-modes">Reference</a>
+    </div>
+    <div class="tile blue">
+      <svg viewBox="0 0 11 3" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M0 0h3v1H0zM0 0h1v3H0zM0 2h3v1H0zM4 0h3v1H4zM5 0h1v3H5zM8 0h1v3H8zM10 0h1v3h-1zM8 2h3v1H8z"/></svg>
+      <div>blue · monochrome ink tint</div>
+      <a href="#theme-modes">Reference</a>
+    </div>
+    <div class="tile cobalt">
+      <svg viewBox="0 0 11 3" shape-rendering="crispEdges" aria-hidden="true"><path class="c" d="M0 0h3v1H0zM0 0h1v3H0zM0 2h3v1H0zM8 0h1v3H8zM10 0h1v3h-1zM8 2h3v1H8z"/><path class="m" d="M4 0h3v1H4zM5 0h1v3H5zM2 0h1v3H2z"/></svg>
+      <div>cobalt · warm paper &amp; vermilion</div>
+      <a href="#theme-modes">Reference</a>
+    </div>
+  </div>
+</template>
+
+<template id="motion" data-name="Motion · 110ms Unicode hopper divider and 75ms linear wipe" data-w="640" data-h="220">
+  <style>
+    :host { display: block; position: relative; height: 100%; background: var(--taste-ground); color: var(--taste-ink); font: 400 16px/1.5 var(--taste-mono); }
+    .wrap { padding: 28px; display: grid; gap: 22px; }
+    .row { display: grid; grid-template-columns: 160px 1fr; gap: 20px; align-items: center; }
+    .tag { font-size: 12px; color: var(--taste-ink-soft); }
+    .hopper { margin: 0; font: 400 16px/1.5 var(--taste-mono); letter-spacing: 0; }
+    .wipe-track { height: 40px; border: 1px solid rgba(255, 255, 255, .14); overflow: hidden; }
+    .wipe-pane { height: 100%; background: #101828; color: var(--taste-link); display: flex; align-items: center; padding: 0 14px; font-size: 13px; clip-path: inset(0 100% 0 0); transition: clip-path var(--taste-step) linear; }
+    .wipe-pane.open { clip-path: inset(0); }
+    .pause { position: absolute; right: 16px; bottom: 14px; appearance: none; background: none; border: 0; padding: 2px 4px; font: 400 12px/18px var(--taste-mono); color: var(--taste-ink-soft); cursor: pointer; }
+    .pause:hover { color: var(--taste-ink); text-decoration: underline; }
+    .pause:focus-visible { outline: 2px solid var(--taste-link); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      .wipe-pane { transition: none; clip-path: inset(0); }
+    }
+  </style>
+  <div class="wrap">
+    <div class="row">
+      <span class="tag">hopper · 110ms</span>
+      <pre class="hopper" aria-live="off">▄▁▁▁▁▁▁▁▁▁▁▁</pre>
+    </div>
+    <div class="row">
+      <span class="tag">stage wipe · 75ms</span>
+      <div class="wipe-track"><div class="wipe-pane open">clip-path: inset(0)</div></div>
+    </div>
+  </div>
+  <button class="pause" type="button">Pause</button>
+</template>
+<script>
+  taste.setup('motion', (root) => {
+    const hopper = root.querySelector('.hopper')
+    const pane = root.querySelector('.wipe-pane')
+    const btn = root.querySelector('.pause')
+    const range = Array.from({ length: 12 }, (_, i) => i)
+    const seq = [...range, ...range.slice(1, -1).reverse()]
+    const frames = []
+    for (let i = 0; i < seq.length; i++) {
+      const a = seq[i], b = seq[(i + 1) % seq.length]
+      const draw = (pos, ch) => range.map((k) => (k === pos ? ch : '▁')).join('')
+      frames.push(draw(a, '▄'), draw(a, '▄'), draw(a, '▀'), draw(b, '▀'))
+    }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      hopper.textContent = frames[0]
+      pane.classList.add('open')
+      btn.hidden = true
+      return
+    }
+    let tick = 0, paused = false
+    const id = setInterval(() => {
+      if (paused) return
+      hopper.textContent = frames[tick % frames.length]
+      if (tick % 16 === 0) pane.classList.toggle('open')
+      tick++
+    }, 110)
+    btn.addEventListener('click', () => {
+      paused = !paused
+      btn.textContent = paused ? 'Play' : 'Pause'
+    })
+    return () => clearInterval(id)
+  })
+</script>
+
+<template id="application" data-name="Application · release matrix in the stark monospace sheet" data-w="600">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 400 16px/1.5 var(--taste-mono); }
+    .wrap { padding: 32px; display: grid; gap: 20px; }
+    h2 { margin: 0; font: 400 18px/1.5 var(--taste-mono); }
+    p { margin: 0; }
+    ul { margin: 0; padding-left: 24px; }
+    li button { appearance: none; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    li button:hover { text-decoration: underline; }
+    li button:focus-visible { outline: 2px solid var(--taste-link); outline-offset: 2px; }
+    .meta { font-size: 12px; line-height: 18px; color: var(--taste-ink-soft); }
+    .bar { margin: 0; font: inherit; }
+    .links { display: grid; justify-items: start; }
+    .links a { color: var(--taste-link); font-weight: 700; text-decoration: none; }
+    .links a:hover { text-decoration: underline; }
+    .links a:focus-visible { outline: 2px solid var(--taste-link); outline-offset: 2px; }
+  </style>
+  <div class="wrap">
+    <h2>Prebuilt native targets</h2>
+    <p>Select a target triple to inspect its runtime archive.</p>
+    <ul>
+      <li><button type="button" data-info="darwin-arm64 · 1.9 MB · Mach-O universal">macOS Apple Silicon (darwin-arm64)</button></li>
+      <li><button type="button" data-info="linux-x64 · 2.1 MB · glibc 2.31+">Linux x86_64 glibc (linux-x64)</button></li>
+      <li><button type="button" data-info="linux-arm64-musl · 1.8 MB · Alpine static">Linux ARM64 musl (linux-arm64-musl)</button></li>
+      <li><button type="button" data-info="windows-x64 · 2.2 MB · MSVC PE64">Windows x64 (windows-x64)</button></li>
+    </ul>
+    <p class="meta" data-out>darwin-arm64 · 1.9 MB · Mach-O universal</p>
+    <pre class="bar" aria-hidden="true">▁▁▁▁▄▁▁▁▁▁▁▁</pre>
+    <div class="links">
+      <a href="#application">Download checksums</a>
+      <a href="#application">Verify signature</a>
+    </div>
+  </div>
+</template>
+<script>
+  taste.setup('application', (root) => {
+    const out = root.querySelector('[data-out]')
+    for (const btn of root.querySelectorAll('li button')) {
+      btn.addEventListener('click', () => {
+        out.textContent = btn.dataset.info
+      })
+    }
+  })
+</script>
+</body>
+</html>
