@@ -1,5 +1,10 @@
 package io.github.zchrysaylor.opentui4j.examples;
 
+import static io.github.zchrysaylor.opentui4j.style.StyledText.bold;
+import static io.github.zchrysaylor.opentui4j.style.StyledText.fg;
+import static io.github.zchrysaylor.opentui4j.style.StyledText.italic;
+import static io.github.zchrysaylor.opentui4j.style.StyledText.underline;
+
 import io.github.zchrysaylor.opentui4j.app.App;
 import io.github.zchrysaylor.opentui4j.app.AppOptions;
 import io.github.zchrysaylor.opentui4j.input.MouseButton;
@@ -10,6 +15,7 @@ import io.github.zchrysaylor.opentui4j.renderable.BoxRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.TextRenderable;
 import io.github.zchrysaylor.opentui4j.style.BorderStyle;
 import io.github.zchrysaylor.opentui4j.style.Span;
+import io.github.zchrysaylor.opentui4j.style.StyledText;
 import io.github.zchrysaylor.opentui4j.theme.Theme;
 
 /**
@@ -22,7 +28,7 @@ public final class HelloExample {
     private HelloExample() {}
 
     public static void main(String[] args) {
-        try (App app = App.create(AppOptions.defaults().withTitle("opentui4j · hello"))) {
+        try (App app = App.create(AppOptions.themed().withTitle("opentui4j · hello"))) {
             build(app);
             app.run();
         }
@@ -44,15 +50,16 @@ public final class HelloExample {
                 .title(" opentui4j ")
                 .titleColor(theme.accent());
 
-        TextRenderable greeting = new TextRenderable(app).spans(
-                Span.plain("Hello, ").fg(theme.foreground()),
-                Span.plain("terminal").fg(theme.accent()).bold(),
-                Span.plain(" from ").fg(theme.foreground()),
-                Span.plain("Java 27").fg(theme.focus()).bold().underline(),
-                Span.plain("!").fg(theme.foreground()));
-        TextRenderable subtitle = new TextRenderable(app).spans(
-                Span.plain("OpenTUI Core").fg(theme.warning()).italic(),
-                Span.plain(" via the Foreign Function & Memory API").fg(theme.muted()).italic());
+        // StyledText joins plain strings and styled spans, like @opentui/core's t`...` template.
+        TextRenderable greeting = new TextRenderable(app, StyledText.t(
+                "Hello, ",
+                bold(fg(theme.accent(), "terminal")),
+                " from ",
+                underline(bold(fg(theme.focus(), "Java 27"))),
+                "!")).fg(theme.foreground());
+        TextRenderable subtitle = new TextRenderable(app, StyledText.t(
+                italic(fg(theme.warning(), "OpenTUI Core")),
+                italic(fg(theme.muted(), " via the Foreign Function & Memory API"))));
 
         int[] count = {0};
         TextRenderable buttonLabel = new TextRenderable(app, buttonText(0)).fg(theme.accentForeground()).bold();

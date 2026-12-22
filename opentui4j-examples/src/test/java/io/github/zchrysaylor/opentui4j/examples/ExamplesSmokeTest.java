@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import io.github.zchrysaylor.opentui4j.app.App;
+import io.github.zchrysaylor.opentui4j.app.AppOptions;
 import io.github.zchrysaylor.opentui4j.parts.theme.ThemeModeSetting;
 import io.github.zchrysaylor.opentui4j.parts.theme.ThemeStore;
 import io.github.zchrysaylor.opentui4j.parts.theme.Themes;
@@ -23,6 +24,10 @@ import org.junit.jupiter.api.Test;
 class ExamplesSmokeTest {
     private static final int WIDTH = 100;
     private static final int HEIGHT = 32;
+    /** The options the Hello and Showcase examples' {@code main} passes: the dark theme and Tab focus. */
+    private static final AppOptions THEMED = AppOptions.themed();
+    /** The options the TuiParts example's {@code main} passes: Core defaults with Tab focus. */
+    private static final AppOptions PARTS = AppOptions.defaults().withTabFocus(true);
 
     /** The cell where {@code needle} first appears on screen; fails if it does not. */
     private static int[] locate(TestApp t, String needle) {
@@ -73,7 +78,7 @@ class ExamplesSmokeTest {
 
     @Test
     void helloRendersCountsAndQuits() {
-        try (TestApp t = TestApp.create(WIDTH, HEIGHT)) {
+        try (TestApp t = TestApp.create(WIDTH, HEIGHT, THEMED)) {
             HelloExample.build(t.app());
             assertOnScreen(t, "opentui4j", "Hello, terminal from Java 27!", "Pressed 0 times", "Waiting for input");
 
@@ -97,7 +102,7 @@ class ExamplesSmokeTest {
 
     @Test
     void helloQuitsOnCtrlC() {
-        try (TestApp t = TestApp.create(WIDTH, HEIGHT)) {
+        try (TestApp t = TestApp.create(WIDTH, HEIGHT, THEMED)) {
             HelloExample.build(t.app());
             t.render();
             t.pressKey("ctrl+c");
@@ -109,7 +114,7 @@ class ExamplesSmokeTest {
 
     @Test
     void showcaseRendersEveryTab() {
-        try (TestApp t = TestApp.create(WIDTH, HEIGHT)) {
+        try (TestApp t = TestApp.create(WIDTH, HEIGHT, THEMED)) {
             ShowcaseExample.build(t.app());
             TabSelectRenderable tabs = find(t.app(), TabSelectRenderable.class);
             assertTrue(tabs.isFocused(), "the tab bar starts focused");
@@ -124,13 +129,14 @@ class ExamplesSmokeTest {
             // Data
             t.pressKey("right");
             assertEquals(1, tabs.selectedIndex());
-            assertOnScreen(t, "Renderables", "Renderable", "Kind", "Lines", "Status", "TabSelect", "Markdown", "Log",
-                    "Switched to tab Data");
+            assertOnScreen(t, "Renderables", "Renderable", "Kind", "Lines", "Status", "TabSelect", "TextTable",
+                    "Markdown", "Log", "Loaded 10 renderables", "Switched to tab Data", "╭", "┼");
 
             // Code & Diff
             t.pressKey("right");
             assertEquals(2, tabs.selectedIndex());
             assertOnScreen(t, "Main.java", "public final class Main", "Point.java", "Math.addExact");
+            assertOnScreen(t, "  1 package demo;", "▶  9 ", " 12 }");
 
             // Markdown
             t.pressKey("right");
@@ -152,7 +158,7 @@ class ExamplesSmokeTest {
 
     @Test
     void showcaseFormUpdatesSummary() {
-        try (TestApp t = TestApp.create(WIDTH, HEIGHT)) {
+        try (TestApp t = TestApp.create(WIDTH, HEIGHT, THEMED)) {
             ShowcaseExample.build(t.app());
             t.pressKey("tab"); // tab bar -> name input
             t.type("Ada q");
@@ -165,7 +171,7 @@ class ExamplesSmokeTest {
 
     @Test
     void tuiPartsRendersSwitchesThemesAndRunsTheDialog() {
-        try (TestApp t = TestApp.create(WIDTH, HEIGHT)) {
+        try (TestApp t = TestApp.create(WIDTH, HEIGHT, PARTS)) {
             ThemeStore theme = Themes.createDefaultStore();
             TuiPartsExample.build(t.app(), theme);
             assertOnScreen(t, "tuiparts.sh", "theme: terminal", "dark", "Light mode",
@@ -206,7 +212,7 @@ class ExamplesSmokeTest {
 
     @Test
     void tuiPartsLightSwitchAndTabs() {
-        try (TestApp t = TestApp.create(WIDTH, HEIGHT)) {
+        try (TestApp t = TestApp.create(WIDTH, HEIGHT, PARTS)) {
             ThemeStore theme = Themes.createDefaultStore();
             TuiPartsExample.build(t.app(), theme);
             clickText(t, "Light mode");
@@ -225,7 +231,7 @@ class ExamplesSmokeTest {
 
     @Test
     void tuiPartsDefaultBuildRenders() {
-        try (TestApp t = TestApp.create(WIDTH, HEIGHT)) {
+        try (TestApp t = TestApp.create(WIDTH, HEIGHT, PARTS)) {
             TuiPartsExample.build(t.app());
             assertOnScreen(t, "tuiparts.sh", "theme: terminal");
         }

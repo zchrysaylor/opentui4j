@@ -6,6 +6,8 @@ import io.github.zchrysaylor.opentui4j.sys.OpenTuiConstants;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneFrameRequest;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiSymbols;
 import java.lang.foreign.MemorySegment;
+import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * A painted frame that has not been submitted. {@link #close()} cancels it if it is still live, so drafts work with
@@ -14,11 +16,13 @@ import java.lang.foreign.MemorySegment;
 public final class Draft implements AutoCloseable {
     private final Session session;
     private final MemorySegment request;
+    private final long frameId;
     private boolean live = true;
 
     Draft(Session session, MemorySegment request) {
         this.session = session;
         this.request = request;
+        this.frameId = request.get(Native.U64, OtSceneFrameRequest.FRAME_ID_OFFSET);
     }
 
     private MemorySegment live(String operation) {
@@ -34,7 +38,7 @@ public final class Draft implements AutoCloseable {
 
     /** The native frame id. */
     public long frameId() {
-        return request.get(Native.U64, OtSceneFrameRequest.FRAME_ID_OFFSET);
+        return frameId;
     }
 
     /** The raw {@code ot_scene_frame_request}, while live. */
@@ -67,10 +71,13 @@ public final class Draft implements AutoCloseable {
      * presenting them ({@code ot_scene_frame_copy_buffer}). The draft stays live.
      */
     public void copyToBuffer(Buffer target) {
-        java.util.Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(target, "target");
+        if (target.context() != session.context()) {
+            throw new OpenTuiException("ot_scene_frame_copy_buffer", OpenTuiConstants.OT_WRONG_CONTEXT);
+        }
         MemorySegment request = live("ot_scene_frame_copy_buffer");
         OpenTuiException.check("ot_scene_frame_copy_buffer", OpenTuiSymbols.ot_scene_frame_copy_buffer(
-                target.context().raw(), session.h(), request, target.rawHandle()));
+                session.ctx(), session.h(), request, target.rawHandle()));
     }
 
     /** Cancels the frame. Idempotent. */
@@ -111,25 +118,25 @@ public final class Draft implements AutoCloseable {
      */
     public void colorMatrix(ColorMatrix matrix, float[] mask) {
         MemorySegment request = live("ot_buffer_color_matrix");
+        MutableGrid.applyColorMatrix(session.context(), session.h(), request, matrix, mask);
+    }
+
+    /**
+     * Lends the painted cells to {@code action} for direct reads and writes before the frame is presented. Commit,
+     * cancel, or close the draft only after {@code action} returns. Like {@link #capture()}, this makes the next frame
+     * repaint in full.
+     */
+    public void withNextBuffer(Consumer<MutableGrid> action) {
+        Objects.requireNonNull(action, "action");
+        MemorySegment request = live("ot_scene_frame_acquire_buffer_lease");
         MemorySegment ctx = session.ctx();
         Scratch scratch = session.context().scratch();
         long mark = scratch.mark();
         try {
-            MemorySegment flat = scratch.allocate(64, 4);
-            matrix.writeTo(flat, 0);
-            MemorySegment maskSegment = MemorySegment.NULL;
-            int maskCount = 0;
-            if (mask != null) {
-                maskSegment = mask.length > 0 ? scratch.allocate(4L * mask.length, 4) : Native.EMPTY_SEGMENT;
-                if (mask.length > 0) {
-                    MemorySegment.copy(mask, 0, maskSegment, Native.F32, 0, mask.length);
-                }
-                maskCount = mask.length;
-            }
-            MemorySegment strength = scratch.allocate(4, 4);
-            strength.set(Native.F32, 0, matrix.strength());
-            OpenTuiException.check("ot_buffer_color_matrix", OpenTuiSymbols.ot_buffer_color_matrix(ctx,
-                    session.h(), request, flat, 16, maskSegment, maskCount, strength, matrix.channels().raw()));
+            MemorySegment snapshot = Native.lease(scratch, "ot_scene_frame_acquire_buffer_lease", out ->
+                    OpenTuiSymbols.ot_scene_frame_acquire_buffer_lease(ctx, session.h(), request,
+                            OpenTuiConstants.OT_SESSION_BUFFER_NEXT, out));
+            MutableGrid.lend(session.context(), ctx, session.h(), request, snapshot, action);
         } finally {
             scratch.reset(mark);
         }

@@ -40,6 +40,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Consumer;
 
@@ -713,6 +714,12 @@ public final class Session extends NativeResource {
         OpenTuiException.check("ot_scene_set_debug_flags", OpenTuiSymbols.ot_scene_set_debug_flags(ctx(), h(), flags));
     }
 
+    /** Reports a frame's total and callback time, and the frame rate, for the debug overlay to show. */
+    public void updateStats(double overallMs, int fps, double callbackMs) {
+        OpenTuiException.check("ot_session_update_stats",
+                OpenTuiSymbols.ot_session_update_stats(ctx(), h(), overallMs, fps, callbackMs));
+    }
+
     /** Shows native frame statistics in a corner of the screen, or hides them. */
     public void setDebugOverlay(boolean enabled, Corner corner) {
         OpenTuiException.check("ot_session_set_debug_overlay",
@@ -753,6 +760,49 @@ public final class Session extends NativeResource {
             return Native.u32(written) != 0;
         } finally {
             scratch.reset(mark);
+        }
+    }
+
+    /**
+     * Reports the program's status to the terminal (OSC 7501). Terminals without support ignore it. Returns
+     * {@code false} while the terminal is inactive or output is full; an invalid report throws.
+     */
+    public boolean setProgramStatus(ProgramStatus status) {
+        Objects.requireNonNull(status, "status");
+        return report(OpenTuiConstants.OT_CONTROL_PROGRAM_STATUS, status.payload());
+    }
+
+    /**
+     * Reports the command that brings the program back after the terminal restarts (OSC 7577). The token is never
+     * written, only a digest that proves it. Returns {@code false} while the terminal is inactive or output is full;
+     * an invalid report throws.
+     *
+     * @param token the {@code OSC7577_TOKEN} the terminal set in the program's environment
+     * @param pid this process's id
+     * @param epochSeconds the current time in seconds since the Unix epoch
+     */
+    public boolean setProgramResume(ProgramResume resume, String token, long pid, long epochSeconds) {
+        Objects.requireNonNull(resume, "resume");
+        return report(OpenTuiConstants.OT_CONTROL_PROGRAM_RESUME,
+                ProgramResume.payload(resume, token, pid, epochSeconds));
+    }
+
+    /** Clears the terminal's OSC 7577 record. Returns {@code false} as {@link #setProgramResume} does. */
+    public boolean clearProgramResume(String token, long pid, long epochSeconds) {
+        return report(OpenTuiConstants.OT_CONTROL_PROGRAM_RESUME,
+                ProgramResume.payload(null, token, pid, epochSeconds));
+    }
+
+    private boolean report(int kind, byte[] payload) {
+        try {
+            control(kind, 0, payload);
+            return true;
+        } catch (OpenTuiException error) {
+            if (error.rawCode() == OpenTuiConstants.OT_INVALID_PHASE
+                    || error.rawCode() == OpenTuiConstants.OT_OUTPUT_BACKPRESSURE) {
+                return false;
+            }
+            throw error;
         }
     }
 
@@ -1033,6 +1083,16 @@ public final class Session extends NativeResource {
         MemorySegment h = h();
         return Native.queryU32(context, "ot_session_get_link_id",
                 link -> OpenTuiSymbols.ot_session_get_link_id(ctx, h, x, y, link));
+    }
+
+    /** Alias of {@link #linkId(int, int)}. */
+    public int getLinkId(int x, int y) {
+        return linkId(x, y);
+    }
+
+    /** The URL of the hyperlink presented at a cell, if any. */
+    public Optional<String> getLinkAt(int x, int y) {
+        return context.getLinkUrl(linkId(x, y));
     }
 
     /** Runs layout for the scene under {@code root} without painting. */

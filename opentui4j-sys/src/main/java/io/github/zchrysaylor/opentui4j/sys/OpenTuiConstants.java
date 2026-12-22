@@ -372,6 +372,7 @@ public final class OpenTuiConstants {
     public static final int OT_EMBEDDED_TERMINAL_BUTTON_SIX = 6;
     public static final int OT_EMBEDDED_TERMINAL_BUTTON_SEVEN = 7;
     public static final int OT_EMBEDDED_TERMINAL_INPUT_BYTES_MAX = 1048576;
+    public static final int OT_EMBEDDED_TERMINAL_DEFAULT_COLOR = 16777216;
     public static final int OT_EMBEDDED_TERMINAL_INVALIDATE = 0;
     public static final int OT_EMBEDDED_TERMINAL_SCROLL = 1;
     public static final int OT_EMBEDDED_TERMINAL_CLEAR_SELECTION = 2;
@@ -865,5 +866,5 @@ public final class OpenTuiConstants {
     public static final int OT_CLIPBOARD_SHUTDOWN_READY = 1;
     public static final int OT_CLIPBOARD_SHUTDOWN_INVALID_HANDLE = 2;
     /** SHA-256 of the opentui.h header these bindings were generated from. */
-    public static final String OPENTUI_HEADER_SHA256 = "f520b98b75c71bf4307d485c48d44aaf399240e039950c0b98be8830a8466581";
+    public static final String OPENTUI_HEADER_SHA256 = "3a394e63d1dc6a8faa2a92f37c4075ab56ac1e8a04fbcbab7cd9e6f5c44569bc";
 }

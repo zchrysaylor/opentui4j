@@ -6,7 +6,7 @@
 
     <groupId>io.github.zchrysaylor</groupId>
     <artifactId>opentui4j-parent</artifactId>
-    <version>0.2.0</version>
+    <version>0.3.0</version>
     <packaging>pom</packaging>
 
     <name>opentui4j-parent</name>

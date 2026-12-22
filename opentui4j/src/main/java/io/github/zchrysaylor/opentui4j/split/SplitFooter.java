@@ -13,10 +13,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * A footer kept at the bottom of the main screen, with scrollback written above it, as Core's renderer in
@@ -101,6 +103,8 @@ public final class SplitFooter {
     private boolean force;
     /** The renderer size changed outside a terminal resize. */
     private TerminalSize resized;
+    /** Open surfaces, which close with the footer. */
+    private final Set<ScrollbackSurface> surfaces = new LinkedHashSet<>();
 
     private SplitFooter(Session session, TerminalSize terminal, int footerHeight) {
         this.session = session;
@@ -235,7 +239,30 @@ public final class SplitFooter {
         }
     }
 
-    private WidthMethod widthMethod() {
+    /** {@link #createScrollbackSurface(boolean)} starting on a new line. */
+    public ScrollbackSurface createScrollbackSurface() {
+        return createScrollbackSurface(true);
+    }
+
+    /**
+     * An offscreen tree whose rendered rows can be committed to the scrollback a few at a time, for content that grows,
+     * such as a streamed reply. {@code startOnNewLine} puts its first committed row on a new line when the scrollback's
+     * last row did not end with one. Close it when done; {@link #release()} closes those left open.
+     */
+    public ScrollbackSurface createScrollbackSurface(boolean startOnNewLine) {
+        if (splitHeight == 0) {
+            throw OpenTuiException.usage("the split footer was left; a scrollback surface needs a split footer");
+        }
+        ScrollbackSurface surface = new ScrollbackSurface(this, startOnNewLine);
+        surfaces.add(surface);
+        return surface;
+    }
+
+    void surfaceClosed(ScrollbackSurface surface) {
+        surfaces.remove(surface);
+    }
+
+    WidthMethod widthMethod() {
         try {
             WidthMethod method = session.capabilities().widthMethod();
             return method == null ? WidthMethod.UNICODE : method;
@@ -520,14 +547,46 @@ public final class SplitFooter {
         force = true;
     }
 
-    /** Host driving: the host is done with the footer; queued snapshots are closed and the registry forgets it. */
+    /**
+     * Host driving: the host is done with the footer; its surfaces and queued snapshots are closed and the registry
+     * forgets it.
+     */
     public void release() {
-        for (Queued queued : queue) {
-            queued.snapshot().close();
+        Throwable failure = null;
+        try {
+            for (ScrollbackSurface surface : List.copyOf(surfaces)) {
+                try {
+                    surface.close();
+                } catch (Throwable error) {
+                    if (failure == null) {
+                        failure = error;
+                    } else {
+                        failure.addSuppressed(error);
+                    }
+                }
+            }
+            for (Queued queued : queue) {
+                try {
+                    queued.snapshot().close();
+                } catch (Throwable error) {
+                    if (failure == null) {
+                        failure = error;
+                    } else {
+                        failure.addSuppressed(error);
+                    }
+                }
+            }
+        } finally {
+            queue.clear();
+            synchronized (FOOTERS) {
+                FOOTERS.remove(session, this);
+            }
         }
-        queue.clear();
-        synchronized (FOOTERS) {
-            FOOTERS.remove(session, this);
+        if (failure instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+        if (failure instanceof Error error) {
+            throw error;
         }
     }
 

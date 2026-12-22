@@ -4,13 +4,17 @@ import io.github.zchrysaylor.opentui4j.app.App;
 import io.github.zchrysaylor.opentui4j.app.Cx;
 import io.github.zchrysaylor.opentui4j.app.HandlerId;
 import io.github.zchrysaylor.opentui4j.app.Handlers;
+import io.github.zchrysaylor.opentui4j.input.Event;
 import io.github.zchrysaylor.opentui4j.input.KeyCode;
 import io.github.zchrysaylor.opentui4j.input.KeyEvent;
+import io.github.zchrysaylor.opentui4j.input.MouseButton;
 import io.github.zchrysaylor.opentui4j.input.MouseEvent;
+import io.github.zchrysaylor.opentui4j.input.MouseEventKind;
 import io.github.zchrysaylor.opentui4j.layout.Length;
 import io.github.zchrysaylor.opentui4j.nativeapi.Hooks;
 import io.github.zchrysaylor.opentui4j.nativeapi.NodeKind;
 import io.github.zchrysaylor.opentui4j.nativeapi.ScrollBarOptions;
+import io.github.zchrysaylor.opentui4j.nativeapi.ScrollBarState;
 import io.github.zchrysaylor.opentui4j.nativeapi.ScrollOptions;
 import io.github.zchrysaylor.opentui4j.nativeapi.ScrollState;
 import io.github.zchrysaylor.opentui4j.style.Color;
@@ -21,17 +25,20 @@ import java.util.Objects;
 import java.util.function.BiConsumer;
 
 /**
- * A scrolling container over a native scroll node (see {@code ot_scene_set_scroll}): the box owns a hidden viewport
- * layout node that clips, and a content layout node inside it that moves with the offset. This renderable puts one
- * {@link BoxRenderable} column, {@link #content()}, in that content node; {@link #add(Renderable)} and the other tree
- * methods put children into it.
+ * A scrolling box over a native scroll node (see {@code ot_scene_set_scroll}), as {@code @opentui/core}'s
+ * {@code ScrollBoxRenderable}: the box, with its border and titles, owns a hidden viewport layout node that clips,
+ * and a content layout node inside it that moves with the offset. This renderable puts one {@link BoxRenderable}
+ * column, {@link #content()}, in that content node; {@link #add(Renderable)} and the other tree methods put children
+ * into it.
  *
  * <p>Native code clamps the offset to the content after every layout, shows scroll bars while the content overflows,
- * and with sticky scrolling keeps following an edge the view reached. The wheel scrolls 3 rows per step; while focused,
- * Up / Down / j / k scroll a row, PageUp / PageDown half a view, Home / End to the ends, and Left / Right a column when
- * horizontal scrolling is on.
+ * and with sticky scrolling keeps following an edge the view reached. The wheel scrolls 3 rows per step, times the
+ * {@link #scrollAcceleration(ScrollAcceleration)}; while focused, Up / Down / j / k scroll a row, PageUp / PageDown
+ * half a view, Home / End to the ends, and Left / Right a column when horizontal scrolling is on. Pressing a bar's
+ * track or dragging its thumb scrolls, and its arrows, when shown, scroll half a view and repeat while held. While
+ * the app selects text with the pointer past an edge of the viewport, the box scrolls toward it.
  */
-public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
+public class ScrollBoxRenderable extends AbstractBoxRenderable<ScrollBoxRenderable> {
     /** The edge a sticky box starts at and follows. */
     public enum StickyEdge {
         TOP,
@@ -52,26 +59,59 @@ public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
 
     /** Rows per wheel step. */
     public static final int WHEEL_ROWS = 3;
+    /** Cells per second the selection scrolls at, one, two, and three or more cells past the viewport. */
+    private static final double[] AUTO_SCROLL_SPEEDS = {6, 36, 72};
+
+    /** One axis's scroll bar settings. */
+    private static final class Bar {
+        boolean visible = true;
+        boolean arrows;
+        Color thumb;
+        Color track;
+
+        Bar(Theme theme) {
+            thumb = theme.thumb();
+            track = theme.track();
+        }
+    }
 
     private final BoxRenderable content;
     private final Handlers<ScrollState> scrollHandlers = new Handlers<>();
+    private final Bar vertical;
+    private final Bar horizontal;
+    private final ScrollBarRenderable.ArrowRepeat arrowRepeat;
     private boolean scrollX;
     private boolean scrollY = true;
     private boolean sticky;
     private StickyEdge stickyEdge = StickyEdge.BOTTOM;
-    private boolean scrollBarVisible = true;
     private boolean scrollBarOverlay;
-    private Color thumb;
-    private Color track;
+    private boolean viewportCulling = true;
     private Color viewportBg = Color.TRANSPARENT;
     private double reportedX;
     private double reportedY;
 
+    private ScrollAcceleration acceleration = ScrollAcceleration.linear();
+    private double wheelRemainderX;
+    private double wheelRemainderY;
+
+    /** The thumb being dragged: whether it is the vertical one, and where in it, in half cells, it was grabbed. */
+    private Boolean draggingVertical;
+    private double grab;
+
+    /** The pointer of a text selection, and whether the box scrolls after it. */
+    private int pointerX;
+    private int pointerY;
+    private boolean autoScrolling;
+    private long autoScrollNs;
+    private double autoRemainderX;
+    private double autoRemainderY;
+
     public ScrollBoxRenderable(App app) {
         super(app, NodeKind.BOX);
         Theme theme = app.theme();
-        thumb = theme.thumb();
-        track = theme.track();
+        vertical = new Bar(theme);
+        horizontal = new Bar(theme);
+        arrowRepeat = new ScrollBarRenderable.ArrowRepeat(app);
         focusable(true);
         applyScroll();
         content = new BoxRenderable(app).column().shrink(0);
@@ -89,18 +129,20 @@ public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
             case RIGHT -> OpenTuiConstants.OT_SCENE_SCROLL_FOLLOW_RIGHT;
         };
         int fills = viewportBg.equals(Color.TRANSPARENT) ? 0 : OpenTuiConstants.OT_SCENE_SCROLL_FILL_VIEWPORT;
-        ScrollOptions options = new ScrollOptions(axes, follow, true, fills, new float[4], Color.TRANSPARENT,
-                viewportBg, Color.TRANSPARENT);
+        ScrollOptions options = new ScrollOptions(axes, follow, viewportCulling, fills, new float[4],
+                Color.TRANSPARENT, viewportBg, Color.TRANSPARENT);
+        node().setScroll(options, barOptions(horizontal, scrollX), barOptions(vertical, scrollY));
+        requestRender();
+    }
+
+    private ScrollBarOptions barOptions(Bar bar, boolean enabled) {
+        if (!enabled || !bar.visible) {
+            return ScrollBarOptions.NEVER;
+        }
         int placement = scrollBarOverlay
                 ? OpenTuiConstants.OT_SCENE_SCROLL_BAR_OVERLAY
                 : OpenTuiConstants.OT_SCENE_SCROLL_BAR_INSET;
-        ScrollBarOptions bar = scrollBarVisible
-                ? ScrollBarOptions.AUTO.withPlacement(placement).withColors(thumb, track)
-                : ScrollBarOptions.NEVER;
-        ScrollBarOptions horizontal = scrollX ? bar : ScrollBarOptions.NEVER;
-        ScrollBarOptions vertical = scrollY ? bar : ScrollBarOptions.NEVER;
-        node().setScroll(options, horizontal, vertical);
-        requestRender();
+        return ScrollBarOptions.AUTO.withPlacement(placement).withColors(bar.thumb, bar.track).withArrows(bar.arrows);
     }
 
     private void applyContentSize() {
@@ -128,6 +170,12 @@ public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
     @Override
     public ScrollBoxRenderable insert(int index, Renderable<?> child) {
         content.insert(index, child);
+        return this;
+    }
+
+    @Override
+    public ScrollBoxRenderable insertBefore(Renderable<?> child, Renderable<?> anchor) {
+        content.insertBefore(child, anchor);
         return this;
     }
 
@@ -197,15 +245,39 @@ public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
         return stickyEdge;
     }
 
-    /** Whether scroll bars show while the content overflows. On by default. */
+    /** Whether scroll bars show while the content overflows, on both axes. On by default. */
     public ScrollBoxRenderable scrollBarVisible(boolean visible) {
-        this.scrollBarVisible = visible;
+        vertical.visible = visible;
+        horizontal.visible = visible;
         applyScroll();
         return this;
     }
 
+    /** Whether either scroll bar may show. */
     public boolean isScrollBarVisible() {
-        return scrollBarVisible;
+        return vertical.visible || horizontal.visible;
+    }
+
+    /** Whether the vertical scroll bar shows while the content overflows. On by default. */
+    public ScrollBoxRenderable verticalScrollBarVisible(boolean visible) {
+        vertical.visible = visible;
+        applyScroll();
+        return this;
+    }
+
+    public boolean isVerticalScrollBarVisible() {
+        return vertical.visible;
+    }
+
+    /** Whether the horizontal scroll bar shows while the content overflows. On by default. */
+    public ScrollBoxRenderable horizontalScrollBarVisible(boolean visible) {
+        horizontal.visible = visible;
+        applyScroll();
+        return this;
+    }
+
+    public boolean isHorizontalScrollBarVisible() {
+        return horizontal.visible;
     }
 
     /**
@@ -222,12 +294,107 @@ public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
         return scrollBarOverlay;
     }
 
-    /** Scroll bar thumb and track colors. */
+    /** Thumb and track colors of both scroll bars. */
     public ScrollBoxRenderable scrollBarColors(Color thumb, Color track) {
-        this.thumb = Objects.requireNonNull(thumb, "thumb");
-        this.track = Objects.requireNonNull(track, "track");
+        Objects.requireNonNull(thumb, "thumb");
+        Objects.requireNonNull(track, "track");
+        vertical.thumb = horizontal.thumb = thumb;
+        vertical.track = horizontal.track = track;
         applyScroll();
         return this;
+    }
+
+    public ScrollBoxRenderable scrollBarColors(String thumb, String track) {
+        return scrollBarColors(Color.parse(thumb), Color.parse(track));
+    }
+
+    public ScrollBoxRenderable verticalScrollBarColors(Color thumb, Color track) {
+        vertical.thumb = Objects.requireNonNull(thumb, "thumb");
+        vertical.track = Objects.requireNonNull(track, "track");
+        applyScroll();
+        return this;
+    }
+
+    public ScrollBoxRenderable verticalScrollBarColors(String thumb, String track) {
+        return verticalScrollBarColors(Color.parse(thumb), Color.parse(track));
+    }
+
+    public ScrollBoxRenderable horizontalScrollBarColors(Color thumb, Color track) {
+        horizontal.thumb = Objects.requireNonNull(thumb, "thumb");
+        horizontal.track = Objects.requireNonNull(track, "track");
+        applyScroll();
+        return this;
+    }
+
+    public ScrollBoxRenderable horizontalScrollBarColors(String thumb, String track) {
+        return horizontalScrollBarColors(Color.parse(thumb), Color.parse(track));
+    }
+
+    /** The vertical bar's thumb color. */
+    public Color verticalThumbColor() {
+        return vertical.thumb;
+    }
+
+    public Color verticalTrackColor() {
+        return vertical.track;
+    }
+
+    public Color horizontalThumbColor() {
+        return horizontal.thumb;
+    }
+
+    public Color horizontalTrackColor() {
+        return horizontal.track;
+    }
+
+    /** Whether both scroll bars show arrows at their ends. Off by default. */
+    public ScrollBoxRenderable showArrows(boolean show) {
+        vertical.arrows = show;
+        horizontal.arrows = show;
+        applyScroll();
+        return this;
+    }
+
+    public ScrollBoxRenderable verticalScrollBarArrows(boolean show) {
+        vertical.arrows = show;
+        applyScroll();
+        return this;
+    }
+
+    public boolean hasVerticalScrollBarArrows() {
+        return vertical.arrows;
+    }
+
+    public ScrollBoxRenderable horizontalScrollBarArrows(boolean show) {
+        horizontal.arrows = show;
+        applyScroll();
+        return this;
+    }
+
+    public boolean hasHorizontalScrollBarArrows() {
+        return horizontal.arrows;
+    }
+
+    /** Whether children outside the viewport skip painting. On by default. */
+    public ScrollBoxRenderable viewportCulling(boolean culling) {
+        viewportCulling = culling;
+        applyScroll();
+        return this;
+    }
+
+    public boolean isViewportCulling() {
+        return viewportCulling;
+    }
+
+    /** How fast wheel steps in quick succession scroll; {@link ScrollAcceleration#linear()} by default. */
+    public ScrollBoxRenderable scrollAcceleration(ScrollAcceleration acceleration) {
+        this.acceleration = Objects.requireNonNull(acceleration, "acceleration");
+        resetWheel();
+        return this;
+    }
+
+    public ScrollAcceleration scrollAcceleration() {
+        return acceleration;
     }
 
     /** Sets the viewport background (overrides {@link Renderable#bg(Color)}). */
@@ -241,6 +408,14 @@ public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
         this.viewportBg = Objects.requireNonNull(color, "color");
         applyScroll();
         return this;
+    }
+
+    public ScrollBoxRenderable viewportBg(String color) {
+        return viewportBg(Color.parse(color));
+    }
+
+    public Color viewportBg() {
+        return viewportBg;
     }
 
     // ---- scrolling ----------------------------------------------------------------------------------------------
@@ -400,29 +575,283 @@ public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
         return height > 0 ? height : Math.max(1, layout().intHeight());
     }
 
+    // ---- mouse ----------------------------------------------------------------------------------------------------
+
     @Override
     protected boolean handleMouse(Cx cx, MouseEvent event) {
+        if (event.kind() == MouseEventKind.DRAG && event.button() == MouseButton.LEFT && draggingVertical == null) {
+            trackSelection(event);
+        }
+        if (draggingVertical != null) {
+            switch (event.kind()) {
+                case DRAG -> {
+                    dragThumb(draggingVertical, event);
+                    return true;
+                }
+                case UP, DRAG_END, DROP -> {
+                    draggingVertical = null;
+                    return true;
+                }
+                default -> { }
+            }
+        }
+        if (event.kind() == MouseEventKind.UP) {
+            arrowRepeat.stop();
+            stopAutoScroll();
+        }
+        if (event.kind() == MouseEventKind.DOWN && event.button() == MouseButton.LEFT && cx.target() == this
+                && pressBar(cx, event)) {
+            return true;
+        }
+        return wheel(event);
+    }
+
+    private static boolean inside(double[] rect, int x, int y) {
+        return rect != null && rect.length == 4 && rect[2] > 0 && rect[3] > 0
+                && x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3];
+    }
+
+    /** Handles a press on a scroll bar; false if the pointer is on neither. */
+    private boolean pressBar(Cx cx, MouseEvent event) {
+        ScrollState state = scrollState();
+        for (boolean isVertical : new boolean[] {true, false}) {
+            ScrollBarState bar = isVertical ? state.verticalBar() : state.horizontalBar();
+            if (bar == null || !bar.visible()) {
+                continue;
+            }
+            boolean arrowsEnabled = isVertical ? vertical.arrows : horizontal.arrows;
+            int sign = !arrowsEnabled ? 0
+                    : inside(bar.startArrow(), event.x(), event.y()) ? -1
+                    : inside(bar.endArrow(), event.x(), event.y()) ? 1 : 0;
+            if (sign != 0) {
+                cx.preventDefault();
+                pressArrow(isVertical, sign);
+                return true;
+            }
+            if (inside(bar.track(), event.x(), event.y())) {
+                cx.preventDefault();
+                pressTrack(isVertical, bar, event);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Scrolls half a view toward the arrow, and keeps scrolling while it is held. */
+    private void pressArrow(boolean isVertical, int sign) {
+        arrowStep(isVertical, sign * 0.5);
+        arrowRepeat.start(cx -> arrowStep(isVertical, sign * 0.2),
+                () -> isAttached() && isShown() && (isVertical ? vertical.arrows : horizontal.arrows));
+    }
+
+    private void arrowStep(boolean isVertical, double views) {
+        double[] viewport = scrollState().viewport();
+        double size = Math.max(1, isVertical ? viewport[3] : viewport[2]);
+        double delta = Math.round(views * size);
+        if (delta == 0) {
+            delta = Math.signum(views);
+        }
+        report(isVertical ? scrollRelative(0, delta) : scrollRelative(delta, 0));
+    }
+
+    /** The pointer's position along a bar's track, in half cells from its start. */
+    private static double along(boolean isVertical, ScrollBarState bar, MouseEvent event) {
+        double[] track = bar.track();
+        return isVertical ? (event.y() - track[1]) * 2.0 + 1 : (event.x() - track[0]) * 2.0 + 1;
+    }
+
+    /** Grabs the thumb where it was pressed, or centers it on the pointer first, then drags it. */
+    private void pressTrack(boolean isVertical, ScrollBarState bar, MouseEvent event) {
+        double at = along(isVertical, bar, event);
+        double cellStart = Math.floor(bar.thumbStart() / 2.0) * 2.0;
+        double cellEnd = Math.ceil((bar.thumbStart() + bar.thumbSize()) / 2.0) * 2.0;
+        boolean onThumb = at >= cellStart && at < cellEnd;
+        grab = onThumb ? Math.clamp(at - bar.thumbStart(), 0.0, bar.thumbSize()) : bar.thumbSize() / 2;
+        draggingVertical = isVertical;
+        if (!onThumb) {
+            dragThumb(isVertical, event);
+        }
+    }
+
+    private void dragThumb(boolean isVertical, MouseEvent event) {
+        ScrollState state = scrollState();
+        ScrollBarState bar = isVertical ? state.verticalBar() : state.horizontalBar();
+        if (bar == null) {
+            return;
+        }
+        double length = (isVertical ? bar.track()[3] : bar.track()[2]) * 2;
+        double room = length - bar.thumbSize();
+        double max = isVertical ? state.maxY() : state.maxX();
+        double ratio = room <= 0 ? 0 : Math.clamp((along(isVertical, bar, event) - grab) / room, 0.0, 1.0);
+        double offset = Math.round(ratio * max);
+        report(isVertical
+                ? scroll(0, offset, OpenTuiConstants.OT_SCENE_SCROLL_RELATIVE_X)
+                : scroll(offset, 0, OpenTuiConstants.OT_SCENE_SCROLL_RELATIVE_Y));
+    }
+
+    private boolean wheel(MouseEvent event) {
         int dy = event.scrollDeltaY();
         int dx = event.scrollDeltaX();
         if (event.modifiers().hasShift() && dy != 0 && scrollX) {
             dx = dy;
             dy = 0;
         }
-        if ((dy != 0 && scrollY) || (dx != 0 && scrollX)) {
-            ScrollState before = scrollState();
-            ScrollState after = scrollRelative(scrollX ? dx * WHEEL_ROWS : 0, scrollY ? dy * WHEEL_ROWS : 0);
-            report(after);
-            // At an edge the wheel passes on to an outer scroll box.
-            return after.offsetX() != before.offsetX() || after.offsetY() != before.offsetY();
+        if (!((dy != 0 && scrollY) || (dx != 0 && scrollX))) {
+            return false;
         }
-        return false;
+        double multiplier = acceleration.tick(app().nowNs() / 1_000_000);
+        if (scrollX) {
+            wheelRemainderX += dx * WHEEL_ROWS * multiplier;
+        }
+        if (scrollY) {
+            wheelRemainderY += dy * WHEEL_ROWS * multiplier;
+        }
+        double stepX = (long) wheelRemainderX;
+        double stepY = (long) wheelRemainderY;
+        wheelRemainderX -= stepX;
+        wheelRemainderY -= stepY;
+        ScrollState before = scrollState();
+        ScrollState after = scrollRelative(stepX, stepY);
+        report(after);
+        boolean moved = after.offsetX() != before.offsetX() || after.offsetY() != before.offsetY();
+        if (!moved) {
+            // At an edge the wheel passes on to an outer scroll box.
+            resetWheel();
+        }
+        return moved;
     }
+
+    private void resetWheel() {
+        acceleration.reset();
+        wheelRemainderX = 0;
+        wheelRemainderY = 0;
+    }
+
+    // ---- scrolling after a text selection ---------------------------------------------------------------------
+
+    /** Notes where a selecting pointer is, and starts or stops scrolling after it. */
+    private void trackSelection(MouseEvent event) {
+        if (!app().isSelecting()) {
+            stopAutoScroll();
+            return;
+        }
+        pointerX = event.x();
+        pointerY = event.y();
+        if (autoScrollDirection(true) != 0 || autoScrollDirection(false) != 0) {
+            startAutoScroll();
+        } else {
+            stopAutoScroll();
+        }
+    }
+
+    /**
+     * How far, from 1 to 3, past the viewport's edge the pointer is, negative before the start; 0 inside. On a
+     * viewport edge that is also the screen's, where the pointer cannot go further, it counts as 1.
+     */
+    private int autoScrollDirection(boolean isVertical) {
+        if (isVertical ? !scrollY : !scrollX) {
+            return 0;
+        }
+        double[] viewport = scrollState().viewport();
+        if (viewport == null || viewport[2] <= 0 || viewport[3] <= 0) {
+            return 0;
+        }
+        int pointer = isVertical ? pointerY : pointerX;
+        int start = (int) (isVertical ? viewport[1] : viewport[0]);
+        int end = start + (int) (isVertical ? viewport[3] : viewport[2]) - 1;
+        int screenEnd = (isVertical ? app().height() : app().width()) - 1;
+        if (pointer < start) {
+            return -Math.min(3, start - pointer);
+        }
+        if (pointer > end) {
+            return Math.min(3, pointer - end);
+        }
+        if (pointer == start && start == 0) {
+            return -1;
+        }
+        if (pointer == end && end == screenEnd) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private void startAutoScroll() {
+        if (autoScrolling) {
+            return;
+        }
+        autoScrolling = true;
+        autoScrollNs = app().nowNs();
+        autoRemainderX = 0;
+        autoRemainderY = 0;
+        app().requestLive();
+        addHooks(Hooks.UPDATE);
+    }
+
+    private void stopAutoScroll() {
+        if (!autoScrolling) {
+            return;
+        }
+        autoScrolling = false;
+        app().dropLive();
+        // Frame hooks change outside a frame.
+        app().defer(cx -> {
+            if (!autoScrolling && !isDestroyed()) {
+                removeHooks(Hooks.UPDATE);
+            }
+        });
+    }
+
+    @Override
+    protected void handleUpdate(Cx cx) {
+        if (!autoScrolling) {
+            return;
+        }
+        if (!app().isSelecting() || !isAttached() || !isShown()) {
+            stopAutoScroll();
+            return;
+        }
+        long now = app().nowNs();
+        double seconds = Math.min(0.25, Math.max(0, now - autoScrollNs) / 1e9);
+        autoScrollNs = now;
+        int dirY = autoScrollDirection(true);
+        int dirX = autoScrollDirection(false);
+        autoRemainderY += dirY == 0 ? 0 : Math.signum(dirY) * AUTO_SCROLL_SPEEDS[Math.abs(dirY) - 1] * seconds;
+        autoRemainderX += dirX == 0 ? 0 : Math.signum(dirX) * AUTO_SCROLL_SPEEDS[Math.abs(dirX) - 1] * seconds;
+        double stepY = (long) autoRemainderY;
+        double stepX = (long) autoRemainderX;
+        autoRemainderY -= stepY;
+        autoRemainderX -= stepX;
+        if (stepX == 0 && stepY == 0) {
+            return;
+        }
+        ScrollState before = scrollState();
+        ScrollState after = scrollRelative(stepX, stepY);
+        report(after);
+        if (after.offsetX() != before.offsetX() || after.offsetY() != before.offsetY()) {
+            // The selection extends over what scrolled in, as if the pointer had moved.
+            int x = pointerX;
+            int y = pointerY;
+            app().defer(c -> {
+                if (autoScrolling && app().isSelecting()) {
+                    app().dispatch(new Event.Mouse(new MouseEvent(MouseEventKind.DRAG, MouseButton.LEFT, x, y)));
+                }
+            });
+        }
+    }
+
+    /** Whether the box scrolls after a text selection's pointer. */
+    public boolean isAutoScrolling() {
+        return autoScrolling;
+    }
+
+    // ---- keys -----------------------------------------------------------------------------------------------------
 
     @Override
     protected boolean handleKey(Cx cx, KeyEvent key) {
         if (!RenderableKeys.plainKey(key)) {
             return false;
         }
+        resetWheel();
         int page = Math.max(1, viewportHeight() / 2);
         ScrollState state;
         KeyCode code = key.code();
@@ -442,10 +871,10 @@ public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
                 case PAGE_DOWN -> scrollY ? scrollRelative(0, page) : null;
                 case HOME -> scrollY
                         ? scroll(0, 0, OpenTuiConstants.OT_SCENE_SCROLL_RELATIVE_X)
-                        : scroll(0, 0, OpenTuiConstants.OT_SCENE_SCROLL_RELATIVE_Y);
+                        : scrollX ? scroll(0, 0, OpenTuiConstants.OT_SCENE_SCROLL_RELATIVE_Y) : null;
                 case END -> scrollY
                         ? scroll(0, Double.POSITIVE_INFINITY, OpenTuiConstants.OT_SCENE_SCROLL_RELATIVE_X)
-                        : scroll(Double.POSITIVE_INFINITY, 0, OpenTuiConstants.OT_SCENE_SCROLL_RELATIVE_Y);
+                        : scrollX ? scroll(Double.POSITIVE_INFINITY, 0, OpenTuiConstants.OT_SCENE_SCROLL_RELATIVE_Y) : null;
                 default -> null;
             };
         } else {
@@ -456,5 +885,26 @@ public class ScrollBoxRenderable extends Renderable<ScrollBoxRenderable> {
         }
         report(state);
         return true;
+    }
+
+    @Override
+    void onSubtreeDetached() {
+        onRemove();
+    }
+
+    @Override
+    protected void onRemove() {
+        arrowRepeat.stop();
+        draggingVertical = null;
+        stopAutoScroll();
+    }
+
+    @Override
+    protected void onDestroy() {
+        arrowRepeat.stop();
+        if (autoScrolling) {
+            autoScrolling = false;
+            app().dropLive();
+        }
     }
 }

@@ -111,8 +111,15 @@ public class FrameBufferRenderable extends Renderable<FrameBufferRenderable> {
     }
 
     @Override
+    boolean ownsNativeSurface() {
+        return true;
+    }
+
+    @Override
     protected void onDestroy() {
-        node().setSurface(null);
+        if (!node().isClosed()) {
+            node().setSurface(null);
+        }
         buffer.close();
     }
 }

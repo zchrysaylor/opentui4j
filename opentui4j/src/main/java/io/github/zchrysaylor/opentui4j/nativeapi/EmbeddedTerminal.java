@@ -4,6 +4,8 @@ import io.github.zchrysaylor.opentui4j.OpenTuiException;
 import io.github.zchrysaylor.opentui4j.style.Color;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiConstants;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtEmbeddedTerminalCursor;
+import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtEmbeddedTerminalKey;
+import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtEmbeddedTerminalMouse;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtEmbeddedTerminalOptions;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtEmbeddedTerminalScrollbar;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiSymbols;
@@ -17,6 +19,9 @@ import java.lang.foreign.MemorySegment;
 public final class EmbeddedTerminal extends NativeResource {
     /** The most bytes one native write or paste accepts; {@link #write(byte[])} splits longer input. */
     public static final int INPUT_BYTES_MAX = OpenTuiConstants.OT_EMBEDDED_TERMINAL_INPUT_BYTES_MAX;
+
+    /** More bytes than any mouse report takes. */
+    private static final int MOUSE_BYTES_MAX = 128;
 
     private EmbeddedTerminal(Context context, MemorySegment handle) {
         super(context, handle);
@@ -55,7 +60,7 @@ public final class EmbeddedTerminal extends NativeResource {
         MemorySegment ctx = ctx();
         MemorySegment h = h();
         Scratch scratch = context.scratch();
-        for (int offset = 0; offset < bytes.length; offset += INPUT_BYTES_MAX) {
+        for (int offset = 0; offset < bytes.length;) {
             int length = Math.min(INPUT_BYTES_MAX, bytes.length - offset);
             long mark = scratch.mark();
             try {
@@ -64,6 +69,7 @@ public final class EmbeddedTerminal extends NativeResource {
             } finally {
                 scratch.reset(mark);
             }
+            offset += length;
         }
     }
 
@@ -101,7 +107,49 @@ public final class EmbeddedTerminal extends NativeResource {
         command(OpenTuiConstants.OT_EMBEDDED_TERMINAL_SET_TRANSPARENT_BACKGROUND, Native.bool(transparent));
     }
 
+    /**
+     * Replaces the colors a program sees as the terminal's defaults, keeping those it set itself. Colors are used as
+     * their RGB snapshots. {@code null} entries, missing entries, and {@link Color.Intent#DEFAULT} colors take the
+     * emulator's built-in defaults.
+     *
+     * @param palette at most 256 colors by palette slot, or {@code null} for none
+     */
+    public void setDefaultColors(Color[] palette, Color foreground, Color background) {
+        int count = palette == null ? 0 : palette.length;
+        if (count > 256) {
+            throw new IllegalArgumentException("a terminal palette has at most 256 colors, got " + count);
+        }
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment colors = count == 0 ? MemorySegment.NULL : scratch.allocate(4L * count, 4);
+            for (int i = 0; i < count; i++) {
+                colors.set(Native.U32, 4L * i, defaultColor(palette[i]));
+            }
+            OpenTuiException.check("ot_embedded_terminal_set_default_colors",
+                    OpenTuiSymbols.ot_embedded_terminal_set_default_colors(ctx, h, colors, count,
+                            defaultColor(foreground), defaultColor(background)));
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
+    private static int defaultColor(Color color) {
+        return color == null || color.intent() == Color.Intent.DEFAULT
+                ? OpenTuiConstants.OT_EMBEDDED_TERMINAL_DEFAULT_COLOR : color.rgbValue();
+    }
+
+    /**
+     * Selects between two cells. Rows count from the top of the visible screen: negative rows reach into the
+     * scrollback above it, and rows past either end of the screen select on its first or last row.
+     */
     public void setSelection(int startCol, int startRow, int endCol, int endRow) {
+        if (startCol < 0 || endCol < 0) {
+            throw new IllegalArgumentException(
+                    "selection columns must not be negative: startCol=" + startCol + ", endCol=" + endCol);
+        }
         OpenTuiException.check("ot_embedded_terminal_set_selection",
                 OpenTuiSymbols.ot_embedded_terminal_set_selection(ctx(), h(), startCol, startRow, endCol, endRow));
     }
@@ -157,6 +205,60 @@ public final class EmbeddedTerminal extends NativeResource {
             return new TerminalViewport(raw.get(Native.U32, OtEmbeddedTerminalScrollbar.OFFSET_OFFSET),
                     raw.get(Native.U32, OtEmbeddedTerminalScrollbar.TOTAL_OFFSET),
                     raw.get(Native.U32, OtEmbeddedTerminalScrollbar.VISIBLE_OFFSET));
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
+    /** Encodes a key event the way the program asked; empty when the event sends nothing. */
+    public byte[] encodeKey(TerminalKey key) {
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        byte[] name = Native.utf8(key.key());
+        byte[] text = Native.utf8(key.text());
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEmbeddedTerminalKey.allocate(scratch);
+            raw.set(Native.U32, OtEmbeddedTerminalKey.ACTION_OFFSET, key.action().raw());
+            raw.set(Native.U32, OtEmbeddedTerminalKey.COMPOSING_OFFSET, Native.bool(key.composing()));
+            raw.set(Native.U32, OtEmbeddedTerminalKey.MODS_OFFSET, key.mods());
+            raw.set(Native.U32, OtEmbeddedTerminalKey.CONSUMED_MODS_OFFSET, key.consumedMods());
+            raw.set(Native.U32, OtEmbeddedTerminalKey.UNSHIFTED_CODEPOINT_OFFSET, key.unshiftedCodepoint());
+            MemorySegment nameBytes = Native.bytes(scratch, name);
+            MemorySegment textBytes = Native.bytes(scratch, text);
+            return Native.readBytes(context, "ot_embedded_terminal_encode_key", (bytes, capacity, length) ->
+                    OpenTuiSymbols.ot_embedded_terminal_encode_key(ctx, h, raw, nameBytes, name.length, textBytes,
+                            text.length, bytes, capacity, length));
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
+    /** Encodes a mouse event the way the program asked; empty when it did not ask for this event. */
+    public byte[] encodeMouse(TerminalMouse mouse) {
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtEmbeddedTerminalMouse.allocate(scratch);
+            raw.set(Native.U32, OtEmbeddedTerminalMouse.ACTION_OFFSET, mouse.action().raw());
+            raw.set(Native.U32, OtEmbeddedTerminalMouse.BUTTON_OFFSET, mouse.button());
+            raw.set(Native.U32, OtEmbeddedTerminalMouse.MODS_OFFSET, mouse.mods());
+            raw.set(Native.U32, OtEmbeddedTerminalMouse.ANY_BUTTON_PRESSED_OFFSET,
+                    Native.bool(mouse.anyButtonPressed()));
+            if (!Float.isFinite(mouse.x()) || !Float.isFinite(mouse.y())) {
+                throw new IllegalArgumentException("mouse coordinates must be finite: (" + mouse.x() + ", " + mouse.y() + ")");
+            }
+            raw.set(Native.F32, OtEmbeddedTerminalMouse.X_OFFSET, mouse.x());
+            raw.set(Native.F32, OtEmbeddedTerminalMouse.Y_OFFSET, mouse.y());
+            // Encoding updates the emulator's mouse state, so this must be one call, not a size query and a read.
+            MemorySegment bytes = scratch.allocate(MOUSE_BYTES_MAX, 8);
+            MemorySegment count = Native.u32Out(scratch);
+            OpenTuiException.check("ot_embedded_terminal_encode_mouse",
+                    OpenTuiSymbols.ot_embedded_terminal_encode_mouse(ctx, h, raw, bytes, MOUSE_BYTES_MAX, count));
+            return Native.toArray(bytes, Math.min(MOUSE_BYTES_MAX, Native.u32(count)));
         } finally {
             scratch.reset(mark);
         }

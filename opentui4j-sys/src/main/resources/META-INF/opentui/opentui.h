@@ -462,6 +462,26 @@ typedef struct ot_scene_box_details {
     uint32_t border_characters[11];
 } ot_scene_box_details;
 
+/* Per-side overrides of a box's paint border_style and border_color. Masks use the
+ * OT_BORDER_* side bits; styles[] is in that bit order (left, bottom, right, top). A side
+ * whose bit is clear takes the paint value, and its style or color must be zero. Zero
+ * masks clear the overrides. Overrides survive border mask changes and set_box_details;
+ * custom border characters still win over styles, and focus colors every side.
+ * Where unlike styles meet, a corner takes Unicode's mixed single/double or light/heavy
+ * glyph (rounded strokes are light), otherwise the top or bottom side's corner. A corner
+ * takes the top or bottom side's color; without a title color, each title takes its side's. */
+typedef struct ot_scene_box_sides {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t style_sides;
+    uint32_t color_sides;
+    uint32_t styles[4];
+    uint16_t left_color[4];
+    uint16_t bottom_color[4];
+    uint16_t right_color[4];
+    uint16_t top_color[4];
+} ot_scene_box_sides;
+
 typedef struct ot_scene_style_value {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -861,6 +881,7 @@ ot_status ot_scene_flush(ot_context *,
 ot_status ot_scene_set_surface(ot_context *, const ot_handle *node, const ot_handle *buffer);
 ot_status ot_scene_set_box_details(ot_context *, const ot_handle *node, const ot_scene_box_details *,
     const uint8_t *title, uint32_t title_bytes, const uint8_t *bottom_title, uint32_t bottom_title_bytes);
+ot_status ot_scene_set_box_sides(ot_context *, const ot_handle *node, const ot_scene_box_sides *);
 /* A box may filter its direct children against a root/box in the same Session.
  * The viewport handle is copied, not pinned. NULL disables filtering. A destroyed
  * viewport fails frame preparation until rebound or disabled. Every direct child
@@ -1474,14 +1495,25 @@ ot_status ot_embedded_terminal_create(ot_context *, const ot_embedded_terminal_o
 ot_status ot_embedded_terminal_destroy(ot_context *, const ot_handle *terminal);
 ot_status ot_embedded_terminal_write(ot_context *, const ot_handle *terminal, const uint8_t *bytes, uint32_t byte_count);
 ot_status ot_embedded_terminal_resize(ot_context *, const ot_handle *terminal, uint32_t cols, uint32_t rows);
+
+/* Replace VT defaults while retaining colors set by child OSC sequences.
+ * Palette entries and foreground/background are packed 0xRRGGBB.
+ * DEFAULT_COLOR and missing entries use the emulator's built-in defaults.
+ * A NULL palette requires a zero color_count. At most 256 entries are copied. */
+#define OT_EMBEDDED_TERMINAL_DEFAULT_COLOR UINT32_C(0x1000000)
+ot_status ot_embedded_terminal_set_default_colors(ot_context *, const ot_handle *terminal,
+    const uint32_t *palette, uint32_t color_count, uint32_t foreground, uint32_t background);
 #define OT_EMBEDDED_TERMINAL_INVALIDATE UINT32_C(0)
 #define OT_EMBEDDED_TERMINAL_SCROLL UINT32_C(1)
 #define OT_EMBEDDED_TERMINAL_CLEAR_SELECTION UINT32_C(2)
 #define OT_EMBEDDED_TERMINAL_SET_TRANSPARENT_BACKGROUND UINT32_C(3)
 /* argument is a signed row delta for SCROLL, zero otherwise. */
 ot_status ot_embedded_terminal_command(ot_context *, const ot_handle *terminal, uint32_t command, int32_t argument);
+/* Rows count from the top of the visible screen and may reach the scrollback
+ * beyond it, negative above, so a selection keeps an end scrolled out of view.
+ * Rows past the first or last row of the screen select on that row. */
 ot_status ot_embedded_terminal_set_selection(ot_context *, const ot_handle *terminal,
-    uint32_t start_x, uint32_t start_y, uint32_t end_x, uint32_t end_y);
+    uint32_t start_x, int32_t start_y, uint32_t end_x, int32_t end_y);
 /* Selected text and encode calls accept zero capacity to query exact byte counts.
  * Insufficient nonzero capacity preserves output bytes/count and mouse state.
  * No returned buffer includes a terminating NUL. */

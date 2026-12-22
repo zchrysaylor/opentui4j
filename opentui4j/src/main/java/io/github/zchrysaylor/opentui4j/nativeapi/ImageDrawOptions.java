@@ -4,10 +4,10 @@ import java.util.Objects;
 
 /** How an image node shows its image. */
 public record ImageDrawOptions(ImageFit fit, ImageProtocol protocol) {
-    public static final ImageDrawOptions DEFAULT = new ImageDrawOptions(ImageFit.CONTAIN, ImageProtocol.AUTO);
+    public static final ImageDrawOptions DEFAULT = new ImageDrawOptions(ImageFit.FIT, ImageProtocol.AUTO);
 
     public ImageDrawOptions {
-        fit = Objects.requireNonNullElse(fit, ImageFit.CONTAIN);
+        fit = Objects.requireNonNullElse(fit, ImageFit.FIT);
         protocol = Objects.requireNonNullElse(protocol, ImageProtocol.AUTO);
     }
 }

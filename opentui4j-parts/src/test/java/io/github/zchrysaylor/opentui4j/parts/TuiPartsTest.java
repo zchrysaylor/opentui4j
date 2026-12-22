@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.zchrysaylor.opentui4j.app.App;
+import io.github.zchrysaylor.opentui4j.app.AppOptions;
 import io.github.zchrysaylor.opentui4j.input.KeyEvent;
 import io.github.zchrysaylor.opentui4j.layout.Rect;
 import io.github.zchrysaylor.opentui4j.parts.primitive.Accordion;
@@ -54,7 +55,8 @@ class TuiPartsTest {
 
     @BeforeEach
     void setUp() {
-        t = TestApp.create(60, 24);
+        // Core leaves Tab to the app (tabFocus off by default); these tests exercise Tab traversal across parts.
+        t = TestApp.create(60, 24, AppOptions.defaults().withTabFocus(true));
         app = t.app();
     }
 

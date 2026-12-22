@@ -571,6 +571,77 @@ public final class OpenTuiStructs {
         public static void borderCharactersAt(MemorySegment seg, int i, int v) { seg.set(I32, BORDER_CHARACTERS_OFFSET + (long) i * 4L, v); }
     }
 
+    /** C struct {@code ot_scene_box_sides} (size=64, align=4). */
+    public static final class OtSceneBoxSides {
+        private OtSceneBoxSides() {}
+        public static final int SIZE = 64;
+        public static final int ALIGNMENT = 4;
+        public static final MemoryLayout LAYOUT = MemoryLayout.sequenceLayout(SIZE, ValueLayout.JAVA_BYTE).withByteAlignment(ALIGNMENT);
+
+        public static final long STRUCT_SIZE_OFFSET = 0L;
+        public static final long ABI_VERSION_OFFSET = 4L;
+        public static final long STYLE_SIDES_OFFSET = 8L;
+        public static final long COLOR_SIDES_OFFSET = 12L;
+        public static final long STYLES_OFFSET = 16L;
+        public static final long LEFT_COLOR_OFFSET = 32L;
+        public static final long BOTTOM_COLOR_OFFSET = 40L;
+        public static final long RIGHT_COLOR_OFFSET = 48L;
+        public static final long TOP_COLOR_OFFSET = 56L;
+
+        public static MemorySegment init(MemorySegment seg) { seg.fill((byte) 0); seg.set(I32, STRUCT_SIZE_OFFSET, SIZE); seg.set(I32, ABI_VERSION_OFFSET, OpenTuiConstants.OT_CONTEXT_ABI_VERSION); return seg; }
+        public static MemorySegment allocate(SegmentAllocator allocator) { return init(allocator.allocate(SIZE, ALIGNMENT)); }
+        public static MemorySegment allocateArray(SegmentAllocator allocator, long count) { MemorySegment array = allocator.allocate(SIZE * count, ALIGNMENT); for (long i = 0; i < count; i++) { init(slice(array, i)); } return array; }
+        public static MemorySegment slice(MemorySegment array, long index) { return array.asSlice(index * SIZE, SIZE); }
+
+        public static int structSize(MemorySegment seg) { return seg.get(I32, STRUCT_SIZE_OFFSET); }
+        public static void structSize(MemorySegment seg, int v) { seg.set(I32, STRUCT_SIZE_OFFSET, v); }
+        public static int abiVersion(MemorySegment seg) { return seg.get(I32, ABI_VERSION_OFFSET); }
+        public static void abiVersion(MemorySegment seg, int v) { seg.set(I32, ABI_VERSION_OFFSET, v); }
+        public static int styleSides(MemorySegment seg) { return seg.get(I32, STYLE_SIDES_OFFSET); }
+        public static void styleSides(MemorySegment seg, int v) { seg.set(I32, STYLE_SIDES_OFFSET, v); }
+        public static int colorSides(MemorySegment seg) { return seg.get(I32, COLOR_SIDES_OFFSET); }
+        public static void colorSides(MemorySegment seg, int v) { seg.set(I32, COLOR_SIDES_OFFSET, v); }
+        public static MemorySegment styles(MemorySegment seg) { return seg.asSlice(STYLES_OFFSET, 16L); }
+        public static int stylesAt(MemorySegment seg, int i) { return seg.get(I32, STYLES_OFFSET + (long) i * 4L); }
+        public static void stylesAt(MemorySegment seg, int i, int v) { seg.set(I32, STYLES_OFFSET + (long) i * 4L, v); }
+        public static MemorySegment leftColor(MemorySegment seg) { return seg.asSlice(LEFT_COLOR_OFFSET, 8L); }
+        public static short leftColorAt(MemorySegment seg, int i) { return seg.get(U16, LEFT_COLOR_OFFSET + (long) i * 2L); }
+        public static void leftColorAt(MemorySegment seg, int i, short v) { seg.set(U16, LEFT_COLOR_OFFSET + (long) i * 2L, v); }
+        public static void leftColor(MemorySegment seg, short w0, short w1, short w2, short w3) {
+            seg.set(U16, LEFT_COLOR_OFFSET, w0);
+            seg.set(U16, LEFT_COLOR_OFFSET + 2L, w1);
+            seg.set(U16, LEFT_COLOR_OFFSET + 4L, w2);
+            seg.set(U16, LEFT_COLOR_OFFSET + 6L, w3);
+        }
+        public static MemorySegment bottomColor(MemorySegment seg) { return seg.asSlice(BOTTOM_COLOR_OFFSET, 8L); }
+        public static short bottomColorAt(MemorySegment seg, int i) { return seg.get(U16, BOTTOM_COLOR_OFFSET + (long) i * 2L); }
+        public static void bottomColorAt(MemorySegment seg, int i, short v) { seg.set(U16, BOTTOM_COLOR_OFFSET + (long) i * 2L, v); }
+        public static void bottomColor(MemorySegment seg, short w0, short w1, short w2, short w3) {
+            seg.set(U16, BOTTOM_COLOR_OFFSET, w0);
+            seg.set(U16, BOTTOM_COLOR_OFFSET + 2L, w1);
+            seg.set(U16, BOTTOM_COLOR_OFFSET + 4L, w2);
+            seg.set(U16, BOTTOM_COLOR_OFFSET + 6L, w3);
+        }
+        public static MemorySegment rightColor(MemorySegment seg) { return seg.asSlice(RIGHT_COLOR_OFFSET, 8L); }
+        public static short rightColorAt(MemorySegment seg, int i) { return seg.get(U16, RIGHT_COLOR_OFFSET + (long) i * 2L); }
+        public static void rightColorAt(MemorySegment seg, int i, short v) { seg.set(U16, RIGHT_COLOR_OFFSET + (long) i * 2L, v); }
+        public static void rightColor(MemorySegment seg, short w0, short w1, short w2, short w3) {
+            seg.set(U16, RIGHT_COLOR_OFFSET, w0);
+            seg.set(U16, RIGHT_COLOR_OFFSET + 2L, w1);
+            seg.set(U16, RIGHT_COLOR_OFFSET + 4L, w2);
+            seg.set(U16, RIGHT_COLOR_OFFSET + 6L, w3);
+        }
+        public static MemorySegment topColor(MemorySegment seg) { return seg.asSlice(TOP_COLOR_OFFSET, 8L); }
+        public static short topColorAt(MemorySegment seg, int i) { return seg.get(U16, TOP_COLOR_OFFSET + (long) i * 2L); }
+        public static void topColorAt(MemorySegment seg, int i, short v) { seg.set(U16, TOP_COLOR_OFFSET + (long) i * 2L, v); }
+        public static void topColor(MemorySegment seg, short w0, short w1, short w2, short w3) {
+            seg.set(U16, TOP_COLOR_OFFSET, w0);
+            seg.set(U16, TOP_COLOR_OFFSET + 2L, w1);
+            seg.set(U16, TOP_COLOR_OFFSET + 4L, w2);
+            seg.set(U16, TOP_COLOR_OFFSET + 6L, w3);
+        }
+    }
+
     /** C struct {@code ot_scene_style_value} (size=16, align=4). */
     public static final class OtSceneStyleValue {
         private OtSceneStyleValue() {}

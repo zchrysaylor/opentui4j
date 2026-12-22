@@ -3,6 +3,8 @@ package io.github.zchrysaylor.opentui4j.renderable;
 import io.github.zchrysaylor.opentui4j.app.App;
 import io.github.zchrysaylor.opentui4j.app.Cx;
 import io.github.zchrysaylor.opentui4j.app.HandlerId;
+import io.github.zchrysaylor.opentui4j.input.KeyAliasMap;
+import io.github.zchrysaylor.opentui4j.input.KeyBinding;
 import io.github.zchrysaylor.opentui4j.input.KeyCode;
 import io.github.zchrysaylor.opentui4j.input.KeyEvent;
 import io.github.zchrysaylor.opentui4j.input.MouseButton;
@@ -18,21 +20,55 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.BiConsumer;
 
 /**
- * A vertical list of options with one selected, as OpenTUI Core's {@code SelectRenderable}, painted each frame with a
- * {@link Painter}. Each option takes one row, or two with {@link #showDescription(boolean) descriptions}; the list
- * scrolls to keep the selection in view and shows a scroll indicator when it overflows.
+ * A vertical list of options with one selected, as {@code @opentui/core}'s {@code SelectRenderable}, painted each
+ * frame with a {@link Painter}. Each option takes one row, or as many as its {@link #font(AsciiFont) font} is tall,
+ * and one more with {@link #showDescription(boolean) descriptions}; the list scrolls to keep the selection in view and,
+ * with {@link #showScrollIndicator(boolean)}, marks its position when it overflows.
  *
- * <p>Keys while focused: Up / k and Down / j move, PageUp / PageDown move a view, Home / End go to the ends, and Enter
- * or Space choose. A click selects and chooses the option under the pointer; the wheel moves the selection.
+ * <p>Keys while focused are {@link #defaultSelectKeyBindings()}, which {@link #keyBindings(List)} changes: Up / k and
+ * Down / j move, Shift with Up / Down moves {@link #fastScrollStep(int)} options, and Enter chooses. PageUp / PageDown
+ * move a view and Home / End go to the ends. A click selects and chooses the option under the pointer; the wheel moves
+ * the selection.
  */
 public class SelectRenderable extends Renderable<SelectRenderable> {
+
+    /** Hears of a selection: the index and its option, null if there is none. */
+    @FunctionalInterface
+    public interface SelectionHandler {
+        void onEvent(Cx cx, int index, SelectOption option);
+    }
+
+    /** The actions select keys are bound to, as {@code @opentui/core}'s {@code SelectAction}. */
+    public enum SelectAction {
+        MOVE_UP, MOVE_DOWN, MOVE_UP_FAST, MOVE_DOWN_FAST, SELECT_CURRENT
+    }
+
+    private static final List<KeyBinding<SelectAction>> DEFAULT_BINDINGS = List.of(
+            KeyBinding.of("up", SelectAction.MOVE_UP),
+            KeyBinding.of("k", SelectAction.MOVE_UP),
+            KeyBinding.of("down", SelectAction.MOVE_DOWN),
+            KeyBinding.of("j", SelectAction.MOVE_DOWN),
+            KeyBinding.of("shift+up", SelectAction.MOVE_UP_FAST),
+            KeyBinding.of("shift+down", SelectAction.MOVE_DOWN_FAST),
+            KeyBinding.of("return", SelectAction.SELECT_CURRENT),
+            KeyBinding.of("kpenter", SelectAction.SELECT_CURRENT),
+            KeyBinding.of("linefeed", SelectAction.SELECT_CURRENT));
+
+    /** The default bindings, those of {@code @opentui/core}'s {@code defaultSelectKeybindings}. */
+    public static List<KeyBinding<SelectAction>> defaultSelectKeyBindings() {
+        return DEFAULT_BINDINGS;
+    }
+
     private final OptionList list = new OptionList();
+    private List<KeyBinding<SelectAction>> keyBindings = List.of();
+    private KeyAliasMap keyAliases = KeyAliasMap.DEFAULT;
+    private KeyBinding.Table<SelectAction> keyTable = KeyBinding.Table.merge(DEFAULT_BINDINGS, List.of(), keyAliases);
+    private AsciiFont font;
     private int offset;
     private boolean showDescription = true;
-    private boolean showScrollIndicator = true;
+    private boolean showScrollIndicator;
     private boolean showIndicator = true;
     private boolean wrapSelection;
     private int itemSpacing;
@@ -40,7 +76,7 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
     private Color fg;
     private Color focusedFg;
     private Color bg = Color.TRANSPARENT;
-    private Color focusedBg = Color.TRANSPARENT;
+    private Color focusedBg;
     private Color selectedBg;
     private Color selectedFg;
     private Color descriptionColor;
@@ -88,9 +124,48 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
         return showDescription;
     }
 
+    /** Whether a mark at the right edge shows the scroll position while the options overflow. Off by default. */
     public SelectRenderable showScrollIndicator(boolean show) {
         showScrollIndicator = show;
         return rendered();
+    }
+
+    public boolean isShowScrollIndicator() {
+        return showScrollIndicator;
+    }
+
+    /** Draws option names in an ASCII art font; null, the default, draws them as text. */
+    public SelectRenderable font(AsciiFont font) {
+        this.font = font;
+        follow(visibleItems());
+        return rendered();
+    }
+
+    /** Draws option names in the font {@link AsciiFont#byName(String)} finds. */
+    public SelectRenderable font(String name) {
+        return font(name == null ? null : AsciiFont.byName(name));
+    }
+
+    public AsciiFont font() {
+        return font;
+    }
+
+    /** Bindings over {@link #defaultSelectKeyBindings()}; {@link KeyBinding#unbind} removes a default. */
+    public SelectRenderable keyBindings(List<KeyBinding<SelectAction>> bindings) {
+        keyBindings = bindings == null ? List.of() : List.copyOf(bindings);
+        keyTable = KeyBinding.Table.merge(DEFAULT_BINDINGS, keyBindings, keyAliases);
+        return this;
+    }
+
+    public List<KeyBinding<SelectAction>> keyBindings() {
+        return keyTable.bindings();
+    }
+
+    /** Key name aliases, added to {@link KeyAliasMap#DEFAULT}. */
+    public SelectRenderable keyAliasMap(KeyAliasMap aliases) {
+        keyAliases = aliases == null ? KeyAliasMap.DEFAULT : KeyAliasMap.withDefaults(aliases.aliases());
+        keyTable = KeyBinding.Table.merge(DEFAULT_BINDINGS, keyBindings, keyAliases);
+        return this;
     }
 
     /** Whether a {@code ▶} marks the selected option. On by default. */
@@ -144,15 +219,27 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
         return rendered();
     }
 
+    public SelectRenderable fg(String color) {
+        return fg(color == null ? null : Color.parse(color));
+    }
+
     /** Alias for {@link #fg(Color)}, matching {@code @opentui/core}'s {@code textColor}. */
     public SelectRenderable textColor(Color color) {
         return fg(color);
+    }
+
+    public SelectRenderable textColor(String color) {
+        return textColor(color == null ? null : Color.parse(color));
     }
 
     /** Foreground color for unselected options while focused (defaults to {@link #fg(Color)} when unset). */
     public SelectRenderable focusedFg(Color color) {
         focusedFg = color;
         return rendered();
+    }
+
+    public SelectRenderable focusedFg(String color) {
+        return focusedFg(color == null ? null : Color.parse(color));
     }
 
     /** The list background (overrides {@link Renderable#bg(Color)}). */
@@ -167,9 +254,37 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
         return rendered();
     }
 
+    public SelectRenderable listBg(String color) {
+        return listBg(color == null ? null : Color.parse(color));
+    }
+
+    /** Alias for {@link #focusedFg(Color)}, matching {@code @opentui/core}'s {@code focusedTextColor}. */
+    public SelectRenderable focusedTextColor(Color color) {
+        return focusedFg(color);
+    }
+
+    /** Alias for {@link #focusedBg(Color)}, matching {@code @opentui/core}'s {@code focusedBackgroundColor}. */
+    public SelectRenderable focusedBackgroundColor(Color color) {
+        return focusedBg(color);
+    }
+
+    /** Alias for {@link #selectedBg(Color)}, matching {@code @opentui/core}'s {@code selectedBackgroundColor}. */
+    public SelectRenderable selectedBackgroundColor(Color color) {
+        return selectedBg(color);
+    }
+
+    /** Alias for {@link #selectedFg(Color)}, matching {@code @opentui/core}'s {@code selectedTextColor}. */
+    public SelectRenderable selectedTextColor(Color color) {
+        return selectedFg(color);
+    }
+
     public SelectRenderable focusedBg(Color color) {
-        focusedBg = Objects.requireNonNull(color, "color");
+        focusedBg = color;
         return rendered();
+    }
+
+    public SelectRenderable focusedBg(String color) {
+        return focusedBg(color == null ? null : Color.parse(color));
     }
 
     public SelectRenderable selectedBg(Color color) {
@@ -177,9 +292,17 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
         return rendered();
     }
 
+    public SelectRenderable selectedBg(String color) {
+        return selectedBg(color == null ? null : Color.parse(color));
+    }
+
     public SelectRenderable selectedFg(Color color) {
         selectedFg = Objects.requireNonNull(color, "color");
         return rendered();
+    }
+
+    public SelectRenderable selectedFg(String color) {
+        return selectedFg(color == null ? null : Color.parse(color));
     }
 
     public SelectRenderable descriptionColor(Color color) {
@@ -187,9 +310,17 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
         return rendered();
     }
 
+    public SelectRenderable descriptionColor(String color) {
+        return descriptionColor(color == null ? null : Color.parse(color));
+    }
+
     public SelectRenderable selectedDescriptionColor(Color color) {
         selectedDescriptionColor = Objects.requireNonNull(color, "color");
         return rendered();
+    }
+
+    public SelectRenderable selectedDescriptionColor(String color) {
+        return selectedDescriptionColor(color == null ? null : Color.parse(color));
     }
 
     public SelectRenderable indicatorColor(Color color) {
@@ -197,27 +328,31 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
         return rendered();
     }
 
+    public SelectRenderable indicatorColor(String color) {
+        return indicatorColor(color == null ? null : Color.parse(color));
+    }
+
     // ---- callbacks ----------------------------------------------------------------------------------------------
 
-    /** Called with the new index when the selection moves. */
-    public SelectRenderable onChange(BiConsumer<Cx, Integer> handler) {
+    /** Called with the index and option when the selection moves. */
+    public SelectRenderable onChange(SelectionHandler handler) {
         addChangeHandler(handler);
         return this;
     }
 
     /** Adds a change handler and returns its {@link HandlerId} for {@link #removeHandler(HandlerId)}. */
-    public HandlerId addChangeHandler(BiConsumer<Cx, Integer> handler) {
+    public HandlerId addChangeHandler(SelectionHandler handler) {
         return list.onChange(handler);
     }
 
-    /** Called with the option chosen with Enter, Space, or a click. */
-    public SelectRenderable onSelect(BiConsumer<Cx, SelectOption> handler) {
+    /** Called with the index and option chosen with Enter or a click. */
+    public SelectRenderable onSelect(SelectionHandler handler) {
         addSelectHandler(handler);
         return this;
     }
 
     /** Adds a select handler and returns its {@link HandlerId} for {@link #removeHandler(HandlerId)}. */
-    public HandlerId addSelectHandler(BiConsumer<Cx, SelectOption> handler) {
+    public HandlerId addSelectHandler(SelectionHandler handler) {
         return list.onSelect(handler);
     }
 
@@ -228,8 +363,13 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
 
     // ---- behavior -----------------------------------------------------------------------------------------------
 
+    /** Rows an option's name takes. */
+    private int nameRows() {
+        return font == null ? 1 : Math.max(1, font.lines());
+    }
+
     private int linesPerItem() {
-        return (showDescription ? 2 : 1) + itemSpacing;
+        return nameRows() + (showDescription ? 1 : 0) + itemSpacing;
     }
 
     private int viewHeight() {
@@ -246,18 +386,11 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
         offset = OptionList.follow(list.selected(), offset, visible, list.size());
     }
 
-    private void move(Cx cx, int delta, boolean wrap) {
-        int count = list.size();
-        if (count == 0) {
-            return;
+    /** Moves {@code steps} options, wrapping past an end if {@link #wrapSelection(boolean)} is on. */
+    private void move(Cx cx, int steps) {
+        if (!list.isEmpty()) {
+            moveTo(cx, list.step(steps, wrapSelection));
         }
-        int next = list.selected() + delta;
-        if (wrap && wrapSelection) {
-            next = Math.floorMod(next, count);
-        } else {
-            next = Math.clamp(next, 0, count - 1);
-        }
-        moveTo(cx, next);
     }
 
     private void moveTo(Cx cx, int index) {
@@ -279,32 +412,23 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
         if (key.isRelease() || list.isEmpty()) {
             return false;
         }
-        var mods = key.modifiers().withoutLocks();
-        if (mods.hasCtrl() || mods.hasAlt() || mods.hasMeta() || mods.hasSuper()) {
-            return false;
-        }
-        KeyCode code = key.code();
-        if (!mods.hasShift() && code instanceof KeyCode.Char character) {
-            switch (character.codePoint()) {
-                case 'k' -> move(cx, -1, true);
-                case 'j' -> move(cx, 1, true);
-                case ' ' -> list.choose(cx);
-                default -> {
-                    return false;
-                }
+        Optional<SelectAction> action = keyTable.match(key);
+        if (action.isPresent()) {
+            switch (action.get()) {
+                case MOVE_UP -> move(cx, -1);
+                case MOVE_DOWN -> move(cx, 1);
+                case MOVE_UP_FAST -> move(cx, -fastScrollStep);
+                case MOVE_DOWN_FAST -> move(cx, fastScrollStep);
+                case SELECT_CURRENT -> list.choose(cx);
             }
             return true;
         }
-        if (code instanceof KeyCode.Special special) {
-            int step = mods.hasShift() ? fastScrollStep : 1;
+        if (RenderableKeys.plainKey(key) && !key.modifiers().hasShift() && key.code() instanceof KeyCode.Special special) {
             switch (special) {
-                case UP -> move(cx, -step, !mods.hasShift());
-                case DOWN -> move(cx, step, !mods.hasShift());
-                case PAGE_UP -> move(cx, -visibleItems(), false);
-                case PAGE_DOWN -> move(cx, visibleItems(), false);
+                case PAGE_UP -> moveTo(cx, list.selected() - visibleItems());
+                case PAGE_DOWN -> moveTo(cx, list.selected() + visibleItems());
                 case HOME -> moveTo(cx, 0);
                 case END -> moveTo(cx, list.size() - 1);
-                case ENTER, LINE_FEED -> list.choose(cx);
                 default -> {
                     return false;
                 }
@@ -326,8 +450,9 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
                 }
                 Rect rect = layout(Observation.PAINT);
                 int row = event.y() - rect.y();
-                int index = offset + row / linesPerItem();
-                if (row < 0 || index >= list.size()) {
+                int lines = linesPerItem();
+                int index = offset + row / lines;
+                if (row < 0 || index >= list.size() || row % lines >= lines - itemSpacing) {
                     return false;
                 }
                 moveTo(cx, index);
@@ -335,11 +460,11 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
                 return true;
             }
             case SCROLL_UP -> {
-                move(cx, -1, false);
+                move(cx, -1);
                 return true;
             }
             case SCROLL_DOWN -> {
-                move(cx, 1, false);
+                move(cx, 1);
                 return true;
             }
             default -> {
@@ -354,7 +479,7 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
         int height = painter.height();
         paintedHeight = height;
         boolean focused = isFocused();
-        Color background = focused && focusedBg.a() > 0 ? focusedBg : bg;
+        Color background = focused && focusedBg != null ? focusedBg : bg;
         if (background.a() > 0) {
             painter.clear(background);
         }
@@ -376,13 +501,22 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
                         selectedBg);
             }
             Color color = isSelected ? selectedFg : (focused && focusedFg != null ? focusedFg : fg);
-            String indicator = !showIndicator ? "" : isSelected ? "▶ " : "  ";
-            painter.drawText(Cells.truncate(painter, indicator + option.name(), textWidth), 1, y, color, null,
-                    isSelected ? Attributes.BOLD : Attributes.NONE);
-            if (showDescription && y + 1 < height && !option.description().isEmpty()) {
+            int rows = nameRows();
+            if (showIndicator && isSelected) {
+                painter.drawText("▶", 1, y, color, null, Attributes.BOLD);
+            }
+            int nameX = 1 + indicatorWidth;
+            int nameWidth = Math.max(0, textWidth - indicatorWidth);
+            if (font == null) {
+                painter.drawText(Cells.truncate(painter, option.name(), nameWidth), nameX, y, color, null,
+                        isSelected ? Attributes.BOLD : Attributes.NONE);
+            } else {
+                font.renderTo(painter, fitFont(option.name(), nameWidth), nameX, y, color, null);
+            }
+            if (showDescription && y + rows < height && !option.description().isEmpty()) {
                 Color described = isSelected ? selectedDescriptionColor : descriptionColor;
-                painter.drawText(Cells.truncate(painter, option.description(), Math.max(0, textWidth - indicatorWidth)),
-                        1 + indicatorWidth, y + 1, described);
+                painter.drawText(Cells.truncate(painter, option.description(), nameWidth), nameX, y + rows,
+                        described);
             }
         }
         if (scrollbar) {
@@ -390,5 +524,14 @@ public class SelectRenderable extends Renderable<SelectRenderable> {
             int y = 1 + (int) Math.floor(offset / (double) (count - visible) * span);
             painter.drawText("█", width - 1, Math.min(y, height - 1), indicatorColor);
         }
+    }
+
+    /** The longest start of {@code text} the font draws within {@code width} cells. */
+    private String fitFont(String text, int width) {
+        String fitted = text;
+        while (!fitted.isEmpty() && font.measure(fitted).width() > width) {
+            fitted = fitted.substring(0, fitted.offsetByCodePoints(fitted.length(), -1));
+        }
+        return fitted;
     }
 }

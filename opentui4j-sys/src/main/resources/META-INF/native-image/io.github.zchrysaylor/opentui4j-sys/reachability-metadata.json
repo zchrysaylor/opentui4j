@@ -26,6 +26,7 @@
       {"returnType":"jint","parameterTypes":["void*","void*","jint","jint","jint","void*","jint"]},
       {"returnType":"jint","parameterTypes":["void*","void*","void*","void*","jint","jint","jint","void*","void*","jint"]},
       {"returnType":"jint","parameterTypes":["void*","void*","jint","jint"]},
+      {"returnType":"jint","parameterTypes":["void*","void*","void*","jint","jint","jint"]},
       {"returnType":"jint","parameterTypes":["void*","void*","jint","jint","jint","jint"]},
       {"returnType":"jint","parameterTypes":["void*","void*","void*","void*","jint","jint"]},
       {"returnType":"jint","parameterTypes":["void*","void*","void*","void*","jint","void*","jint","void*","jint","void*"]},

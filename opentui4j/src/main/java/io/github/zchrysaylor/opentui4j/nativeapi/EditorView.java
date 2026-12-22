@@ -115,7 +115,7 @@ public final class EditorView extends NativeResource {
         command(OpenTuiConstants.OT_EDITOR_TAB_INDICATOR, codePoint);
     }
 
-    /** Replaces the selection with {@code text}, or inserts it at the cursor, as one undoable edit. */
+    /** Replaces the selection with {@code text} (deletion + insertion undo steps), or inserts at the cursor. */
     public void replaceSelection(String text) {
         MemorySegment ctx = ctx();
         MemorySegment h = h();

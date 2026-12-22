@@ -58,6 +58,14 @@ public final class TestApp implements AutoCloseable {
         return render().row(y);
     }
 
+    /**
+     * Renders and returns the screen as styled spans: each row's adjacent cells with equal colors and attributes. The
+     * trailing cells of wide characters count toward a span's width but add no text.
+     */
+    public CapturedFrame captureSpans() {
+        return CapturedFrame.of(render(), app.session().cursorState());
+    }
+
     /** The most recent text copied to the clipboard in this headless app, or {@code null}. */
     public String lastCopiedText() {
         return app.lastCopiedText();
@@ -89,7 +97,14 @@ public final class TestApp implements AutoCloseable {
 
     /** Types text, one key per character; {@code '\n'} is Enter, {@code '\t'} is Tab, {@code '\b'} is Backspace, {@code '\u001b'} is Escape. */
     public void type(String text) {
-        text.codePoints().forEach(codePoint -> {
+        int[] codePoints = text.codePoints().toArray();
+        for (int i = 0; i < codePoints.length; i++) {
+            int codePoint = codePoints[i];
+            if (codePoint == '\r' && i + 1 < codePoints.length && codePoints[i + 1] == '\n') {
+                i++;
+                sendKey(KeyEvent.press(KeyCode.Special.ENTER));
+                continue;
+            }
             switch (codePoint) {
                 case '\n', '\r' -> sendKey(KeyEvent.press(KeyCode.Special.ENTER));
                 case '\t' -> sendKey(KeyEvent.press(KeyCode.Special.TAB));
@@ -100,7 +115,7 @@ public final class TestApp implements AutoCloseable {
                     sendKey(KeyEvent.character(codePoint, upper ? Modifiers.SHIFT : Modifiers.NONE));
                 }
             }
-        });
+        }
     }
 
     // ---- mouse ---------------------------------------------------------------------------------------------------
@@ -117,9 +132,19 @@ public final class TestApp implements AutoCloseable {
 
     /** A single left press and release at a cell with {@code modifiers}. */
     public void click(int x, int y, Modifiers modifiers) {
+        click(x, y, MouseButton.LEFT, modifiers);
+    }
+
+    /** A single press and release of {@code button} at a cell. */
+    public void click(int x, int y, MouseButton button) {
+        click(x, y, button, Modifiers.NONE);
+    }
+
+    /** A single press and release of {@code button} at a cell with {@code modifiers}. */
+    public void click(int x, int y, MouseButton button, Modifiers modifiers) {
         app.resetClickStreak();
-        mouseDown(x, y, modifiers);
-        mouseUp(x, y, modifiers);
+        mouseDown(x, y, button, modifiers);
+        mouseUp(x, y, button, modifiers);
     }
 
     /** Two consecutive left clicks at a cell within the double-click window. */
@@ -142,10 +167,15 @@ public final class TestApp implements AutoCloseable {
 
     /** Presses at {@code (fromX, fromY)}, drags to {@code (toX, toY)}, and releases there. */
     public void drag(int fromX, int fromY, int toX, int toY) {
+        drag(fromX, fromY, toX, toY, MouseButton.LEFT);
+    }
+
+    /** Presses {@code button} at {@code (fromX, fromY)}, drags to {@code (toX, toY)}, and releases there. */
+    public void drag(int fromX, int fromY, int toX, int toY, MouseButton button) {
         app.resetClickStreak();
-        mouseDown(fromX, fromY);
-        mouseDrag(toX, toY);
-        mouseUp(toX, toY);
+        mouseDown(fromX, fromY, button, Modifiers.NONE);
+        mouseDrag(toX, toY, button);
+        mouseUp(toX, toY, button, Modifiers.NONE);
     }
 
     public void mouseDown(int x, int y) {
@@ -153,7 +183,11 @@ public final class TestApp implements AutoCloseable {
     }
 
     public void mouseDown(int x, int y, Modifiers modifiers) {
-        sendMouse(new MouseEvent(MouseEventKind.DOWN, MouseButton.LEFT, x, y, modifiers));
+        mouseDown(x, y, MouseButton.LEFT, modifiers);
+    }
+
+    public void mouseDown(int x, int y, MouseButton button, Modifiers modifiers) {
+        sendMouse(new MouseEvent(MouseEventKind.DOWN, button, x, y, modifiers));
     }
 
     public void mouseUp(int x, int y) {
@@ -161,7 +195,11 @@ public final class TestApp implements AutoCloseable {
     }
 
     public void mouseUp(int x, int y, Modifiers modifiers) {
-        sendMouse(new MouseEvent(MouseEventKind.UP, MouseButton.LEFT, x, y, modifiers));
+        mouseUp(x, y, MouseButton.LEFT, modifiers);
+    }
+
+    public void mouseUp(int x, int y, MouseButton button, Modifiers modifiers) {
+        sendMouse(new MouseEvent(MouseEventKind.UP, button, x, y, modifiers));
     }
 
     public void mouseMove(int x, int y) {
@@ -169,7 +207,11 @@ public final class TestApp implements AutoCloseable {
     }
 
     public void mouseDrag(int x, int y) {
-        sendMouse(new MouseEvent(MouseEventKind.DRAG, MouseButton.LEFT, x, y));
+        mouseDrag(x, y, MouseButton.LEFT);
+    }
+
+    public void mouseDrag(int x, int y, MouseButton button) {
+        sendMouse(new MouseEvent(MouseEventKind.DRAG, button, x, y));
     }
 
     /** Scrolls the wheel vertically {@code |deltaY|} steps, down for positive values. */

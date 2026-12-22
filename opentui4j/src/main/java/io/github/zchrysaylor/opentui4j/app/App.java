@@ -1,5 +1,10 @@
 package io.github.zchrysaylor.opentui4j.app;
 
+import io.github.zchrysaylor.opentui4j.OpenTuiException;
+import io.github.zchrysaylor.opentui4j.animation.Timeline;
+import io.github.zchrysaylor.opentui4j.animation.TimelineEngine;
+import io.github.zchrysaylor.opentui4j.console.ConsoleOptions;
+import io.github.zchrysaylor.opentui4j.console.TerminalConsole;
 import io.github.zchrysaylor.opentui4j.host.Host;
 import io.github.zchrysaylor.opentui4j.input.Event;
 import io.github.zchrysaylor.opentui4j.input.KeyEvent;
@@ -16,29 +21,37 @@ import io.github.zchrysaylor.opentui4j.nativeapi.ClipboardOutcome;
 import io.github.zchrysaylor.opentui4j.nativeapi.ClipboardSelection;
 import io.github.zchrysaylor.opentui4j.nativeapi.ClipboardService;
 import io.github.zchrysaylor.opentui4j.nativeapi.Context;
+import io.github.zchrysaylor.opentui4j.nativeapi.Corner;
 import io.github.zchrysaylor.opentui4j.nativeapi.CursorStyle;
 import io.github.zchrysaylor.opentui4j.nativeapi.CursorUpdate;
 import io.github.zchrysaylor.opentui4j.nativeapi.Draft;
 import io.github.zchrysaylor.opentui4j.nativeapi.FrameOptions;
+import io.github.zchrysaylor.opentui4j.nativeapi.Hooks;
 import io.github.zchrysaylor.opentui4j.nativeapi.HostRequest;
 import io.github.zchrysaylor.opentui4j.nativeapi.MousePointer;
 import io.github.zchrysaylor.opentui4j.nativeapi.MouseTracking;
+import io.github.zchrysaylor.opentui4j.nativeapi.Multiplexer;
 import io.github.zchrysaylor.opentui4j.nativeapi.OutputTicket;
 import io.github.zchrysaylor.opentui4j.nativeapi.PaintSlot;
+import io.github.zchrysaylor.opentui4j.nativeapi.ProgramResume;
+import io.github.zchrysaylor.opentui4j.nativeapi.ProgramStatus;
 import io.github.zchrysaylor.opentui4j.nativeapi.PumpResult;
+import io.github.zchrysaylor.opentui4j.nativeapi.RecordPhase;
 import io.github.zchrysaylor.opentui4j.nativeapi.RemoteMode;
 import io.github.zchrysaylor.opentui4j.nativeapi.RenderOutcome;
 import io.github.zchrysaylor.opentui4j.nativeapi.SelectionColors;
 import io.github.zchrysaylor.opentui4j.nativeapi.SelectionUnit;
 import io.github.zchrysaylor.opentui4j.nativeapi.Session;
 import io.github.zchrysaylor.opentui4j.nativeapi.WidthMethod;
-import io.github.zchrysaylor.opentui4j.post.ColorMatrix;
 import io.github.zchrysaylor.opentui4j.post.Filter;
 import io.github.zchrysaylor.opentui4j.split.SplitFooter;
 import io.github.zchrysaylor.opentui4j.style.Color;
 import io.github.zchrysaylor.opentui4j.term.StderrCapture;
 import io.github.zchrysaylor.opentui4j.term.Terminal;
 import io.github.zchrysaylor.opentui4j.term.TerminalSize;
+import io.github.zchrysaylor.opentui4j.sys.OpenTuiConstants;
+import io.github.zchrysaylor.opentui4j.theme.TerminalColors;
+import io.github.zchrysaylor.opentui4j.theme.TerminalPalette;
 import io.github.zchrysaylor.opentui4j.theme.Theme;
 import io.github.zchrysaylor.opentui4j.theme.ThemeMode;
 import io.github.zchrysaylor.opentui4j.renderable.BoxRenderable;
@@ -48,11 +61,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -102,8 +117,13 @@ public final class App implements AutoCloseable {
 
     private static final int TURN_WORK_MAX = 4096;
     private static final long MILLI = 1_000_000L;
+    private static final long SECOND = 1_000_000_000L;
     private static final long CLICK_REPEAT_NS = 500 * MILLI;
     private static final Duration COLOR_QUERY_WAIT = Duration.ofMillis(250);
+    private static final Duration PALETTE_TIMEOUT = Duration.ofSeconds(5);
+    /** Silence after which a terminal is taken to have answered every color query it will. */
+    private static final Duration PALETTE_IDLE = Duration.ofMillis(300);
+    private static final String RESUME_TOKEN_VARIABLE = "OSC7577_TOKEN";
     private static final Duration CLIPBOARD_TIMEOUT = Duration.ofSeconds(1);
     private static final int CLIPBOARD_READ_BYTES_MAX = 8 * 1024 * 1024;
 
@@ -167,6 +187,54 @@ public final class App implements AutoCloseable {
         }
     }
 
+    /** The {@link #onAnimationTick} subscribers of one rate. Tick {@code n} is due at {@code n / fps} seconds. */
+    private static final class AnimationBucket {
+        final int fps;
+        final List<AnimationSubscriber> subscribers = new ArrayList<>();
+        TimerId timer;
+
+        AnimationBucket(int fps) {
+            this.fps = fps;
+        }
+
+        /** The last tick due by {@code now}. */
+        long tickAt(long now) {
+            return now / SECOND * fps + now % SECOND * fps / SECOND;
+        }
+
+        long dueNs(long tick) {
+            return tick / fps * SECOND + Math.ceilDiv(tick % fps * SECOND, (long) fps);
+        }
+    }
+
+    private static final class AnimationSubscriber {
+        final AnimationTickCallback callback;
+        long nextTick;
+        long lastNs;
+        boolean active = true;
+
+        AnimationSubscriber(AnimationTickCallback callback, long nextTick, long lastNs) {
+            this.callback = callback;
+            this.nextTick = nextTick;
+            this.lastNs = lastNs;
+        }
+    }
+
+    private record AnimationTick(AnimationSubscriber subscriber, double deltaMs, int ticks) {}
+
+    /** One round of terminal color queries, shared by the {@link #getPalette} calls made while it runs. */
+    private static final class PaletteQuery {
+        final TerminalPalette replies;
+        final CompletableFuture<TerminalColors> future = new CompletableFuture<>();
+        boolean cacheable = true;
+        TimerId timeout;
+        TimerId idle;
+
+        PaletteQuery(TerminalPalette replies) {
+            this.replies = replies;
+        }
+    }
+
     private final AppOptions options;
     private final Context context;
     private final Session session;
@@ -176,6 +244,10 @@ public final class App implements AutoCloseable {
     private Host host;
     private Theme theme;
     private ThemeMode detectedThemeMode;
+    /** The app's own colors, or {@code null} for the theme's. */
+    private Color backgroundColor;
+    private Color selectionBg;
+    private Color selectionFg;
     private final BoxRenderable root;
 
     private final Map<Integer, Renderable<?>> registry = new HashMap<>();
@@ -199,6 +271,7 @@ public final class App implements AutoCloseable {
     private String pendingTerminalCopy;
     private String lastCopiedText;
 
+    private final KeyInput keyInput = new KeyInput();
     private final Handlers<KeyEvent> keyCapture = new Handlers<>();
     private final Handlers<KeyEvent> keyHandlers = new Handlers<>();
     private final Handlers<MouseEvent> mouseHandlers = new Handlers<>();
@@ -222,6 +295,24 @@ public final class App implements AutoCloseable {
     private ExecutorService spawner;
     private final Map<Filter, Long> filters = new LinkedHashMap<>();
     private final List<CompletableFuture<Void>> idleWaiters = new ArrayList<>();
+    private final Map<Integer, AnimationBucket> animationBuckets = new HashMap<>();
+    private final Map<HandlerId, Consumer<Cx>> animationFrames = new LinkedHashMap<>();
+    private final Set<Renderable<?>> lifecyclePasses = new LinkedHashSet<>();
+
+    private boolean debugOverlay;
+    private Corner debugOverlayCorner = Corner.BOTTOM_RIGHT;
+    private boolean gatherStats;
+    private final ArrayDeque<Double> frameTimes = new ArrayDeque<>();
+    private long statsFrameCount;
+    private int fps;
+    private int fpsFrames;
+    private long fpsWindowNs = -1;
+
+    private String programResumeToken = "";
+    /** The last report, sent again whenever the terminal becomes active. */
+    private ProgramResume programResume;
+    private TerminalColors paletteCache;
+    private PaletteQuery paletteQuery;
 
     private final long startNs = System.nanoTime();
     private boolean manualClock;
@@ -248,6 +339,8 @@ public final class App implements AutoCloseable {
     private long tickFrame;
     private long firstTickNs = -1;
     private long lastTickNs;
+    private long lastFrameNs = -1;
+    private double frameDeltaMs;
     private String title;
     private Capture lastCapture;
 
@@ -265,6 +358,13 @@ public final class App implements AutoCloseable {
                 ? options.lightTheme()
                 : options.theme();
         this.title = options.title();
+        this.backgroundColor = options.backgroundColor();
+        this.selectionBg = options.selectionBg();
+        this.selectionFg = options.selectionFg();
+        this.gatherStats = options.gatherStats();
+        if (!headless) {
+            this.programResumeToken = Objects.requireNonNullElse(System.getenv(RESUME_TOKEN_VARIABLE), "");
+        }
         syncSelectionColors();
         var renderer = session.rendererState();
         this.width = renderer.width();
@@ -379,6 +479,9 @@ public final class App implements AutoCloseable {
     public void applyThemeMode(ThemeMode mode) {
         Objects.requireNonNull(mode, "mode");
         boolean modeChanged = this.detectedThemeMode != mode;
+        if (modeChanged && detectedThemeMode != null) {
+            clearPaletteCache();
+        }
         this.detectedThemeMode = mode;
         if (options.lightTheme() != null && (theme == options.theme() || theme == options.lightTheme())) {
             Theme next = mode == ThemeMode.LIGHT ? options.lightTheme() : options.theme();
@@ -395,8 +498,69 @@ public final class App implements AutoCloseable {
 
     private void syncSelectionColors() {
         if (!context.isClosed()) {
-            context.setSelectionColors(new SelectionColors(theme.selectionForeground(), theme.selection()));
+            context.setSelectionColors(new SelectionColors(selectionFg(), selectionBg()));
         }
+    }
+
+    /** The screen's background: the color set with {@link #setBackgroundColor(Color)}, else the theme's. */
+    public Color backgroundColor() {
+        return backgroundColor != null ? backgroundColor : theme.background();
+    }
+
+    /** Sets the screen's background, or takes the theme's with {@code null}. */
+    public void setBackgroundColor(Color color) {
+        backgroundColor = color;
+        requestRender();
+    }
+
+    /** As {@link #setBackgroundColor(Color)}, with a color {@link Color#parse(String)} reads. */
+    public void setBackgroundColor(String color) {
+        setBackgroundColor(color == null ? null : Color.parse(color));
+    }
+
+    // ---- subsystems -------------------------------------------------------------------------------------------------
+
+    /** This app's console overlay, made on first use; as {@link TerminalConsole#of(App)}. */
+    public TerminalConsole console() {
+        return TerminalConsole.of(this);
+    }
+
+    /** This app's console overlay, made with {@code options} on first use; a console that exists keeps its own. */
+    public TerminalConsole console(ConsoleOptions options) {
+        return TerminalConsole.of(this, options);
+    }
+
+    /** The engine that drives this app's timelines; as {@link TimelineEngine#of(App)}. */
+    public TimelineEngine timelineEngine() {
+        return TimelineEngine.of(this);
+    }
+
+    /** A new timeline this app's engine drives: autoplaying, not looping, at the default frame rate. */
+    public Timeline createTimeline() {
+        return TimelineEngine.of(this).createTimeline();
+    }
+
+    /** A new timeline this app's engine drives. */
+    public Timeline createTimeline(boolean autoplay, boolean loop, double frameRate) {
+        return TimelineEngine.of(this).createTimeline(autoplay, loop, frameRate);
+    }
+
+    /** The background of selected text in renderables that set none of their own. */
+    public Color selectionBg() {
+        return selectionBg != null ? selectionBg : theme.selection();
+    }
+
+    /** The color of selected text in renderables that set none of their own. */
+    public Color selectionFg() {
+        return selectionFg != null ? selectionFg : theme.selectionForeground();
+    }
+
+    /** Sets the app-wide selection colors; {@code null} takes the theme's. */
+    public void setSelectionColors(Color bg, Color fg) {
+        selectionBg = bg;
+        selectionFg = fg;
+        syncSelectionColors();
+        requestRender();
     }
 
     public Context context() {
@@ -457,6 +621,280 @@ public final class App implements AutoCloseable {
     public void queryThemeColors() {
         if (!session.isClosed()) {
             session.queryThemeColors();
+        }
+    }
+
+    // ---- terminal palette --------------------------------------------------------------------------------------------
+
+    /** {@link #getPalette(Duration)} waiting at most 5 seconds. */
+    public CompletableFuture<TerminalColors> getPalette() {
+        return getPalette(PALETTE_TIMEOUT);
+    }
+
+    /**
+     * Asks the terminal for its 256 palette colors and its special colors. The future completes on the loop thread, so
+     * the loop must not wait for it: once every color was reported, no more replies come, or {@code timeout} passes.
+     * Colors the terminal did not report are {@code null}. A successful result is cached.
+     *
+     * <p>A headless app reports no colors. The future fails if the app is closed or its terminal is not running.
+     */
+    public CompletableFuture<TerminalColors> getPalette(Duration timeout) {
+        Objects.requireNonNull(timeout, "timeout");
+        if (paletteCache != null) {
+            return CompletableFuture.completedFuture(paletteCache);
+        }
+        if (closed || (host == null && !headless)) {
+            return CompletableFuture.failedFuture(
+                    new IllegalStateException("palette detection needs a running terminal"));
+        }
+        if (headless) {
+            return CompletableFuture.completedFuture(TerminalColors.EMPTY);
+        }
+        if (paletteQuery == null) {
+            try {
+                paletteQuery = startPaletteQuery(timeout);
+            } catch (OpenTuiException error) {
+                return CompletableFuture.failedFuture(error);
+            }
+        }
+        // A copy, so that a caller cannot complete or cancel the query for the others.
+        return paletteQuery.future.copy();
+    }
+
+    private PaletteQuery startPaletteQuery(Duration timeout) {
+        Capabilities capabilities = session.capabilities();
+        String name = Objects.requireNonNullElse(capabilities.terminalName(), "").toLowerCase(Locale.ROOT);
+        String version = Objects.requireNonNullElse(capabilities.terminalVersion(), "");
+        boolean namedTmux = name.contains("tmux");
+        boolean tmux = namedTmux || capabilities.multiplexer() == Multiplexer.TMUX;
+        boolean legacyTmux = namedTmux && isLegacyTmuxVersion(version);
+        session.paletteQuery(TerminalPalette.paletteQuery(TerminalColors.PALETTE_SIZE, legacyTmux));
+        session.paletteQuery(TerminalPalette.specialQuery(tmux));
+        PaletteQuery query = new PaletteQuery(new TerminalPalette(TerminalColors.PALETTE_SIZE, tmux));
+        query.timeout = setTimeout(timeout, cx -> finishPalette(query));
+        query.idle = setTimeout(PALETTE_IDLE, cx -> finishPalette(query));
+        return query;
+    }
+
+    /** Returns whether {@code version} parses as a numeric {@code major.minor} tmux version earlier than 3.6. */
+    static boolean isLegacyTmuxVersion(String version) {
+        if (version == null || version.isEmpty()) {
+            return false;
+        }
+        int i = 0;
+        while (i < version.length() && !Character.isDigit(version.charAt(i))) {
+            i++;
+        }
+        int majorStart = i;
+        while (i < version.length() && Character.isDigit(version.charAt(i))) {
+            i++;
+        }
+        if (i == majorStart) {
+            return false;
+        }
+        int major = Integer.parseInt(version, majorStart, i, 10);
+        int minor = 0;
+        if (i < version.length() && version.charAt(i) == '.') {
+            int minorStart = ++i;
+            while (i < version.length() && Character.isDigit(version.charAt(i))) {
+                i++;
+            }
+            if (i > minorStart) {
+                minor = Integer.parseInt(version, minorStart, i, 10);
+            }
+        }
+        return major < 3 || (major == 3 && minor < 6);
+    }
+
+    /** Runs while the host polls, so it only records the reply and leaves completion to the loop. */
+    private void terminalReply(byte[] reply) {
+        PaletteQuery query = paletteQuery;
+        if (query == null || !query.replies.accept(reply)) {
+            return;
+        }
+        cancelTimer(query.idle);
+        if (query.replies.isComplete()) {
+            defer(cx -> finishPalette(query));
+        } else {
+            query.idle = setTimeout(PALETTE_IDLE, cx -> finishPalette(query));
+        }
+    }
+
+    private void finishPalette(PaletteQuery query) {
+        if (paletteQuery != query) {
+            return;
+        }
+        paletteQuery = null;
+        cancelTimer(query.timeout);
+        cancelTimer(query.idle);
+        TerminalColors colors = query.replies.colors();
+        if (query.cacheable && !colors.isEmpty()) {
+            paletteCache = colors;
+        }
+        query.future.complete(colors);
+    }
+
+    /** Makes the next {@link #getPalette()} ask the terminal again. */
+    public void clearPaletteCache() {
+        paletteCache = null;
+        if (paletteQuery != null) {
+            paletteQuery.cacheable = false;
+        }
+    }
+
+    // ---- terminal reports --------------------------------------------------------------------------------------------
+
+    public boolean triggerNotification(String message) {
+        return triggerNotification(message, null);
+    }
+
+    /**
+     * Shows a desktop notification through the terminal; {@code title} may be {@code null}. Returns {@code false} if the
+     * terminal does not support it or is not active.
+     */
+    public boolean triggerNotification(String message, String title) {
+        Objects.requireNonNull(message, "message");
+        if (closed || session.isClosed()) {
+            return false;
+        }
+        try {
+            return session.notify(message, title);
+        } catch (OpenTuiException error) {
+            if (error.rawCode() == OpenTuiConstants.OT_INVALID_PHASE) {
+                return false;
+            }
+            throw error;
+        }
+    }
+
+    /**
+     * Reports the program's status to the terminal (OSC 7501), which ignores it without support. Returns {@code false}
+     * while the terminal is not active; an invalid report throws.
+     */
+    public boolean setProgramStatus(ProgramStatus status) {
+        Objects.requireNonNull(status, "status");
+        return !closed && !session.isClosed() && session.setProgramStatus(status);
+    }
+
+    /**
+     * Sets the token {@link #setProgramResume} needs, in place of the {@code OSC7577_TOKEN} environment variable the app
+     * read when it was created. An empty token changes nothing.
+     */
+    public void setProgramResumeToken(String token) {
+        if (!token.isEmpty()) {
+            programResumeToken = token;
+        }
+    }
+
+    /**
+     * Reports the command that brings this program back after the terminal restarts (OSC 7577). The app sends the report
+     * again whenever the terminal becomes active. Returns {@code false} if it was not sent now: there is no token (and
+     * then the report is not kept either), or the terminal is not active. An invalid report clears the kept one and throws.
+     */
+    public boolean setProgramResume(ProgramResume resume) {
+        Objects.requireNonNull(resume, "resume");
+        if (!canReportResume()) {
+            return false;
+        }
+        try {
+            boolean sent = sendProgramResume(resume);
+            programResume = resume;
+            return sent;
+        } catch (RuntimeException error) {
+            clearProgramResume();
+            throw error;
+        }
+    }
+
+    /** Clears the terminal's record and the kept report. Returns {@code false} as {@link #setProgramResume} does. */
+    public boolean clearProgramResume() {
+        programResume = null;
+        return canReportResume() && session.clearProgramResume(programResumeToken, ProcessHandle.current().pid(),
+                epochSeconds());
+    }
+
+    private boolean canReportResume() {
+        return !programResumeToken.isEmpty() && !closed && !session.isClosed();
+    }
+
+    private boolean sendProgramResume(ProgramResume resume) {
+        return session.setProgramResume(resume, programResumeToken, ProcessHandle.current().pid(), epochSeconds());
+    }
+
+    private static long epochSeconds() {
+        return System.currentTimeMillis() / 1000;
+    }
+
+    /** After the terminal was set up or resumed. */
+    private void terminalActivated() {
+        if (programResume != null && canReportResume()) {
+            sendProgramResume(programResume);
+        }
+    }
+
+    // ---- stats and debug overlay -------------------------------------------------------------------------------------
+
+    public void toggleDebugOverlay() {
+        configureDebugOverlay(!debugOverlay, debugOverlayCorner);
+    }
+
+    /** Shows native frame statistics in a corner of the screen, or hides them. */
+    public void configureDebugOverlay(boolean enabled, Corner corner) {
+        checkOpen();
+        session.setDebugOverlay(enabled, Objects.requireNonNull(corner, "corner"));
+        debugOverlay = enabled;
+        debugOverlayCorner = corner;
+        requestRender();
+    }
+
+    public boolean isDebugOverlayEnabled() {
+        return debugOverlay;
+    }
+
+    public RendererStats getStats() {
+        checkOpen();
+        return RendererStats.of(fps, statsFrameCount, List.copyOf(frameTimes), session.stats());
+    }
+
+    /** Forgets the gathered frame times and restarts {@link RendererStats#frameCount()} and FPS counters at 0. */
+    public void resetStats() {
+        frameTimes.clear();
+        statsFrameCount = 0;
+        fps = 0;
+        fpsFrames = 0;
+        fpsWindowNs = -1;
+    }
+
+    /** Whether to keep the time each frame takes, for {@link #getStats()}. Turning it off forgets them. */
+    public void setGatherStats(boolean enabled) {
+        gatherStats = enabled;
+        if (!enabled) {
+            frameTimes.clear();
+        }
+    }
+
+    private void frameDone(long startedNs) {
+        double frameMs = (System.nanoTime() - startedNs) / (double) MILLI;
+        statsFrameCount++;
+        long now = nowNs();
+        if (fpsWindowNs < 0) {
+            fpsWindowNs = now;
+        }
+        fpsFrames++;
+        long elapsed = now - fpsWindowNs;
+        if (elapsed >= SECOND) {
+            fps = (int) Math.round(fpsFrames * (double) SECOND / elapsed);
+            fpsFrames = 0;
+            fpsWindowNs = now;
+        }
+        if (gatherStats) {
+            frameTimes.addLast(frameMs);
+            if (frameTimes.size() > options.maxStatSamples()) {
+                frameTimes.removeFirst();
+            }
+        }
+        if (debugOverlay && !session.isClosed()) {
+            session.updateStats(frameMs, fps, 0);
         }
     }
 
@@ -744,6 +1182,7 @@ public final class App implements AutoCloseable {
     /** Forgets a destroyed renderable. */
     public void unregister(Renderable<?> renderable) {
         registry.remove(renderable.num(), renderable);
+        lifecyclePasses.remove(renderable);
         hovered = hovered.stream().filter(w -> w != renderable).toList();
         if (mouseCapture == renderable) {
             mouseCapture = null;
@@ -912,14 +1351,171 @@ public final class App implements AutoCloseable {
         }
     }
 
+    // ---- animation ---------------------------------------------------------------------------------------------------
+
+    /**
+     * Calls {@code callback} {@code fps} times a second on a clock all subscribers share: ticks are due at multiples of
+     * {@code 1 / fps} seconds, so subscribers of one rate tick together. A stalled loop makes one call that covers all the
+     * ticks it missed. The app stays live ({@link #isLive()}) while there is a subscriber.
+     *
+     * @return unsubscribes; safe to run more than once
+     */
+    public Runnable onAnimationTick(int fps, AnimationTickCallback callback) {
+        Objects.requireNonNull(callback, "callback");
+        if (fps <= 0) {
+            throw new IllegalArgumentException("fps must be positive: " + fps);
+        }
+        checkOpen();
+        if (animationBuckets.isEmpty()) {
+            requestLive();
+        }
+        AnimationBucket bucket = animationBuckets.computeIfAbsent(fps, AnimationBucket::new);
+        long now = nowNs();
+        // A tick closer than half an interval would come too soon after the subscription: start with the one after.
+        long first = bucket.tickAt(now + SECOND / 2 / fps) + 1;
+        AnimationSubscriber subscriber = new AnimationSubscriber(callback, first, now);
+        bucket.subscribers.add(subscriber);
+        scheduleAnimation(bucket);
+        return () -> unsubscribeAnimation(bucket, subscriber);
+    }
+
+    private void unsubscribeAnimation(AnimationBucket bucket, AnimationSubscriber subscriber) {
+        if (!subscriber.active) {
+            return;
+        }
+        subscriber.active = false;
+        bucket.subscribers.remove(subscriber);
+        if (!bucket.subscribers.isEmpty()) {
+            return;
+        }
+        cancelTimer(bucket.timer);
+        if (animationBuckets.remove(bucket.fps, bucket) && animationBuckets.isEmpty()) {
+            dropLive();
+        }
+    }
+
+    private void scheduleAnimation(AnimationBucket bucket) {
+        if (bucket.timer != null) {
+            cancelTimer(bucket.timer);
+        }
+        long tick = Long.MAX_VALUE;
+        for (AnimationSubscriber subscriber : bucket.subscribers) {
+            tick = Math.min(tick, subscriber.nextTick);
+        }
+        bucket.timer = armTimer(bucket.dueNs(tick), 0, cx -> tickAnimation(cx, bucket));
+    }
+
+    private void tickAnimation(Cx cx, AnimationBucket bucket) {
+        long now = nowNs();
+        long tick = bucket.tickAt(now);
+        List<AnimationTick> due = new ArrayList<>();
+        for (AnimationSubscriber subscriber : bucket.subscribers) {
+            if (subscriber.nextTick <= tick) {
+                due.add(new AnimationTick(subscriber, (now - subscriber.lastNs) / (double) MILLI,
+                        (int) Math.min(Integer.MAX_VALUE, tick + 1 - subscriber.nextTick)));
+                subscriber.nextTick = tick + 1;
+                subscriber.lastNs = now;
+            }
+        }
+        // Before the callbacks, so that one that throws does not stop the clock.
+        scheduleAnimation(bucket);
+        for (AnimationTick entry : due) {
+            if (closed) {
+                break;
+            }
+            if (entry.subscriber().active) {
+                entry.subscriber().callback.onTick(cx, entry.deltaMs(), entry.ticks(), now / (double) MILLI);
+            }
+        }
+    }
+
+    /** Runs {@code callback} once, at the start of the next frame, and keeps the app live until then. */
+    public HandlerId requestAnimationFrame(Consumer<Cx> callback) {
+        Objects.requireNonNull(callback, "callback");
+        checkOpen();
+        HandlerId id = HandlerId.next();
+        animationFrames.put(id, callback);
+        requestLive();
+        return id;
+    }
+
+    /** Returns whether {@code id} was waiting for a frame. */
+    public boolean cancelAnimationFrame(HandlerId id) {
+        if (animationFrames.remove(id) == null) {
+            return false;
+        }
+        dropLive();
+        return true;
+    }
+
+    private void runAnimationFrames() {
+        // Callbacks requested by these wait for the next frame.
+        for (HandlerId id : List.copyOf(animationFrames.keySet())) {
+            Consumer<Cx> callback = animationFrames.remove(id);
+            if (callback == null) {
+                continue;
+            }
+            dropLive();
+            dispatchDepth++;
+            try {
+                callback.accept(new Cx(this));
+            } finally {
+                dispatchDepth--;
+            }
+        }
+    }
+
+    // ---- lifecycle passes --------------------------------------------------------------------------------------------
+
+    /**
+     * Runs {@link Renderable#dispatchLifecyclePass(Cx)} on {@code renderable} in every frame before layout, until
+     * {@link #unregisterLifecyclePass(Renderable)} or its destruction. For renderables.
+     */
+    public void registerLifecyclePass(Renderable<?> renderable) {
+        if (renderable.app() != this) {
+            throw new IllegalArgumentException("the renderable belongs to another app");
+        }
+        if (!renderable.isDestroyed()) {
+            lifecyclePasses.add(renderable);
+        }
+    }
+
+    public void unregisterLifecyclePass(Renderable<?> renderable) {
+        lifecyclePasses.remove(renderable);
+    }
+
+    private void runLifecyclePasses() {
+        Set<Renderable<?>> done = new HashSet<>();
+        // A pass may register others, which run in this frame too.
+        while (!done.containsAll(lifecyclePasses)) {
+            for (Renderable<?> renderable : List.copyOf(lifecyclePasses)) {
+                if (lifecyclePasses.contains(renderable) && done.add(renderable)) {
+                    dispatchDepth++;
+                    try {
+                        renderable.dispatchLifecyclePass(new Cx(this));
+                    } finally {
+                        dispatchDepth--;
+                    }
+                }
+            }
+        }
+    }
+
     // ---- handlers ----------------------------------------------------------------------------------------------------
+
+    /**
+     * Key and paste listeners that run before the focused renderable, as {@code @opentui/core}'s {@code keyInput}. They
+     * run after {@link #onKeyCapture} and {@link #onPasteCapture} handlers.
+     */
+    public KeyInput keyInput() {
+        return keyInput;
+    }
 
     /**
      * Runs for keys no focused renderable stopped, before the default Tab and Ctrl+C handling.
      *
-     * <p>Note for {@code @opentui/core} TypeScript users: TS's {@code renderer.keyInput.on("keypress")} runs
-     * <em>before</em> the focused renderable, which corresponds to {@link #onKeyCapture(BiConsumer)} or
-     * {@link #onKeyPrepend(BiConsumer)}. {@code onKey} receives press, repeat, and (when Kitty release reporting is
+     * <p>For listeners that run <em>before</em> the focused renderable, as {@code @opentui/core}'s
+     * {@code renderer.keyInput} does, use {@link #keyInput()}. {@code onKey} receives press, repeat, and (when Kitty release reporting is
      * active) release events; use {@link #onKeyPress(BiConsumer)} / {@link #onKeyRelease(BiConsumer)} or
      * {@link KeyEvent#matches(String)} to filter by kind.
      */
@@ -955,7 +1551,10 @@ public final class App implements AutoCloseable {
         return keyCapture.prepend(handler);
     }
 
-    /** Runs before any renderable sees a key, in registration order (matches {@code @opentui/core} {@code keyInput}). */
+    /**
+     * Runs before any renderable and any {@link #keyInput()} listener sees a key, in registration order. Preventing the
+     * default keeps the key from renderables and the app's default keys.
+     */
     public HandlerId onKeyCapture(BiConsumer<Cx, KeyEvent> handler) {
         return keyCapture.add(handler);
     }
@@ -1060,7 +1659,7 @@ public final class App implements AutoCloseable {
     }
 
     private List<Handlers<?>> allHandlers() {
-        return List.of(keyCapture, keyHandlers, mouseHandlers, pasteCapture, pasteHandlers, focusChangeHandlers,
+        return List.of(keyInput.keys, keyInput.pastes, keyCapture, keyHandlers, mouseHandlers, pasteCapture, pasteHandlers, focusChangeHandlers,
                 selectionHandlers, stderrHandlers, resizeHandlers, layoutChangeHandlers, terminalFocusHandlers,
                 themeModeHandlers, tickHandlers);
     }
@@ -1515,9 +2114,12 @@ public final class App implements AutoCloseable {
     private TimerId addTimer(Duration delay, long intervalNs, Consumer<Cx> callback) {
         Objects.requireNonNull(delay, "delay");
         Objects.requireNonNull(callback, "callback");
+        return armTimer(nowNs() + Math.max(0, delay.toNanos()), intervalNs, callback);
+    }
+
+    private TimerId armTimer(long dueNs, long intervalNs, Consumer<Cx> callback) {
         TimerId id = TimerId.next();
-        long due = nowNs() + Math.max(0, delay.toNanos());
-        timers.add(new Timer(id, due, intervalNs, callback));
+        timers.add(new Timer(id, dueNs, intervalNs, callback));
         if (host != null) {
             host.wake();
         }
@@ -1751,6 +2353,16 @@ public final class App implements AutoCloseable {
         return renderable == null || renderable.isDestroyed() ? null : renderable;
     }
 
+    /** The hyperlink id presented at a cell in the last completed frame, or 0. */
+    public int getLinkIdAt(int x, int y) {
+        return x < 0 || y < 0 || x >= width || y >= height ? 0 : session.getLinkId(x, y);
+    }
+
+    /** The URL of the hyperlink presented at a cell in the last completed frame. */
+    public Optional<String> getLinkAt(int x, int y) {
+        return context.getLinkUrl(getLinkIdAt(x, y));
+    }
+
     /** The hovered renderables, innermost first. */
     public List<Renderable<?>> hovered() {
         return hovered;
@@ -1821,7 +2433,8 @@ public final class App implements AutoCloseable {
     private void dispatchKey(KeyEvent key) {
         Cx cx = new Cx(this);
         keyCapture.emit(cx, key);
-        if (!cx.isStopped()) {
+        keyInput.keys.emit(cx, key);
+        if (!cx.isStopped() && !cx.isDefaultPrevented()) {
             bubble(focused, cx, (widget, c) -> widget.dispatchKey(c, key));
         }
         if (!cx.isStopped()) {
@@ -1847,7 +2460,8 @@ public final class App implements AutoCloseable {
     private void dispatchPaste(String text) {
         Cx cx = new Cx(this);
         pasteCapture.emit(cx, text);
-        if (!cx.isStopped()) {
+        keyInput.pastes.emit(cx, text);
+        if (!cx.isStopped() && !cx.isDefaultPrevented()) {
             bubble(focused, cx, (renderable, c) -> renderable.dispatchPaste(c, text));
         }
         if (!cx.isStopped()) {
@@ -1950,6 +2564,14 @@ public final class App implements AutoCloseable {
         return removed;
     }
 
+    /** Removes every post-processing filter. */
+    public void clearFilters() {
+        if (!filters.isEmpty()) {
+            filters.clear();
+            requestRender();
+        }
+    }
+
     public List<Filter> filters() {
         return List.copyOf(filters.keySet());
     }
@@ -1958,49 +2580,23 @@ public final class App implements AutoCloseable {
         if (filters.isEmpty()) {
             return;
         }
-        Filter.Surface surface = new Filter.Surface() {
-            @Override
-            public int width() {
-                return width;
-            }
+        draft.withNextBuffer(this::applyFilters);
+    }
 
-            @Override
-            public int height() {
-                return height;
-            }
-
-            @Override
-            public void colorMatrix(ColorMatrix matrix) {
-                draft.colorMatrix(matrix, null);
-            }
-
-            @Override
-            public void colorMatrixWeighted(ColorMatrix matrix, Filter.CellWeight weight) {
-                float[] mask = new float[width * height * 3];
-                int count = 0;
-                for (int y = 0; y < height; y++) {
-                    for (int x = 0; x < width; x++) {
-                        float value = weight.weight(x, y);
-                        if (value > 0) {
-                            mask[count++] = x;
-                            mask[count++] = y;
-                            mask[count++] = Math.min(1f, value);
-                        }
-                    }
-                }
-                if (count > 0) {
-                    draft.colorMatrix(matrix, Arrays.copyOf(mask, count));
-                }
-            }
-        };
+    private void applyFilters(Filter.Surface surface) {
         long now = nowNs();
-        for (Map.Entry<Filter, Long> entry : filters.entrySet()) {
-            Filter filter = entry.getKey();
+        for (Filter filter : List.copyOf(filters.keySet())) {
+            if (closed) {
+                break;
+            }
+            Long last = filters.get(filter);
+            if (last == null) {
+                continue;
+            }
             double elapsedMs = 0;
             if (filter.animated()) {
-                long last = entry.getValue();
                 elapsedMs = last < 0 ? 0 : (now - last) / (double) MILLI;
-                entry.setValue(now);
+                filters.put(filter, now);
             }
             filter.apply(surface, elapsedMs);
         }
@@ -2048,10 +2644,15 @@ public final class App implements AutoCloseable {
         drainProxy();
         fireTimers();
         runTicks();
+        runAnimationFrames();
         drainDeferred();
+        runLifecyclePasses();
         dirty = false;
         frameNumber++;
-        FrameOptions frameOptions = FrameOptions.DEFAULT.withBackground(theme.background())
+        long now = nowNs();
+        frameDeltaMs = lastFrameNs < 0 ? 0 : (now - lastFrameNs) / (double) MILLI;
+        lastFrameNs = now;
+        FrameOptions frameOptions = FrameOptions.DEFAULT.withBackground(backgroundColor())
                 .withPreserveUnwritten(preserveUnwritten);
         WidthMethod method = widthMethod();
         Draft draft;
@@ -2072,7 +2673,7 @@ public final class App implements AutoCloseable {
 
     private void hostRequest(HostRequest request, WidthMethod method) {
         switch (request) {
-            case HostRequest.Update update -> withRenderable(update.num(), r -> r.dispatchUpdate(new Cx(this)));
+            case HostRequest.Update update -> withRenderable(update.num(), r -> r.dispatchUpdate(new Cx(this), frameDeltaMs));
             case HostRequest.Resize resize -> withRenderable(resize.num(),
                     r -> r.dispatchResize(new Cx(this), resize.width(), resize.height()));
             case HostRequest.LayoutChanged changed -> {
@@ -2083,11 +2684,24 @@ public final class App implements AutoCloseable {
             case HostRequest.Scroll scroll -> withRenderable(scroll.num(), r -> r.dispatchScroll(new Cx(this)));
             case HostRequest.Record record -> {
                 for (PaintSlot slot : record.slots()) {
-                    withRenderable(slot.num(), r -> r.dispatchPaint(
-                            new Painter(record.recorder(), slot, r.hooks(), context, method)));
+                    for (RecordPhase phase : RecordPhase.values()) {
+                        if (slot.hooks().contains(paintHook(phase))) {
+                            // Each phase looks the renderable up again: an earlier one may have destroyed it.
+                            withRenderable(slot.num(), r -> r.dispatchPaint(
+                                    new Painter(record.recorder(), slot, phase, context, method)));
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private static Hooks paintHook(RecordPhase phase) {
+        return switch (phase) {
+            case BEFORE -> Hooks.RENDER_BEFORE;
+            case BODY -> Hooks.RENDER_SELF;
+            case AFTER -> Hooks.RENDER_AFTER;
+        };
     }
 
     /** Runs {@code action} on the live renderable numbered {@code num}, if there is one. */
@@ -2110,7 +2724,9 @@ public final class App implements AutoCloseable {
         if (host == null || !host.canRender()) {
             return false;
         }
+        long started = System.nanoTime();
         RenderOutcome outcome = markSkipped(host.present(paint()));
+        frameDone(started);
         drainDeferred();
         notifyIdleIfReady();
         return outcome.accepted();
@@ -2124,6 +2740,21 @@ public final class App implements AutoCloseable {
         return outcome;
     }
 
+    private final Map<HandlerId, Consumer<Capture>> captureListeners = new LinkedHashMap<>();
+
+    /** Subscribes to every headless frame capture right after it is presented. */
+    public HandlerId onCapture(Consumer<Capture> listener) {
+        Objects.requireNonNull(listener, "listener");
+        HandlerId id = HandlerId.next();
+        captureListeners.put(id, listener);
+        return id;
+    }
+
+    /** Removes a capture listener added with {@link #onCapture(Consumer)}. */
+    public boolean removeCaptureListener(HandlerId id) {
+        return id != null && captureListeners.remove(id) != null;
+    }
+
     /**
      * Paints and presents a headless frame now, completing its output, and returns the presented cells. Hit tests
      * see the frame immediately after.
@@ -2132,9 +2763,19 @@ public final class App implements AutoCloseable {
         if (!headless) {
             throw new IllegalStateException("renderCapture is for headless apps; use renderFrame");
         }
+        long started = System.nanoTime();
         markSkipped(paint().commit(false));
         completeHeadlessOutput();
+        frameDone(started);
         lastCapture = session.capturePresented();
+        if (!captureListeners.isEmpty()) {
+            for (Consumer<Capture> listener : List.copyOf(captureListeners.values())) {
+                if (closed) {
+                    break;
+                }
+                listener.accept(lastCapture);
+            }
+        }
         drainDeferred();
         notifyIdleIfReady();
         return lastCapture;
@@ -2214,11 +2855,13 @@ public final class App implements AutoCloseable {
         byte[] capturedStderr = null;
         try {
             proxy.setWaker(host::wake);
+            host.onReply(this::terminalReply);
             width = host.size().width();
             height = host.size().height();
             if (title != null) {
                 session.setTitle(title);
             }
+            terminalActivated();
             requestRender();
             eventLoop();
         } finally {
@@ -2255,6 +2898,7 @@ public final class App implements AutoCloseable {
             if (suspendRequested) {
                 suspendRequested = false;
                 host.suspend(events);
+                terminalActivated();
                 continue;
             }
             if (!pendingReleases.isEmpty()) {
@@ -2263,6 +2907,7 @@ public final class App implements AutoCloseable {
                     task.accept(new Cx(this));
                     return null;
                 });
+                terminalActivated();
                 drainDeferred();
                 continue;
             }
@@ -2426,7 +3071,11 @@ public final class App implements AutoCloseable {
         } else {
             clipboardOps.clear();
         }
-        timers.clear();
+        if (paletteQuery != null) {
+            paletteQuery.future.cancel(false);
+            paletteQuery = null;
+        }
+        animationFrames.clear();
         filters.clear();
         for (Handlers<?> handlers : allHandlers()) {
             handlers.clear();
@@ -2442,6 +3091,10 @@ public final class App implements AutoCloseable {
         } catch (RuntimeException error) {
             failure = error;
         }
+        animationBuckets.clear();
+        lifecyclePasses.clear();
+        liveRequests = 0;
+        timers.clear();
         registry.clear();
         deferred.clear();
         try {

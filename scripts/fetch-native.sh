@@ -2,7 +2,7 @@
 # Usage: fetch-native.sh [--all | <platform>]   (default: the host platform)
 set -euo pipefail
 
-VERSION="${OPENTUI_VERSION:-0.9.17}"
+VERSION="${OPENTUI_VERSION:-0.9.19}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HEADER="${ROOT_DIR}/opentui4j-sys/src/main/resources/META-INF/opentui/opentui.h"
 ALL_PLATFORMS=(

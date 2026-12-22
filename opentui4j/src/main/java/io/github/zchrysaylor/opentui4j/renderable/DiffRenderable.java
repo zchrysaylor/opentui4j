@@ -2,30 +2,37 @@ package io.github.zchrysaylor.opentui4j.renderable;
 
 import io.github.zchrysaylor.opentui4j.app.App;
 import io.github.zchrysaylor.opentui4j.app.Cx;
-import io.github.zchrysaylor.opentui4j.input.KeyEvent;
-import io.github.zchrysaylor.opentui4j.input.MouseEvent;
-import io.github.zchrysaylor.opentui4j.nativeapi.Hooks;
+import io.github.zchrysaylor.opentui4j.app.HandlerId;
+import io.github.zchrysaylor.opentui4j.layout.Align;
+import io.github.zchrysaylor.opentui4j.layout.FlexDirection;
 import io.github.zchrysaylor.opentui4j.nativeapi.NodeKind;
-import io.github.zchrysaylor.opentui4j.nativeapi.Observation;
+import io.github.zchrysaylor.opentui4j.nativeapi.SyntaxStyle;
 import io.github.zchrysaylor.opentui4j.nativeapi.WrapMode;
-import io.github.zchrysaylor.opentui4j.style.Alignment;
-import io.github.zchrysaylor.opentui4j.style.Attributes;
+import io.github.zchrysaylor.opentui4j.renderable.LineNumberRenderable.LineColorConfig;
+import io.github.zchrysaylor.opentui4j.renderable.LineNumberRenderable.LineSign;
 import io.github.zchrysaylor.opentui4j.style.Color;
-import io.github.zchrysaylor.opentui4j.theme.Theme;
-import java.text.BreakIterator;
+import io.github.zchrysaylor.opentui4j.theme.ThemeMode;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A diff viewer, unified or side by side: parses a unified diff ({@link #diff(String)}) or computes a line diff of two
- * texts ({@link #compare(String, String)}), then paints each line with its old and new line numbers in added, removed,
- * hunk-header, and context colors.
+ * A unified or side-by-side diff, matching {@code @opentui/core}'s {@code DiffRenderable}.
  *
- * <p>While focused, Up / Down / j / k scroll a line, PageUp / PageDown a view, Home / End to the ends; the wheel
- * scrolls 3 lines.
+ * <p>Each pane is a {@link LineNumberRenderable} around a {@link CodeRenderable}, so the code is syntax-highlighted
+ * for its {@link #filetype(String) filetype}, wraps, scrolls and selects like any code view. The gutter shows each
+ * line's old or new number and a {@code +} or {@code -} sign; added, removed and context lines get their own gutter and
+ * content backgrounds. {@link DiffView#SPLIT} shows the old text on the left and the new text on the right, changes
+ * paired row by row and, when lines wrap, padded so the two sides stay aligned.
+ *
+ * <p>Hunk headers are not shown: the line numbers carry their positions. {@link #hunkStartLines()} gives the line where
+ * each hunk starts in the left pane.
  */
 public class DiffRenderable extends Renderable<DiffRenderable> {
     /** How lines show. */
@@ -60,322 +67,173 @@ public class DiffRenderable extends Renderable<DiffRenderable> {
     /** A row of a split view: the old side, the new side, either of which may be {@code null}. */
     public record SplitRow(DiffLine left, DiffLine right) {}
 
-    private static final Pattern HUNK = Pattern.compile("^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@(.*)$");
+    /**
+     * The gutter's spacing: columns before and after the numbers, and the fewest digits to reserve. A {@code minDigits}
+     * above zero also reserves the sign column on every pane, so diffs with and without changes line up.
+     */
+    public record DiffGutterOptions(int paddingLeft, int paddingRight, int minDigits) {
+        public static final DiffGutterOptions DEFAULT = new DiffGutterOptions(1, 1, 0);
 
-    private List<DiffLine> rawLines = List.of();
+        public DiffGutterOptions {
+            paddingLeft = Math.max(0, paddingLeft);
+            paddingRight = Math.max(0, paddingRight);
+            minDigits = Math.max(0, minDigits);
+        }
+    }
+
+    private static final Pattern HUNK = Pattern.compile("^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@(.*)$");
+    /** The width of the {@code " +"} and {@code " -"} signs. */
+    private static final int SIGN_WIDTH = 2;
+
+    private enum RowType { CONTEXT, ADD, REMOVE, EMPTY }
+
+    private record Logical(String content, int number, RowType type, LineSign sign, boolean hunkStart) {
+        static final Logical EMPTY = new Logical("", -1, RowType.EMPTY, null, false);
+
+        Logical withHunkStart() {
+            return new Logical(content, number, type, sign, true);
+        }
+    }
+
+    private final CodeRenderable leftCode;
+    private final CodeRenderable rightCode;
+    private final LineNumberRenderable leftSide;
+    private final LineNumberRenderable rightSide;
+    private final TextRenderable errorText;
+    private final HandlerId leftListener;
+    private final HandlerId rightListener;
+    private SyntaxStyle ownedStyle;
+    private String diff = "";
     private List<DiffLine> lines = List.of();
     private List<SplitRow> splitRows = List.of();
     private String compareBefore;
     private String compareAfter;
-    private DiffView view = DiffView.UNIFIED;
-    private WrapMode wrapMode = WrapMode.NONE;
-    private boolean showLineNumbers = true;
-    private boolean showHunkHeaders = true;
     private int contextLines = 3;
-    private int scroll;
-    private Color fg;
-    /** Line numbers and the split view's divider. */
-    private Color muted;
-    private Color contextBg;
-    private Color addedFg;
-    private Color removedFg;
+    private DiffView view = DiffView.UNIFIED;
+    private boolean syncScroll;
+    private boolean syncing;
+    private String filetype = "";
+    private WrapMode wrapMode = WrapMode.NONE;
+    private boolean conceal;
+    private boolean showLineNumbers = true;
+    private DiffGutterOptions gutter = DiffGutterOptions.DEFAULT;
+    private Color lineNumberFg;
+    private Color lineNumberBg = Color.TRANSPARENT;
     private Color addedBg;
     private Color removedBg;
+    private Color contextBg = Color.TRANSPARENT;
+    private Color addedContentBg;
+    private Color removedContentBg;
+    private Color contextContentBg;
     private Color addedSignColor;
     private Color removedSignColor;
-    private Color lineNumberBg;
-    private Color addedLineNumberBg;
-    private Color removedLineNumberBg;
-    private Color hunkFg;
-    private Color hunkBg;
-    private boolean customHunkColors;
-    private long layoutDataRevision;
-    private long cachedWrapRevision = -1;
-    private int cachedWrapWidth = -1;
-    private int cachedRowCount;
-    private List<List<String>> cachedUnifiedSegments;
-    private List<List<String>> cachedSplitLeftSegments;
-    private List<List<String>> cachedSplitRightSegments;
+    private Color addedLineNumberBg = Color.TRANSPARENT;
+    private Color removedLineNumberBg = Color.TRANSPARENT;
+    private List<Integer> hunkStartLines = List.of();
+    private boolean dirty;
+    private int[] alignedWidths = {-1, -1};
+    private boolean error;
+    private boolean building;
+    private boolean waitingForSplitHighlight;
 
     public DiffRenderable(App app) {
-        super(app, NodeKind.CUSTOM);
-        Theme theme = app.theme();
-        fg = theme.foreground();
-        muted = theme.muted();
-        addedFg = theme.success();
-        removedFg = theme.error();
-        Color base = theme.background().a() > 0 ? theme.background() : Color.BLACK;
-        addedBg = base.blend(theme.success(), 0.18);
-        removedBg = base.blend(theme.error(), 0.18);
-        hunkFg = theme.accent();
-        hunkBg = base.blend(theme.accent(), 0.10);
-        focusable(true);
-        addHooks(Hooks.RENDER_SELF);
+        super(app, NodeKind.BOX);
+        boolean light = app.theme().mode() == ThemeMode.LIGHT;
+        addedBg = Color.hex(light ? 0xdcfce7 : 0x1a4d1a);
+        removedBg = Color.hex(light ? 0xfee2e2 : 0x4d1a1a);
+        addedSignColor = Color.hex(light ? 0x16a34a : 0x22c55e);
+        removedSignColor = Color.hex(light ? 0xdc2626 : 0xef4444);
+        lineNumberFg = app.theme().muted();
+        ownedStyle = SyntaxStyle.create(app.context());
+        try {
+            BuiltinSyntaxHighlighter.registerDefaultStyles(ownedStyle, app.theme().mode());
+            leftCode = code(app);
+            rightCode = code(app);
+            leftSide = side(app, leftCode);
+            rightSide = side(app, rightCode);
+            errorText = new TextRenderable(app).fg(app.theme().error());
+            column();
+            super.insert(0, leftSide);
+            leftListener = leftCode.addLineInfoChangeListener(() -> paneChanged(leftCode, rightCode));
+            rightListener = rightCode.addLineInfoChangeListener(() -> paneChanged(rightCode, leftCode));
+        } catch (RuntimeException ex) {
+            ownedStyle.close();
+            throw ex;
+        }
     }
 
-    // ---- content ------------------------------------------------------------------------------------------------
+    private CodeRenderable code(App app) {
+        return new CodeRenderable(app).syntaxStyle(ownedStyle).conceal(false).wrapMode(WrapMode.NONE);
+    }
 
-    /** Shows a unified diff, as {@code diff -u} or {@code git diff} print it. File headers are skipped. */
+    private LineNumberRenderable side(App app, CodeRenderable code) {
+        LineNumberRenderable side = new LineNumberRenderable(app, code).fg(lineNumberFg).bg(lineNumberBg).minWidth(0);
+        side.flexGrow(1).flexShrink(1).minWidth(0f).minHeight(0f).alignSelf(Align.STRETCH);
+        return side;
+    }
+
+    @Override
+    public DiffRenderable add(Renderable<?> child) {
+        throw new UnsupportedOperationException("DiffRenderable manages its own children");
+    }
+
+    @Override
+    public DiffRenderable insert(int index, Renderable<?> child) {
+        throw new UnsupportedOperationException("DiffRenderable manages its own children");
+    }
+
+    // ---- content ----------------------------------------------------------------------------------------------------
+
+    /** Shows a unified diff, such as the output of {@code git diff}. */
     public DiffRenderable diff(String unifiedDiff) {
+        diff = Objects.requireNonNullElse(unifiedDiff, "");
         compareBefore = null;
         compareAfter = null;
-        return lines(parse(unifiedDiff));
+        return setLines(parse(diff));
     }
 
-    /** Shows the line diff from {@code before} to {@code after}, in hunks with {@link #contextLines(int)} of context. */
+    /** Shows the line diff from {@code before} to {@code after}, with {@link #contextLines(int)} around each change. */
     public DiffRenderable compare(String before, String after) {
-        compareBefore = before;
-        compareAfter = after;
-        return setLines(compute(before, after, contextLines));
+        compareBefore = Objects.requireNonNullElse(before, "");
+        compareAfter = Objects.requireNonNullElse(after, "");
+        diff = "";
+        return setLines(compute(compareBefore, compareAfter, contextLines));
     }
 
-    /** Shows these lines. */
-    public DiffRenderable lines(List<DiffLine> lines) {
+    /** Shows already parsed lines. */
+    public DiffRenderable lines(List<DiffLine> value) {
+        diff = "";
         compareBefore = null;
         compareAfter = null;
-        return setLines(lines);
+        return setLines(List.copyOf(value));
     }
 
-    private DiffRenderable setLines(List<DiffLine> lines) {
-        this.rawLines = List.copyOf(lines);
-        rebuildLines();
-        scroll = 0;
-        return rendered();
+    private DiffRenderable setLines(List<DiffLine> value) {
+        lines = value;
+        splitRows = pair(value);
+        return invalidate();
     }
 
-    private void invalidateWrapCache() {
-        layoutDataRevision++;
-        cachedWrapRevision = -1;
-        cachedWrapWidth = -1;
-        cachedUnifiedSegments = null;
-        cachedSplitLeftSegments = null;
-        cachedSplitRightSegments = null;
-    }
-
-    private void rebuildLines() {
-        this.lines = showHunkHeaders
-                ? rawLines
-                : rawLines.stream().filter(line -> line.kind() != LineKind.HUNK).toList();
-        this.splitRows = pair(this.lines);
-        invalidateWrapCache();
+    /** The unified diff given to {@link #diff(String)}, or {@code ""}. */
+    public String diff() {
+        return diff;
     }
 
     public List<DiffLine> lines() {
         return lines;
     }
 
-    /** The rows of the split view. */
     public List<SplitRow> splitRows() {
         return splitRows;
     }
 
-    public DiffRenderable view(DiffView view) {
-        this.view = Objects.requireNonNull(view, "view");
-        invalidateWrapCache();
-        scroll = Math.clamp(scroll, 0, maxScroll());
-        return rendered();
-    }
-
-    public DiffView view() {
-        return view;
-    }
-
-    public DiffRenderable wrapMode(WrapMode mode) {
-        this.wrapMode = Objects.requireNonNull(mode, "mode");
-        invalidateWrapCache();
-        scroll = Math.clamp(scroll, 0, maxScroll());
-        return rendered();
-    }
-
-    public WrapMode wrapMode() {
-        return wrapMode;
-    }
-
-    public DiffRenderable showLineNumbers(boolean show) {
-        showLineNumbers = show;
-        invalidateWrapCache();
-        return rendered();
-    }
-
-    public boolean isShowLineNumbers() {
-        return showLineNumbers;
-    }
-
-    /** Whether {@code @@ ... @@} hunk header rows are displayed. On by default. */
-    public DiffRenderable showHunkHeaders(boolean show) {
-        if (this.showHunkHeaders == show) {
-            return this;
-        }
-        this.showHunkHeaders = show;
-        rebuildLines();
-        scroll = Math.clamp(scroll, 0, maxScroll());
-        return rendered();
-    }
-
-    public boolean isShowHunkHeaders() {
-        return showHunkHeaders;
-    }
-
-    /** Unchanged lines kept around each change by {@link #compare}; 3 by default, negative keeps all. */
-    public DiffRenderable contextLines(int lines) {
-        contextLines = lines;
-        if (compareBefore != null || compareAfter != null) {
-            return setLines(compute(compareBefore, compareAfter, contextLines));
+    /** Context lines kept around each change by {@link #compare(String, String)}; negative keeps every line. */
+    public DiffRenderable contextLines(int count) {
+        contextLines = count;
+        if (compareBefore != null) {
+            setLines(compute(compareBefore, compareAfter, contextLines));
         }
         return this;
-    }
-
-    public DiffRenderable colors(Color added, Color removed, Color addedBackground, Color removedBackground) {
-        addedFg = Objects.requireNonNull(added, "added");
-        removedFg = Objects.requireNonNull(removed, "removed");
-        addedBg = Objects.requireNonNull(addedBackground, "addedBackground");
-        removedBg = Objects.requireNonNull(removedBackground, "removedBackground");
-        return rendered();
-    }
-
-    public DiffRenderable addedColor(Color color) {
-        addedFg = Objects.requireNonNull(color, "color");
-        return rendered();
-    }
-
-    public DiffRenderable removedColor(Color color) {
-        removedFg = Objects.requireNonNull(color, "color");
-        return rendered();
-    }
-
-    public DiffRenderable addedBg(Color color) {
-        addedBg = Objects.requireNonNull(color, "color");
-        return rendered();
-    }
-
-    public DiffRenderable removedBg(Color color) {
-        removedBg = Objects.requireNonNull(color, "color");
-        return rendered();
-    }
-
-    /** Optional background color for unchanged context lines ({@code null} for transparent). */
-    public DiffRenderable contextBg(Color color) {
-        contextBg = color;
-        return rendered();
-    }
-
-    /** Optional sign color for {@code +} markers (defaults to {@link #addedColor(Color)} when {@code null}). */
-    public DiffRenderable addedSignColor(Color color) {
-        addedSignColor = color;
-        return rendered();
-    }
-
-    /** Optional sign color for {@code -} markers (defaults to {@link #removedColor(Color)} when {@code null}). */
-    public DiffRenderable removedSignColor(Color color) {
-        removedSignColor = color;
-        return rendered();
-    }
-
-    /** Optional background color for the line-number gutter. */
-    public DiffRenderable lineNumberBg(Color color) {
-        lineNumberBg = color;
-        return rendered();
-    }
-
-    /** Optional gutter background for added lines. */
-    public DiffRenderable addedLineNumberBg(Color color) {
-        addedLineNumberBg = color;
-        return rendered();
-    }
-
-    /** Optional gutter background for removed lines. */
-    public DiffRenderable removedLineNumberBg(Color color) {
-        removedLineNumberBg = color;
-        return rendered();
-    }
-
-    public DiffRenderable fg(Color color) {
-        fg = Objects.requireNonNull(color, "color");
-        return rendered();
-    }
-
-    /** The color of line numbers and the split-view divider. */
-    public DiffRenderable lineNumberColor(Color color) {
-        muted = Objects.requireNonNull(color, "color");
-        return rendered();
-    }
-
-    public DiffRenderable hunkColors(Color foreground, Color background) {
-        hunkFg = Objects.requireNonNull(foreground, "foreground");
-        hunkBg = Objects.requireNonNull(background, "background");
-        customHunkColors = true;
-        return rendered();
-    }
-
-    /** Rendered rows in the current view (accounting for {@link #wrapMode()} when laid out). */
-    public int rowCount() {
-        if (wrapMode == WrapMode.NONE) {
-            return logicalRowCount();
-        }
-        int width = layout(Observation.PAINT).intWidth();
-        return width > 0 ? rowCount(width) : logicalRowCount();
-    }
-
-    /** Rendered rows in the current view for a given cell {@code width}. */
-    public int rowCount(int width) {
-        if (wrapMode == WrapMode.NONE || width <= 0) {
-            return logicalRowCount();
-        }
-        ensureWrapCache(width);
-        return cachedRowCount;
-    }
-
-    private void ensureWrapCache(int width) {
-        if (cachedWrapRevision == layoutDataRevision && cachedWrapWidth == width) {
-            return;
-        }
-        int digits = numberWidth();
-        if (view == DiffView.UNIFIED) {
-            List<List<String>> unified = new ArrayList<>(lines.size());
-            int total = 0;
-            for (DiffLine line : lines) {
-                List<String> segs = wrappedSegments(line, width, digits, true);
-                unified.add(segs);
-                total += segs.size();
-            }
-            cachedUnifiedSegments = unified;
-            cachedSplitLeftSegments = null;
-            cachedSplitRightSegments = null;
-            cachedRowCount = total;
-        } else {
-            int half = Math.max(1, (width - 1) / 2);
-            int rightWidth = Math.max(0, width - half - 1);
-            List<List<String>> lefts = new ArrayList<>(splitRows.size());
-            List<List<String>> rights = new ArrayList<>(splitRows.size());
-            int total = 0;
-            for (SplitRow split : splitRows) {
-                if (split.left() != null && split.left().kind() == LineKind.HUNK) {
-                    List<String> segs = wrappedSegments(split.left(), width, digits, false);
-                    lefts.add(segs);
-                    rights.add(List.of());
-                    total += segs.size();
-                } else {
-                    List<String> leftSegs = split.left() == null ? List.of()
-                            : wrappedSegments(split.left(), half, digits, false);
-                    List<String> rightSegs = split.right() == null ? List.of()
-                            : wrappedSegments(split.right(), rightWidth, digits, false);
-                    lefts.add(leftSegs);
-                    rights.add(rightSegs);
-                    total += Math.max(1, Math.max(leftSegs.size(), rightSegs.size()));
-                }
-            }
-            cachedUnifiedSegments = null;
-            cachedSplitLeftSegments = lefts;
-            cachedSplitRightSegments = rights;
-            cachedRowCount = total;
-        }
-        cachedWrapWidth = width;
-        cachedWrapRevision = layoutDataRevision;
-    }
-
-    /** Logical (unwrapped) rows in the current view. */
-    public int logicalRowCount() {
-        return view == DiffView.UNIFIED ? lines.size() : splitRows.size();
     }
 
     public int added() {
@@ -384,6 +242,609 @@ public class DiffRenderable extends Renderable<DiffRenderable> {
 
     public int removed() {
         return count(LineKind.REMOVED);
+    }
+
+    /** The line of the left pane where each hunk starts, as of the last build. */
+    public List<Integer> hunkStartLines() {
+        flush();
+        return hunkStartLines;
+    }
+
+    // ---- options ----------------------------------------------------------------------------------------------------
+
+    public DiffRenderable view(DiffView value) {
+        view = Objects.requireNonNull(value, "view");
+        return invalidate();
+    }
+
+    public DiffView view() {
+        return view;
+    }
+
+    /** Whether scrolling one split pane scrolls the other. */
+    public DiffRenderable syncScroll(boolean value) {
+        syncScroll = value;
+        if (value) {
+            paneChanged(leftCode, rightCode);
+        }
+        return this;
+    }
+
+    public boolean syncScroll() {
+        return syncScroll;
+    }
+
+    public DiffRenderable filetype(String value) {
+        filetype = Objects.requireNonNullElse(value, "");
+        leftCode.filetype(filetype);
+        rightCode.filetype(filetype);
+        return invalidate();
+    }
+
+    public String filetype() {
+        return filetype;
+    }
+
+    /** The styles of both panes; the caller keeps ownership. {@code null} restores the default styles. */
+    public DiffRenderable syntaxStyle(SyntaxStyle style) {
+        SyntaxStyle next = style != null ? style : ownedStyle;
+        leftCode.syntaxStyle(next);
+        rightCode.syntaxStyle(next);
+        return rendered();
+    }
+
+    public SyntaxStyle syntaxStyle() {
+        return leftCode.syntaxStyle();
+    }
+
+    public DiffRenderable treeSitterClient(TreeSitterClient client) {
+        leftCode.treeSitterClient(client);
+        rightCode.treeSitterClient(client);
+        return invalidate();
+    }
+
+    /** How long lines wrap; {@link WrapMode#NONE} by default. */
+    public DiffRenderable wrapMode(WrapMode mode) {
+        wrapMode = Objects.requireNonNull(mode, "mode");
+        leftCode.wrapMode(mode);
+        rightCode.wrapMode(mode);
+        return invalidate();
+    }
+
+    public WrapMode wrapMode() {
+        return wrapMode;
+    }
+
+    /** Whether concealed syntax, such as markdown markers, is hidden; off by default. */
+    public DiffRenderable conceal(boolean value) {
+        conceal = value;
+        leftCode.conceal(value);
+        rightCode.conceal(value);
+        return invalidate();
+    }
+
+    public boolean conceal() {
+        return conceal;
+    }
+
+    /** The color of code outside highlights. */
+    public DiffRenderable fg(Color color) {
+        leftCode.fg(color);
+        rightCode.fg(color);
+        return rendered();
+    }
+
+    public DiffRenderable fg(String color) {
+        return fg(Color.parse(color));
+    }
+
+    public DiffRenderable selectable(boolean value) {
+        leftCode.selectable(value);
+        rightCode.selectable(value);
+        return this;
+    }
+
+    public DiffRenderable selectionBg(Color color) {
+        leftCode.selectionBg(color);
+        rightCode.selectionBg(color);
+        return this;
+    }
+
+    public DiffRenderable selectionBg(String color) {
+        return selectionBg(color == null ? null : Color.parse(color));
+    }
+
+    public DiffRenderable selectionFg(Color color) {
+        leftCode.selectionFg(color);
+        rightCode.selectionFg(color);
+        return this;
+    }
+
+    public DiffRenderable selectionFg(String color) {
+        return selectionFg(color == null ? null : Color.parse(color));
+    }
+
+    public DiffRenderable showLineNumbers(boolean show) {
+        showLineNumbers = show;
+        leftSide.showLineNumbers(show);
+        rightSide.showLineNumbers(show);
+        return rendered();
+    }
+
+    public boolean showLineNumbers() {
+        return showLineNumbers;
+    }
+
+    public DiffRenderable gutter(DiffGutterOptions options) {
+        gutter = options == null ? DiffGutterOptions.DEFAULT : options;
+        return invalidate();
+    }
+
+    public DiffGutterOptions gutter() {
+        return gutter;
+    }
+
+    public DiffRenderable lineNumberFg(Color color) {
+        lineNumberFg = color == null ? app().theme().muted() : color;
+        leftSide.fg(lineNumberFg);
+        rightSide.fg(lineNumberFg);
+        return rendered();
+    }
+
+    public DiffRenderable lineNumberFg(String color) {
+        return lineNumberFg(color == null ? null : Color.parse(color));
+    }
+
+    public DiffRenderable lineNumberBg(Color color) {
+        lineNumberBg = orTransparent(color);
+        leftSide.bg(lineNumberBg);
+        rightSide.bg(lineNumberBg);
+        return invalidate();
+    }
+
+    public DiffRenderable lineNumberBg(String color) {
+        return lineNumberBg(parseColor(color));
+    }
+
+    public DiffRenderable addedBg(Color color) {
+        addedBg = orTransparent(color);
+        return invalidate();
+    }
+
+    public DiffRenderable addedBg(String color) {
+        return addedBg(parseColor(color));
+    }
+
+    public DiffRenderable removedBg(Color color) {
+        removedBg = orTransparent(color);
+        return invalidate();
+    }
+
+    public DiffRenderable removedBg(String color) {
+        return removedBg(parseColor(color));
+    }
+
+    public DiffRenderable contextBg(Color color) {
+        contextBg = orTransparent(color);
+        return invalidate();
+    }
+
+    public DiffRenderable contextBg(String color) {
+        return contextBg(parseColor(color));
+    }
+
+    /** The content background of added lines; {@code null} uses {@link #addedBg(Color)}. */
+    public DiffRenderable addedContentBg(Color color) {
+        addedContentBg = color;
+        return invalidate();
+    }
+
+    public DiffRenderable addedContentBg(String color) {
+        return addedContentBg(parseColor(color));
+    }
+
+    public DiffRenderable removedContentBg(Color color) {
+        removedContentBg = color;
+        return invalidate();
+    }
+
+    public DiffRenderable removedContentBg(String color) {
+        return removedContentBg(parseColor(color));
+    }
+
+    public DiffRenderable contextContentBg(Color color) {
+        contextContentBg = color;
+        return invalidate();
+    }
+
+    public DiffRenderable contextContentBg(String color) {
+        return contextContentBg(parseColor(color));
+    }
+
+    public DiffRenderable addedSignColor(Color color) {
+        addedSignColor = Objects.requireNonNull(color, "color");
+        return invalidate();
+    }
+
+    public DiffRenderable addedSignColor(String color) {
+        return addedSignColor(Color.parse(color));
+    }
+
+    public DiffRenderable removedSignColor(Color color) {
+        removedSignColor = Objects.requireNonNull(color, "color");
+        return invalidate();
+    }
+
+    public DiffRenderable removedSignColor(String color) {
+        return removedSignColor(Color.parse(color));
+    }
+
+    /** The gutter background of added lines. */
+    public DiffRenderable addedLineNumberBg(Color color) {
+        addedLineNumberBg = orTransparent(color);
+        return invalidate();
+    }
+
+    public DiffRenderable addedLineNumberBg(String color) {
+        return addedLineNumberBg(parseColor(color));
+    }
+
+    public DiffRenderable removedLineNumberBg(Color color) {
+        removedLineNumberBg = orTransparent(color);
+        return invalidate();
+    }
+
+    public DiffRenderable removedLineNumberBg(String color) {
+        return removedLineNumberBg(parseColor(color));
+    }
+
+    private static Color orTransparent(Color color) {
+        return color == null ? Color.TRANSPARENT : color;
+    }
+
+    private static Color parseColor(String color) {
+        return color == null ? null : Color.parse(color);
+    }
+
+    /** The left (or only) pane's code view. */
+    public CodeRenderable leftCode() {
+        return leftCode;
+    }
+
+    /** The right pane's code view, shown in {@link DiffView#SPLIT}. */
+    public CodeRenderable rightCode() {
+        return rightCode;
+    }
+
+    /** The left (or only) pane. */
+    public LineNumberRenderable leftSide() {
+        return leftSide;
+    }
+
+    /** The right pane, attached in {@link DiffView#SPLIT}. */
+    public LineNumberRenderable rightSide() {
+        return rightSide;
+    }
+
+    // ---- building ---------------------------------------------------------------------------------------------------
+
+    private DiffRenderable invalidate() {
+        if (!isDestroyed()) {
+            dirty = true;
+            app().registerLifecyclePass(this);
+            requestRender();
+        }
+        return this;
+    }
+
+    @Override
+    protected void handleLifecyclePass(Cx cx) {
+        app().unregisterLifecyclePass(this);
+        flush();
+    }
+
+    private void flush() {
+        if (dirty && !isDestroyed() && !building) {
+            dirty = false;
+            building = true;
+            try {
+                build();
+            } finally {
+                building = false;
+            }
+        }
+    }
+
+    private void build() {
+        boolean broken = isMalformedDiff(diff, lines);
+        setError(broken);
+        if (broken) {
+            hunkStartLines = List.of();
+            return;
+        }
+        if (view == DiffView.UNIFIED) {
+            buildUnified();
+            leftCode.flushHighlight();
+        } else {
+            buildSplit();
+            leftCode.flushHighlight();
+            rightCode.flushHighlight();
+            waitingForSplitHighlight = wrapMode != WrapMode.NONE
+                    && (leftCode.isHighlighting() || rightCode.isHighlighting());
+        }
+    }
+
+    private static boolean isMalformedDiff(String source, List<DiffLine> parsed) {
+        if (source == null || source.isEmpty()) {
+            return false;
+        }
+        boolean hasHunkLine = false;
+        for (String raw : splitLines(source)) {
+            String line = raw.endsWith("\r") ? raw.substring(0, raw.length() - 1) : raw;
+            if (line.startsWith("@@")) {
+                hasHunkLine = true;
+                break;
+            }
+        }
+        if (!hasHunkLine) {
+            return false;
+        }
+        if (parsed.isEmpty()) {
+            return true;
+        }
+        // A diff with hunk headers that parsed no actual content lines at all when hunks expected lines is malformed.
+        boolean anyContent = parsed.stream().anyMatch(l -> l.kind() != LineKind.HUNK);
+        return !anyContent;
+    }
+
+    private void setError(boolean value) {
+        if (value) {
+            boolean wasError = error;
+            error = true;
+            waitingForSplitHighlight = false;
+            errorText.text("Error parsing diff");
+            leftCode.filetype("diff");
+            leftCode.content(diff);
+            leftSide.widthPercent(100).showLineNumbers(false)
+                    .clearAllLineColors().clearAllLineSigns().lineNumbers(Map.of()).hideLineNumbers(Set.of());
+            if (rightSide.parent() == this) {
+                super.remove(rightSide);
+            }
+            flexDirection(FlexDirection.COLUMN);
+            if (!wasError && errorText.parent() != this) {
+                super.insert(0, errorText);
+            }
+            leftCode.flushHighlight();
+        } else if (error) {
+            error = false;
+            leftCode.filetype(filetype);
+            if (errorText.parent() == this) {
+                super.remove(errorText);
+            }
+        }
+    }
+
+    private void applyGutter(LineNumberRenderable side) {
+        side.paddingLeft(gutter.paddingLeft()).paddingRight(gutter.paddingRight()).minDigits(gutter.minDigits())
+                .minAfterWidth(gutter.minDigits() > 0 ? SIGN_WIDTH : 0).showLineNumbers(showLineNumbers);
+    }
+
+    private LineColorConfig colors(RowType type) {
+        return switch (type) {
+            case ADD -> LineColorConfig.both(addedLineNumberBg, addedContentBg != null ? addedContentBg : addedBg);
+            case REMOVE -> LineColorConfig.both(removedLineNumberBg,
+                    removedContentBg != null ? removedContentBg : removedBg);
+            case CONTEXT -> LineColorConfig.both(lineNumberBg, contextContentBg != null ? contextContentBg : contextBg);
+            case EMPTY -> null;
+        };
+    }
+
+    private LineSign sign(RowType type) {
+        return switch (type) {
+            case ADD -> LineSign.after(" +", addedSignColor);
+            case REMOVE -> LineSign.after(" -", removedSignColor);
+            default -> null;
+        };
+    }
+
+    private void buildUnified() {
+        flexDirection(FlexDirection.COLUMN);
+        if (rightSide.parent() == this) {
+            super.remove(rightSide);
+        }
+        if (leftSide.parent() != this) {
+            super.insert(0, leftSide);
+        }
+        leftSide.widthPercent(100);
+        List<String> content = new ArrayList<>();
+        Map<Integer, LineColorConfig> lineColors = new HashMap<>();
+        Map<Integer, LineSign> signs = new HashMap<>();
+        Map<Integer, Integer> numbers = new HashMap<>();
+        List<Integer> hunks = new ArrayList<>();
+        boolean hunkPending = true;
+        for (DiffLine line : lines) {
+            if (line.kind() == LineKind.HUNK) {
+                hunkPending = true;
+                continue;
+            }
+            int index = content.size();
+            if (hunkPending) {
+                hunks.add(index);
+                hunkPending = false;
+            }
+            RowType type = switch (line.kind()) {
+                case ADDED -> RowType.ADD;
+                case REMOVED -> RowType.REMOVE;
+                default -> RowType.CONTEXT;
+            };
+            content.add(line.text());
+            lineColors.put(index, colors(type));
+            LineSign sign = sign(type);
+            if (sign != null) {
+                signs.put(index, sign);
+            }
+            numbers.put(index, type == RowType.REMOVE ? line.oldNumber() : line.newNumber());
+        }
+        hunkStartLines = List.copyOf(hunks);
+        leftCode.content(String.join("\n", content));
+        applyGutter(leftSide);
+        leftSide.setLineColors(lineColors).setLineSigns(signs).lineNumbers(numbers).hideLineNumbers(Set.of());
+    }
+
+    private void buildSplit() {
+        flexDirection(FlexDirection.ROW);
+        if (leftSide.parent() != this) {
+            super.insert(0, leftSide);
+        }
+        if (rightSide.parent() != this) {
+            super.insert(1, rightSide);
+        }
+        leftSide.widthPercent(50);
+        rightSide.widthPercent(50);
+        List<Logical> left = new ArrayList<>();
+        List<Logical> right = new ArrayList<>();
+        boolean hunkPending = true;
+        for (SplitRow row : splitRows) {
+            DiffLine l = row.left();
+            DiffLine r = row.right();
+            if (l != null && l.kind() == LineKind.HUNK) {
+                hunkPending = true;
+                continue;
+            }
+            Logical leftLine;
+            Logical rightLine;
+            if (l != null && l.kind() == LineKind.CONTEXT) {
+                leftLine = new Logical(l.text(), l.oldNumber(), RowType.CONTEXT, null, false);
+                rightLine = new Logical(l.text(), l.newNumber(), RowType.CONTEXT, null, false);
+            } else {
+                leftLine = l == null ? Logical.EMPTY
+                        : new Logical(l.text(), l.oldNumber(), RowType.REMOVE, sign(RowType.REMOVE), false);
+                rightLine = r == null ? Logical.EMPTY
+                        : new Logical(r.text(), r.newNumber(), RowType.ADD, sign(RowType.ADD), false);
+            }
+            if (hunkPending) {
+                leftLine = leftLine.withHunkStart();
+                hunkPending = false;
+            }
+            left.add(leftLine);
+            right.add(rightLine);
+        }
+        leftCode.content(join(left));
+        rightCode.content(join(right));
+        List<Logical> finalLeft = left;
+        List<Logical> finalRight = right;
+        int leftWidth = leftCode.layout().intWidth();
+        int rightWidth = rightCode.layout().intWidth();
+        alignedWidths = new int[] {leftWidth, rightWidth};
+        if (wrapMode != WrapMode.NONE && leftWidth > 0 && rightWidth > 0) {
+            leftCode.flushHighlight();
+            rightCode.flushHighlight();
+            int[] leftCounts = visualCounts(leftCode, left.size());
+            int[] rightCounts = visualCounts(rightCode, right.size());
+            finalLeft = new ArrayList<>();
+            finalRight = new ArrayList<>();
+            int leftPos = 0;
+            int rightPos = 0;
+            for (int i = 0; i < left.size(); i++) {
+                while (leftPos < rightPos) {
+                    finalLeft.add(Logical.EMPTY);
+                    leftPos++;
+                }
+                while (rightPos < leftPos) {
+                    finalRight.add(Logical.EMPTY);
+                    rightPos++;
+                }
+                finalLeft.add(left.get(i));
+                finalRight.add(right.get(i));
+                leftPos += leftCounts[i];
+                rightPos += rightCounts[i];
+            }
+            while (leftPos < rightPos) {
+                finalLeft.add(Logical.EMPTY);
+                leftPos++;
+            }
+            while (rightPos < leftPos) {
+                finalRight.add(Logical.EMPTY);
+                rightPos++;
+            }
+        }
+        List<Integer> hunks = new ArrayList<>();
+        for (int i = 0; i < finalLeft.size(); i++) {
+            if (finalLeft.get(i).hunkStart()) {
+                hunks.add(i);
+            }
+        }
+        hunkStartLines = List.copyOf(hunks);
+        leftCode.content(join(finalLeft));
+        rightCode.content(join(finalRight));
+        decorate(leftSide, finalLeft);
+        decorate(rightSide, finalRight);
+    }
+
+    private static String join(List<Logical> logical) {
+        List<String> texts = new ArrayList<>(logical.size());
+        for (Logical line : logical) {
+            texts.add(line.content());
+        }
+        return String.join("\n", texts);
+    }
+
+    private static int[] visualCounts(CodeRenderable code, int lineCount) {
+        int[] counts = new int[lineCount];
+        for (int source : code.lineInfo().lineSources()) {
+            if (source >= 0 && source < lineCount) {
+                counts[source]++;
+            }
+        }
+        return counts;
+    }
+
+    private void decorate(LineNumberRenderable side, List<Logical> logical) {
+        Map<Integer, LineColorConfig> lineColors = new HashMap<>();
+        Map<Integer, LineSign> signs = new HashMap<>();
+        Map<Integer, Integer> numbers = new HashMap<>();
+        Set<Integer> hidden = new HashSet<>();
+        for (int i = 0; i < logical.size(); i++) {
+            Logical line = logical.get(i);
+            if (line.type() == RowType.EMPTY) {
+                hidden.add(i);
+                continue;
+            }
+            numbers.put(i, line.number());
+            lineColors.put(i, colors(line.type()));
+            if (line.sign() != null) {
+                signs.put(i, line.sign());
+            }
+        }
+        applyGutter(side);
+        side.setLineColors(lineColors).setLineSigns(signs).lineNumbers(numbers).hideLineNumbers(hidden);
+    }
+
+    /** Keeps split panes aligned when their widths change, and in step when scrolling is synchronized. */
+    private void paneChanged(CodeRenderable source, CodeRenderable other) {
+        if (isDestroyed() || syncing || building) {
+            return;
+        }
+        if (view == DiffView.SPLIT && wrapMode != WrapMode.NONE && !error) {
+            boolean widthChanged = leftCode.layout().intWidth() != alignedWidths[0]
+                    || rightCode.layout().intWidth() != alignedWidths[1];
+            boolean highlightDone = waitingForSplitHighlight
+                    && !leftCode.isHighlighting() && !rightCode.isHighlighting();
+            if (widthChanged || highlightDone) {
+                waitingForSplitHighlight = false;
+                // Realign at once: content set during layout callbacks still shows in this frame.
+                invalidate();
+                flush();
+            }
+        }
+        if (view == DiffView.SPLIT && syncScroll && other.scrollY() != source.scrollY()) {
+            syncing = true;
+            try {
+                other.scrollY(source.scrollY());
+            } finally {
+                syncing = false;
+            }
+        }
     }
 
     private int count(LineKind kind) {
@@ -405,10 +866,14 @@ public class DiffRenderable extends Renderable<DiffRenderable> {
             if (!inHunk || (remainingOld <= 0 && remainingNew <= 0)) {
                 Matcher hunk = HUNK.matcher(line);
                 if (hunk.matches()) {
-                    oldLine = Integer.parseInt(hunk.group(1));
-                    remainingOld = hunk.group(2) == null ? 1 : Integer.parseInt(hunk.group(2));
-                    newLine = Integer.parseInt(hunk.group(3));
-                    remainingNew = hunk.group(4) == null ? 1 : Integer.parseInt(hunk.group(4));
+                    try {
+                        oldLine = Integer.parseInt(hunk.group(1));
+                        remainingOld = hunk.group(2) == null ? 1 : Integer.parseInt(hunk.group(2));
+                        newLine = Integer.parseInt(hunk.group(3));
+                        remainingNew = hunk.group(4) == null ? 1 : Integer.parseInt(hunk.group(4));
+                    } catch (NumberFormatException ignored) {
+                        return List.of();
+                    }
                     inHunk = true;
                     out.add(new DiffLine(LineKind.HUNK, 0, 0, line));
                     continue;
@@ -445,6 +910,9 @@ public class DiffRenderable extends Renderable<DiffRenderable> {
                 }
                 out.add(new DiffLine(LineKind.CONTEXT, oldLine++, newLine++, line.substring(1)));
             } else if (line.isEmpty()) {
+                if (remainingOld <= 0 && remainingNew <= 0) {
+                    continue;
+                }
                 // A blank context line that some tools print without its leading space.
                 if (remainingOld > 0) {
                     remainingOld--;
@@ -630,333 +1098,15 @@ public class DiffRenderable extends Renderable<DiffRenderable> {
         return List.copyOf(rows);
     }
 
-    // ---- scrolling ----------------------------------------------------------------------------------------------
-
-    public int scrollOffset() {
-        return scroll;
-    }
-
-    /** Alias for {@link #scrollOffset()}. */
-    public int scrollTop() {
-        return scroll;
-    }
-
-    /** Alias for {@link #scrollTo(int)}. */
-    public DiffRenderable scrollTop(int row) {
-        return scrollTo(row);
-    }
-
-    public DiffRenderable scrollTo(int row) {
-        scroll = Math.clamp(row, 0, maxScroll());
-        return rendered();
-    }
-
-    private int viewHeight() {
-        int h = layout(Observation.PAINT).intHeight();
-        return Math.max(1, h > 0 ? h : layout().intHeight());
-    }
-
-    private int maxScroll() {
-        return Math.max(0, rowCount() - viewHeight());
-    }
-
-    private boolean scrollBy(int rows) {
-        int before = scroll;
-        scrollTo(scroll + rows);
-        return before != scroll;
-    }
-
     @Override
-    protected boolean handleKey(Cx cx, KeyEvent key) {
-        if (!RenderableKeys.plainKey(key)) {
-            return false;
-        }
-        int page = Math.max(1, viewHeight() - 1);
-        return RenderableKeys.lineScrollKey(key, page, this::scrollBy, this::scrollTo, maxScroll());
-    }
-
-    @Override
-    protected boolean handleMouse(Cx cx, MouseEvent event) {
-        return RenderableKeys.wheelScroll(event, this::scrollBy);
-    }
-
-    // ---- painting -----------------------------------------------------------------------------------------------
-
-    private int numberWidth() {
-        int widest = 1;
-        for (DiffLine line : lines) {
-            widest = Math.max(widest, Math.max(line.oldNumber(), line.newNumber()));
-        }
-        return Integer.toString(widest).length();
-    }
-
-    private static String number(int value, int width) {
-        return Cells.fit(value > 0 ? Integer.toString(value) : "", width, Alignment.RIGHT);
-    }
-
-    private Color lineFg(LineKind kind) {
-        return switch (kind) {
-            case ADDED -> addedFg;
-            case REMOVED -> removedFg;
-            case HUNK -> hunkFg;
-            case CONTEXT -> fg;
-        };
-    }
-
-    private Color lineBg(LineKind kind) {
-        return switch (kind) {
-            case ADDED -> addedBg;
-            case REMOVED -> removedBg;
-            case HUNK -> hunkBg;
-            case CONTEXT -> null;
-        };
-    }
-
-    private static String sign(LineKind kind) {
-        return switch (kind) {
-            case ADDED -> "+";
-            case REMOVED -> "-";
-            default -> " ";
-        };
-    }
-
-    private int gutterWidth(int digits, boolean unified) {
-        if (!showLineNumbers) {
-            return 0;
-        }
-        return unified ? (digits * 2 + 2) : (digits + 1);
-    }
-
-    private List<String> wrappedSegments(DiffLine line, int width, int digits, boolean unified) {
-        if (width <= 0) {
-            return List.of("");
-        }
-        if (line.kind() == LineKind.HUNK) {
-            return wrapMode == WrapMode.NONE
-                    ? List.of(Cells.truncate(app(), line.text(), width))
-                    : wrapText(app(), line.text(), width, wrapMode);
-        }
-        int textRoom = Math.max(0, width - gutterWidth(digits, unified) - 2);
-        String expanded = line.text().replace("\t", "    ");
-        if (wrapMode == WrapMode.NONE || textRoom <= 0) {
-            return List.of(Cells.truncate(app(), expanded, textRoom));
-        }
-        return wrapText(app(), expanded, textRoom, wrapMode);
-    }
-
-    private static List<String> wrapText(App app, String text, int maxWidth, WrapMode mode) {
-        if (maxWidth <= 0 || text.isEmpty()) {
-            return List.of("");
-        }
-        if (Cells.width(app, text) <= maxWidth) {
-            return List.of(text);
-        }
-        List<String> segments = new ArrayList<>();
-        BreakIterator graphemes = BreakIterator.getCharacterInstance();
-        graphemes.setText(text);
-        int len = text.length();
-        int start = 0;
-        while (start < len) {
-            if (Cells.width(app, text.substring(start)) <= maxWidth) {
-                segments.add(text.substring(start));
-                break;
-            }
-            int used = 0;
-            int pos = start;
-            int lastSpace = -1;
-            int next = graphemes.following(start);
-            while (next != BreakIterator.DONE) {
-                String cluster = text.substring(pos, next);
-                int w = Cells.width(app, cluster);
-                if (used + w > maxWidth) {
-                    if (pos == start) {
-                        // Single wide grapheme exceeds maxWidth: still advance by one cluster to make progress.
-                        pos = next;
-                    }
-                    break;
-                }
-                if (cluster.equals(" ")) {
-                    lastSpace = pos;
-                }
-                used += w;
-                pos = next;
-                next = graphemes.next();
-            }
-            int split = (mode == WrapMode.WORD && lastSpace > start) ? lastSpace : pos;
-            segments.add(text.substring(start, split));
-            start = split;
-            if (mode == WrapMode.WORD && start < len && text.charAt(start) == ' ') {
-                start++;
+    protected void onDestroy() {
+        leftCode.removeLineInfoChangeListener(leftListener);
+        rightCode.removeLineInfoChangeListener(rightListener);
+        for (Renderable<?> detached : List.of(leftSide, rightSide, errorText)) {
+            if (!detached.isDestroyed()) {
+                detached.destroy();
             }
         }
-        return segments.isEmpty() ? List.of("") : segments;
-    }
-
-    @Override
-    protected void handlePaint(Painter painter) {
-        int width = painter.width();
-        int height = painter.height();
-        int totalRows = rowCount(width);
-        scroll = Math.clamp(scroll, 0, Math.max(0, totalRows - height));
-        int digits = numberWidth();
-        if (wrapMode == WrapMode.NONE) {
-            paintUnwrapped(painter, width, height, digits);
-        } else {
-            paintWrapped(painter, width, height, digits);
-        }
-    }
-
-    private void paintUnwrapped(Painter painter, int width, int height, int digits) {
-        if (view == DiffView.UNIFIED) {
-            for (int row = 0; row < height && scroll + row < lines.size(); row++) {
-                DiffLine line = lines.get(scroll + row);
-                paintLine(painter, line, 0, row, width, digits, true, null, true);
-            }
-            return;
-        }
-        int half = Math.max(1, (width - 1) / 2);
-        for (int row = 0; row < height && scroll + row < splitRows.size(); row++) {
-            SplitRow split = splitRows.get(scroll + row);
-            if (split.left() != null && split.left().kind() == LineKind.HUNK) {
-                paintLine(painter, split.left(), 0, row, width, digits, false, null, true);
-                continue;
-            }
-            if (split.left() != null) {
-                paintLine(painter, split.left(), 0, row, half, digits, false, null, true);
-            }
-            painter.drawText("│", half, row, muted);
-            if (split.right() != null) {
-                paintLine(painter, split.right(), half + 1, row, width - half - 1, digits, false, null, true);
-            }
-        }
-    }
-
-    private void paintWrapped(Painter painter, int width, int height, int digits) {
-        ensureWrapCache(width);
-        int visualIndex = 0;
-        if (view == DiffView.UNIFIED) {
-            for (int i = 0; i < lines.size(); i++) {
-                DiffLine line = lines.get(i);
-                List<String> segments = cachedUnifiedSegments.get(i);
-                for (int s = 0; s < segments.size(); s++) {
-                    int row = visualIndex - scroll;
-                    if (row >= height) {
-                        return;
-                    }
-                    if (row >= 0) {
-                        paintLine(painter, line, 0, row, width, digits, true, segments.get(s), s == 0);
-                    }
-                    visualIndex++;
-                }
-            }
-            return;
-        }
-        int half = Math.max(1, (width - 1) / 2);
-        int rightWidth = Math.max(0, width - half - 1);
-        for (int i = 0; i < splitRows.size(); i++) {
-            SplitRow split = splitRows.get(i);
-            if (split.left() != null && split.left().kind() == LineKind.HUNK) {
-                List<String> segments = cachedSplitLeftSegments.get(i);
-                for (int s = 0; s < segments.size(); s++) {
-                    int row = visualIndex - scroll;
-                    if (row >= height) {
-                        return;
-                    }
-                    if (row >= 0) {
-                        paintLine(painter, split.left(), 0, row, width, digits, false, segments.get(s), s == 0);
-                    }
-                    visualIndex++;
-                }
-                continue;
-            }
-            List<String> leftSegs = cachedSplitLeftSegments.get(i);
-            List<String> rightSegs = cachedSplitRightSegments.get(i);
-            int span = Math.max(1, Math.max(leftSegs.size(), rightSegs.size()));
-            for (int s = 0; s < span; s++) {
-                int row = visualIndex - scroll;
-                if (row >= height) {
-                    return;
-                }
-                if (row >= 0) {
-                    if (split.left() != null && s < leftSegs.size()) {
-                        paintLine(painter, split.left(), 0, row, half, digits, false, leftSegs.get(s), s == 0);
-                    }
-                    painter.drawText("│", half, row, muted);
-                    if (split.right() != null && s < rightSegs.size()) {
-                        paintLine(painter, split.right(), half + 1, row, rightWidth, digits, false, rightSegs.get(s),
-                                s == 0);
-                    }
-                }
-                visualIndex++;
-            }
-        }
-    }
-
-    /** Paints one line or wrapped continuation segment at {@code x}. */
-    private void paintLine(Painter painter, DiffLine line, int x, int y, int width, int digits, boolean unified,
-            String segmentOverride, boolean firstRow) {
-        if (width <= 0) {
-            return;
-        }
-        Color background = line.kind() == LineKind.CONTEXT ? contextBg : lineBg(line.kind());
-        if (background != null) {
-            painter.fillRect(x, y, width, 1, background);
-        }
-        if (line.kind() == LineKind.HUNK) {
-            String hunkText = segmentOverride != null ? segmentOverride : Cells.truncate(painter, line.text(), width);
-            painter.drawText(hunkText, x, y, hunkFg, null, customHunkColors ? Attributes.NONE : Attributes.DIM);
-            return;
-        }
-        StringBuilder gutter = new StringBuilder();
-        if (showLineNumbers) {
-            if (firstRow) {
-                if (unified) {
-                    gutter.append(number(line.oldNumber(), digits)).append(' ').append(number(line.newNumber(), digits));
-                } else {
-                    int value = switch (line.kind()) {
-                        case ADDED -> line.newNumber();
-                        case REMOVED -> line.oldNumber();
-                        default -> x == 0 ? line.oldNumber() : line.newNumber();
-                    };
-                    gutter.append(number(value, digits));
-                }
-                gutter.append(' ');
-            } else {
-                gutter.append(" ".repeat(gutterWidth(digits, unified)));
-            }
-        }
-        String gutterText = Cells.truncate(painter, gutter.toString(), width);
-        int gutterCells = Cells.width(painter, gutterText);
-        if (gutterCells > 0) {
-            Color gutterBackground = switch (line.kind()) {
-                case ADDED -> addedLineNumberBg != null ? addedLineNumberBg : lineNumberBg;
-                case REMOVED -> removedLineNumberBg != null ? removedLineNumberBg : lineNumberBg;
-                default -> lineNumberBg;
-            };
-            if (gutterBackground != null) {
-                painter.fillRect(x, y, gutterCells, 1, gutterBackground);
-            }
-            if (firstRow) {
-                painter.drawText(gutterText, x, y, muted);
-            }
-        }
-        int at = x + gutterCells;
-        int room = x + width - at;
-        if (room <= 0) {
-            return;
-        }
-        Color color = lineFg(line.kind());
-        Color signColor = switch (line.kind()) {
-            case ADDED -> addedSignColor != null ? addedSignColor : color;
-            case REMOVED -> removedSignColor != null ? removedSignColor : color;
-            default -> color;
-        };
-        if (firstRow) {
-            painter.drawText(sign(line.kind()), at, y, signColor, null, Attributes.BOLD);
-        }
-        String text = segmentOverride != null
-                ? segmentOverride
-                : Cells.truncate(painter, line.text().replace("\t", "    "), Math.max(0, room - 2));
-        painter.drawText(text, at + 2, y, line.kind() == LineKind.CONTEXT ? fg : color);
+        ownedStyle.close();
     }
 }

@@ -50,6 +50,30 @@ public record Theme(
         Color success,
         ThemeMode mode) {
 
+    /** {@link #core()}. */
+    public static final Theme CORE = new Theme(
+            Color.TRANSPARENT, // background
+            Color.TRANSPARENT, // surface
+            Color.hex(0xffffff), // foreground
+            Color.hex(0x888888), // muted
+            Color.hex(0xffffff), // border
+            Color.hex(0x00aaff), // focus
+            Color.hex(0x00aaff), // accent
+            Color.hex(0x000000), // accentForeground
+            Color.hex(0x334455), // selection
+            Color.hex(0xffffff), // selectionForeground
+            Color.hex(0x334455), // highlight
+            Color.hex(0xffff00), // highlightForeground
+            Color.TRANSPARENT, // input
+            Color.TRANSPARENT, // inputFocused
+            Color.hex(0xffffff), // cursor
+            Color.hex(0x252527), // track
+            Color.hex(0x9a9ea3), // thumb
+            Color.hex(0xff0000), // error
+            Color.hex(0xffff00), // warning
+            Color.hex(0x00ff00), // success
+            ThemeMode.DARK);
+
     private static final Theme DARK = new Theme(
             Color.hex(0x12161c), // background
             Color.hex(0x1a2028), // surface
@@ -126,7 +150,12 @@ public record Theme(
                 warning, success, mode);
     }
 
-    /** A dark palette with explicit colors, so the app looks the same in every terminal. The default. */
+    /** The default colors of {@code @opentui/core}'s renderables, over the terminal's own background. The default. */
+    public static Theme core() {
+        return CORE;
+    }
+
+    /** A dark palette with explicit colors, so the app looks the same in every terminal. */
     public static Theme dark() {
         return DARK;
     }
@@ -146,8 +175,8 @@ public record Theme(
         return mode == ThemeMode.LIGHT ? LIGHT : DARK;
     }
 
-    /** The default theme, {@link #dark()}. */
+    /** The default theme, {@link #core()}. */
     public static Theme defaultTheme() {
-        return DARK;
+        return CORE;
     }
 }

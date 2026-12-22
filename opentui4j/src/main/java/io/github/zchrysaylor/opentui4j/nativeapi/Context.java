@@ -253,6 +253,22 @@ public final class Context implements AutoCloseable {
                         length));
     }
 
+    /** As {@link #linkUrl(int)}, or empty for 0 and for an unknown or retired id. */
+    public Optional<String> getLinkUrl(int linkId) {
+        raw();
+        if (linkId == 0) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(linkUrl(linkId));
+        } catch (OpenTuiException error) {
+            if (error.rawCode() == OpenTuiConstants.OT_INVALID_ARGUMENT) {
+                return Optional.empty();
+            }
+            throw error;
+        }
+    }
+
     /**
      * Context-wide selection colors for every text and editor view whose selection has none of its own; {@code null}
      * leaves a color unset.

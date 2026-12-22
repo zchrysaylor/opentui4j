@@ -1,5 +1,6 @@
 package io.github.zchrysaylor.opentui4j.renderable;
 
+import io.github.zchrysaylor.opentui4j.app.AnimationTickCallback;
 import io.github.zchrysaylor.opentui4j.app.App;
 import io.github.zchrysaylor.opentui4j.app.Cx;
 import io.github.zchrysaylor.opentui4j.app.HandlerId;
@@ -21,6 +22,7 @@ import io.github.zchrysaylor.opentui4j.layout.Overflow;
 import io.github.zchrysaylor.opentui4j.layout.PositionType;
 import io.github.zchrysaylor.opentui4j.layout.Rect;
 import io.github.zchrysaylor.opentui4j.layout.Wrap;
+import io.github.zchrysaylor.opentui4j.nativeapi.Buffer;
 import io.github.zchrysaylor.opentui4j.nativeapi.Hooks;
 import io.github.zchrysaylor.opentui4j.nativeapi.Node;
 import io.github.zchrysaylor.opentui4j.nativeapi.NodeKind;
@@ -36,6 +38,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 
 /**
  * A retained renderable: a native scene {@link Node} in its {@link App}, with a place in the tree, layout and paint
@@ -60,12 +63,14 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
     private Renderable<?> parent;
     private final List<Renderable<?>> children = new ArrayList<>();
     private Paint paint = Paint.DEFAULT;
+    /** The hooks added with {@link #addHooks(Hooks)}. */
+    private Hooks ownHooks = Hooks.NONE;
+    /** The registered hooks: the own ones and those the callbacks and buffer below need. */
     private Hooks hooks = Hooks.NONE;
     private Display display = Display.FLEX;
     private boolean visible = true;
     private boolean focusable;
     private boolean borderColorSet;
-    private boolean resizeHookFromHandlers;
     private boolean destroyed;
     private String id;
 
@@ -75,6 +80,19 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
     private final Handlers<Boolean> focusHandlers = new Handlers<>();
     private final Handlers<Boolean> hoverHandlers = new Handlers<>();
     private final Handlers<int[]> resizeHandlers = new Handlers<>();
+    private Consumer<Painter> renderBefore;
+    private Consumer<Painter> renderAfter;
+    private BiConsumer<Cx, Double> onUpdate;
+    private Buffer frameBuffer;
+
+    private boolean live;
+    /** Whether this renderable holds one {@link App#requestLive()}. */
+    private boolean liveHeld;
+    private int animationFps;
+    private AnimationTickCallback onAnimationTick;
+    private Runnable stopAnimation;
+    /** How many renderables in this subtree, itself included, are live or animated: only they care about being shown. */
+    private int activeCount;
 
     /** Creates a renderable over a new native node of {@code kind}, registered with {@code app} for hit tests. */
     protected Renderable(App app, NodeKind kind) {
@@ -274,6 +292,11 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         return layout(LayoutProperty.justifyContent(justify));
     }
 
+    /** Alias for {@link #justify(Justify)}. */
+    public SELF justifyContent(Justify justify) {
+        return justify(justify);
+    }
+
     public SELF alignItems(Align align) {
         return layout(LayoutProperty.alignItems(align));
     }
@@ -326,6 +349,11 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
 
     public SELF positionType(PositionType type) {
         return layout(LayoutProperty.positionType(type));
+    }
+
+    /** Alias for {@link #positionType(PositionType)}. */
+    public SELF position(PositionType type) {
+        return positionType(type);
     }
 
     /** Takes the renderable out of the flex flow; place it with {@link #top}, {@link #left}, and the other offsets. */
@@ -386,6 +414,54 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         return margin(edge, Length.cells(cells));
     }
 
+    public SELF marginTop(float cells) {
+        return margin(Edge.TOP, cells);
+    }
+
+    public SELF marginTop(Length length) {
+        return margin(Edge.TOP, length);
+    }
+
+    public SELF marginRight(float cells) {
+        return margin(Edge.RIGHT, cells);
+    }
+
+    public SELF marginRight(Length length) {
+        return margin(Edge.RIGHT, length);
+    }
+
+    public SELF marginBottom(float cells) {
+        return margin(Edge.BOTTOM, cells);
+    }
+
+    public SELF marginBottom(Length length) {
+        return margin(Edge.BOTTOM, length);
+    }
+
+    public SELF marginLeft(float cells) {
+        return margin(Edge.LEFT, cells);
+    }
+
+    public SELF marginLeft(Length length) {
+        return margin(Edge.LEFT, length);
+    }
+
+    public SELF marginX(float cells) {
+        return margin(Edge.HORIZONTAL, cells);
+    }
+
+    public SELF marginX(Length length) {
+        return margin(Edge.HORIZONTAL, length);
+    }
+
+    public SELF marginY(float cells) {
+        return margin(Edge.VERTICAL, cells);
+    }
+
+    public SELF marginY(Length length) {
+        return margin(Edge.VERTICAL, length);
+    }
+
     public SELF padding(float cells) {
         return padding(Edge.ALL, Length.cells(cells));
     }
@@ -404,18 +480,78 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         return padding(edge, Length.cells(cells));
     }
 
+    public SELF paddingTop(float cells) {
+        return padding(Edge.TOP, cells);
+    }
+
+    public SELF paddingTop(Length length) {
+        return padding(Edge.TOP, length);
+    }
+
+    public SELF paddingRight(float cells) {
+        return padding(Edge.RIGHT, cells);
+    }
+
+    public SELF paddingRight(Length length) {
+        return padding(Edge.RIGHT, length);
+    }
+
+    public SELF paddingBottom(float cells) {
+        return padding(Edge.BOTTOM, cells);
+    }
+
+    public SELF paddingBottom(Length length) {
+        return padding(Edge.BOTTOM, length);
+    }
+
+    public SELF paddingLeft(float cells) {
+        return padding(Edge.LEFT, cells);
+    }
+
+    public SELF paddingLeft(Length length) {
+        return padding(Edge.LEFT, length);
+    }
+
+    public SELF paddingX(float cells) {
+        return padding(Edge.HORIZONTAL, cells);
+    }
+
+    public SELF paddingX(Length length) {
+        return padding(Edge.HORIZONTAL, length);
+    }
+
+    public SELF paddingY(float cells) {
+        return padding(Edge.VERTICAL, cells);
+    }
+
+    public SELF paddingY(Length length) {
+        return padding(Edge.VERTICAL, length);
+    }
+
     public SELF gap(float cells) {
-        return layout(LayoutProperty.gap(Gutter.ALL, cells));
+        return gap(Length.cells(cells));
+    }
+
+    public SELF gap(Length length) {
+        return layout(LayoutProperty.gap(Gutter.ALL, length));
     }
 
     /** Space between rows: between children of a column, or between wrapped lines of a row. */
     public SELF rowGap(float cells) {
-        return layout(LayoutProperty.gap(Gutter.ROW, cells));
+        return rowGap(Length.cells(cells));
+    }
+
+    public SELF rowGap(Length length) {
+        return layout(LayoutProperty.gap(Gutter.ROW, length));
     }
 
     /** Space between columns: between children of a row, or between wrapped lines of a column. */
     public SELF columnGap(float cells) {
-        return layout(LayoutProperty.gap(Gutter.COLUMN, cells));
+        return columnGap(Length.cells(cells));
+    }
+
+    public SELF columnGap(Length length) {
+        return layout(LayoutProperty.gap(Gutter.COLUMN, length));
     }
 
     // ---- paint ------------------------------------------------------------------------------------------------------
@@ -446,8 +582,22 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         return bg(color);
     }
 
+    /** As {@link #bg(Color)}, with a color {@link Color#parse(String)} reads; so for the other {@code String} colors. */
+    public SELF bg(String color) {
+        return bg(Color.parse(color));
+    }
+
+    public SELF backgroundColor(String color) {
+        return backgroundColor(Color.parse(color));
+    }
+
     public SELF fill(boolean fill) {
         return setPaint(paint.withFill(fill));
+    }
+
+    /** Alias for {@link #fill(boolean)}. */
+    public SELF shouldFill(boolean fill) {
+        return fill(fill);
     }
 
     /** Draws a border on every side, in the theme's border color unless {@link #borderColor} set one. */
@@ -468,14 +618,32 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         return border(BorderStyle.SINGLE);
     }
 
+    /** Draws a border on every side in the current {@link #borderStyle(BorderStyle)}, or no border. */
+    public SELF border(boolean border) {
+        return border ? border(paint.borderStyle()) : noBorder();
+    }
+
+    /** Changes the border's style, first adding a border on every side if there is none. */
+    public SELF borderStyle(BorderStyle style) {
+        return paint.border().isEmpty() ? border(style) : setPaint(paint.withBorderStyle(style));
+    }
+
     public SELF borderColor(Color color) {
         borderColorSet = true;
         return setPaint(paint.withBorderColor(color));
     }
 
+    public SELF borderColor(String color) {
+        return borderColor(Color.parse(color));
+    }
+
     /** The border color while this renderable or a descendant has focus. */
     public SELF focusedBorderColor(Color color) {
         return setPaint(paint.withFocusable(true).withFocusedBorderColor(color));
+    }
+
+    public SELF focusedBorderColor(String color) {
+        return focusedBorderColor(Color.parse(color));
     }
 
     public SELF noBorder() {
@@ -501,7 +669,30 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
 
     /** Adds frame hooks, such as {@link Hooks#UPDATE} for {@link #handleUpdate(Cx)}. */
     protected final void addHooks(Hooks more) {
-        Hooks next = hooks.or(more);
+        ownHooks = ownHooks.or(more);
+        syncHooks();
+    }
+
+    /** Clears frame hooks when no longer needed. Callbacks and the buffer keep the hooks they need. */
+    protected final void removeHooks(Hooks less) {
+        ownHooks = new Hooks(ownHooks.bits() & ~less.bits());
+        syncHooks();
+    }
+
+    private void syncHooks() {
+        Hooks next = ownHooks;
+        if (renderBefore != null) {
+            next = next.or(Hooks.RENDER_BEFORE);
+        }
+        if (renderAfter != null || (frameBuffer != null && node.kind() != NodeKind.CUSTOM)) {
+            next = next.or(Hooks.RENDER_AFTER);
+        }
+        if (onUpdate != null) {
+            next = next.or(Hooks.UPDATE);
+        }
+        if (frameBuffer != null || !resizeHandlers.isEmpty()) {
+            next = next.or(Hooks.RESIZE);
+        }
         if (!next.equals(hooks)) {
             hooks = next;
             if (!destroyed && !app.isClosed()) {
@@ -511,15 +702,194 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         }
     }
 
-    /** Clears frame hooks when no longer needed. */
-    protected final void removeHooks(Hooks less) {
-        Hooks next = new Hooks(hooks.bits() & ~less.bits());
-        if (!next.equals(hooks)) {
-            hooks = next;
-            if (!destroyed && !app.isClosed()) {
-                node.setHooks(hooks);
-                requestRender();
+    /**
+     * Draws under the renderable's own content each frame, or stops with {@code null}. Replaces the previous callback.
+     * The app's root has no paint hooks.
+     */
+    public SELF renderBefore(Consumer<Painter> paint) {
+        renderBefore = paint;
+        syncHooks();
+        return rendered();
+    }
+
+    /** Draws over the renderable's own content, but under its children, each frame; else as {@link #renderBefore}. */
+    public SELF renderAfter(Consumer<Painter> paint) {
+        renderAfter = paint;
+        syncHooks();
+        return rendered();
+    }
+
+    /**
+     * Runs {@code callback} each frame before layout settles, with the milliseconds since the previous frame, or stops
+     * with {@code null}. Replaces the previous callback. It does not cause frames; see {@link #live(boolean)}.
+     */
+    public SELF onUpdate(BiConsumer<Cx, Double> callback) {
+        onUpdate = callback;
+        syncHooks();
+        return rendered();
+    }
+
+    // ---- offscreen buffer -------------------------------------------------------------------------------------------
+
+    /** Whether this renderable owns its native {@code CUSTOM} surface and therefore rejects {@link #buffered(boolean)}. */
+    boolean ownsNativeSurface() {
+        return false;
+    }
+
+    /**
+     * Gives the renderable an offscreen {@link #frameBuffer()} that keeps its cells between frames, or releases it. The
+     * buffer follows the laid-out size, and a new size clears it to transparent: draw again from {@link #onSizeChange(Consumer)}.
+     *
+     * <p>Its translucent cells blend. A {@link NodeKind#CUSTOM} renderable shows it under what its own paint callback
+     * draws, and any other kind over its native content. The app's root cannot be buffered.
+     */
+    public SELF buffered(boolean buffered) {
+        checkLive();
+        if (app.isClosed()) {
+            return self();
+        }
+        if (buffered == isBuffered()) {
+            return self();
+        }
+        if (!buffered) {
+            releaseBuffer();
+        } else if (node.kind() == NodeKind.ROOT || ownsNativeSurface()) {
+            throw new UnsupportedOperationException(getClass().getSimpleName() + " cannot be buffered");
+        } else {
+            frameBuffer = Buffer.withAlpha(app.context(), Math.max(1, width()), Math.max(1, height()),
+                    app.widthMethod());
+            // Native buffers start opaque, which would hide the content under them.
+            frameBuffer.clear(Color.TRANSPARENT);
+            if (node.kind() == NodeKind.CUSTOM) {
+                node.setSurface(frameBuffer);
             }
+        }
+        syncHooks();
+        return rendered();
+    }
+
+    public boolean isBuffered() {
+        return frameBuffer != null;
+    }
+
+    /** The offscreen buffer while {@link #isBuffered()}, else {@code null}. Request a render after drawing into it. */
+    public Buffer frameBuffer() {
+        return frameBuffer;
+    }
+
+    private void releaseBuffer() {
+        Buffer buffer = frameBuffer;
+        frameBuffer = null;
+        if (buffer != null) {
+            if (node.kind() == NodeKind.CUSTOM && !node.isClosed()) {
+                node.setSurface(null);
+            }
+            buffer.close();
+        }
+    }
+
+    // ---- live rendering and animation -------------------------------------------------------------------------------
+
+    /** Keeps the app painting continuously ({@link App#requestLive()}) while the renderable is attached and shown. */
+    public SELF live(boolean live) {
+        checkLive();
+        boolean wasActive = isActive();
+        this.live = live;
+        activeChanged(wasActive);
+        return self();
+    }
+
+    public boolean isLive() {
+        return live;
+    }
+
+    /**
+     * Repaints {@code fps} times a second on the app's shared clock ({@link App#onAnimationTick}) while the renderable is
+     * attached and shown, first calling {@link #onAnimationTick(AnimationTickCallback)}'s callback. 0 stops.
+     */
+    public SELF animationFps(int fps) {
+        checkLive();
+        if (fps < 0) {
+            throw new IllegalArgumentException("fps must not be negative: " + fps);
+        }
+        if (fps != animationFps) {
+            boolean wasActive = isActive();
+            stopAnimation();
+            animationFps = fps;
+            activeChanged(wasActive);
+        }
+        return self();
+    }
+
+    public int animationFps() {
+        return animationFps;
+    }
+
+    /** The callback of {@link #animationFps(int)}'s ticks, or none with {@code null}. Replaces the previous one. */
+    public SELF onAnimationTick(AnimationTickCallback callback) {
+        onAnimationTick = callback;
+        return self();
+    }
+
+    private boolean isActive() {
+        return live || animationFps > 0;
+    }
+
+    private void activeChanged(boolean wasActive) {
+        if (isActive() != wasActive) {
+            countActive(wasActive ? -1 : 1);
+        }
+        syncActivity(isAttached() && isShown());
+    }
+
+    private void countActive(int delta) {
+        for (Renderable<?> renderable = this; renderable != null; renderable = renderable.parent) {
+            renderable.activeCount += delta;
+        }
+    }
+
+    /** Starts or stops the live holds and animations in this subtree after it was attached, detached, shown, or hidden. */
+    private void syncSubtreeActivity() {
+        if (activeCount > 0) {
+            syncSubtreeActivity(isAttached() && isShown());
+        }
+    }
+
+    private void syncSubtreeActivity(boolean shown) {
+        syncActivity(shown);
+        for (Renderable<?> child : children) {
+            if (child.activeCount > 0) {
+                child.syncSubtreeActivity(shown && child.visible);
+            }
+        }
+    }
+
+    private void syncActivity(boolean shown) {
+        boolean hold = live && shown;
+        if (hold != liveHeld) {
+            liveHeld = hold;
+            if (hold) {
+                app.requestLive();
+            } else {
+                app.dropLive();
+            }
+        }
+        if (animationFps == 0 || !shown) {
+            stopAnimation();
+        } else if (stopAnimation == null) {
+            stopAnimation = app.onAnimationTick(animationFps, (cx, deltaMs, ticks, timeMs) -> {
+                requestRender();
+                if (onAnimationTick != null) {
+                    onAnimationTick.onTick(cx, deltaMs, ticks, timeMs);
+                }
+            });
+        }
+    }
+
+    private void stopAnimation() {
+        if (stopAnimation != null) {
+            stopAnimation.run();
+            stopAnimation = null;
         }
     }
 
@@ -539,6 +909,7 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         if (!visible) {
             app.subtreeRemoved(this);
         }
+        syncSubtreeActivity();
         return rendered();
     }
 
@@ -625,7 +996,11 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         int at = Math.clamp(index, 0, children.size());
         child.node.insertInto(node, at);
         children.add(at, child);
+        if (child.parent == null && child.activeCount > 0) {
+            countActive(child.activeCount);
+        }
         child.parent = this;
+        child.syncSubtreeActivity();
         return rendered();
     }
 
@@ -669,17 +1044,35 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
     }
 
     private void removeChild(Renderable<?> child, boolean notify) {
+        boolean wasAttached = isAttached();
         children.remove(child);
         if (!child.node.isClosed()) {
             child.node.detach();
         }
         child.parent = null;
+        if (child.activeCount > 0) {
+            countActive(-child.activeCount);
+            child.syncSubtreeActivity();
+        }
         app.subtreeRemoved(child);
+        if (wasAttached) {
+            child.notifySubtreeDetached();
+        }
         if (notify) {
             child.onRemove();
         }
         requestRender();
     }
+
+    private void notifySubtreeDetached() {
+        onSubtreeDetached();
+        for (Renderable<?> child : List.copyOf(children)) {
+            child.notifySubtreeDetached();
+        }
+    }
+
+    /** Called on this renderable and its descendants when an ancestor (or this node) is detached from the app tree. */
+    void onSubtreeDetached() {}
 
     /** Detaches every child. */
     public SELF clearChildren() {
@@ -742,15 +1135,36 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         }
     }
 
+    /** Alias for {@link #destroy()}, matching {@code @opentui/core}'s {@code destroyRecursively}. */
+    public final void destroyRecursively() {
+        destroy();
+    }
+
     private void destroyTree() {
+        syncActivity(false);
+        Throwable failure = null;
         for (Renderable<?> child : List.copyOf(children)) {
             child.parent = null;
-            child.destroyTree();
+            try {
+                child.destroyTree();
+            } catch (Throwable error) {
+                if (failure == null) {
+                    failure = error;
+                } else {
+                    failure.addSuppressed(error);
+                }
+            }
         }
         children.clear();
         app.subtreeRemoved(this);
         try {
             onDestroy();
+        } catch (Throwable error) {
+            if (failure == null) {
+                failure = error;
+            } else {
+                failure.addSuppressed(error);
+            }
         } finally {
             destroyed = true;
             app.unregister(this);
@@ -760,7 +1174,14 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
             focusHandlers.clear();
             hoverHandlers.clear();
             resizeHandlers.clear();
+            releaseBuffer();
             node.close();
+        }
+        if (failure instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+        if (failure instanceof Error error) {
+            throw error;
         }
     }
 
@@ -855,7 +1276,7 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
     }
 
     /** Runs when the pointer enters this renderable (convenience alias for {@link #onHover(BiConsumer)}). */
-    public SELF onMouseOver(java.util.function.Consumer<Cx> handler) {
+    public SELF onMouseOver(Consumer<Cx> handler) {
         Objects.requireNonNull(handler, "handler");
         return onHover((cx, hovered) -> {
             if (hovered) {
@@ -865,7 +1286,7 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
     }
 
     /** Runs when the pointer leaves this renderable (convenience alias for {@link #onHover(BiConsumer)}). */
-    public SELF onMouseOut(java.util.function.Consumer<Cx> handler) {
+    public SELF onMouseOut(Consumer<Cx> handler) {
         Objects.requireNonNull(handler, "handler");
         return onHover((cx, hovered) -> {
             if (!hovered) {
@@ -906,6 +1327,12 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
         return self();
     }
 
+    /** Runs when the laid-out size changes: {@link #onResize(ResizeListener)} without the size. */
+    public SELF onSizeChange(Consumer<Cx> handler) {
+        Objects.requireNonNull(handler, "handler");
+        return onResize((cx, width, height) -> handler.accept(cx));
+    }
+
     public HandlerId addKeyHandler(BiConsumer<Cx, KeyEvent> handler) {
         return keyHandlers.add(handler);
     }
@@ -929,19 +1356,16 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
     /** Adds a resize handler and enables {@link Hooks#RESIZE}. */
     public HandlerId addResizeHandler(ResizeListener handler) {
         Objects.requireNonNull(handler, "handler");
-        if (!hooks.contains(Hooks.RESIZE)) {
-            resizeHookFromHandlers = true;
-            addHooks(Hooks.RESIZE);
-        }
-        return resizeHandlers.add((cx, size) -> handler.onResize(cx, size[0], size[1]));
+        HandlerId id = resizeHandlers.add((cx, size) -> handler.onResize(cx, size[0], size[1]));
+        syncHooks();
+        return id;
     }
 
     /** Removes a handler added with one of the {@code add*Handler} methods. */
     public boolean removeHandler(HandlerId id) {
         boolean removedResize = resizeHandlers.remove(id);
-        if (removedResize && resizeHandlers.isEmpty() && resizeHookFromHandlers) {
-            resizeHookFromHandlers = false;
-            removeHooks(Hooks.RESIZE);
+        if (removedResize) {
+            syncHooks();
         }
         return keyHandlers.remove(id) | mouseHandlers.remove(id) | pasteHandlers.remove(id)
                 | focusHandlers.remove(id) | hoverHandlers.remove(id) | removedResize;
@@ -979,8 +1403,17 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
     /** Runs when a scroll node's offset, content, or viewport changed during a frame; needs {@link Hooks#SCROLL}. */
     protected void handleScroll(Cx cx) {}
 
-    /** Records custom drawing; needs a render hook such as {@link Hooks#RENDER_SELF}. */
+    /** Records drawing under the native body; needs {@link Hooks#RENDER_BEFORE}. */
+    protected void handleRenderBefore(Painter painter) {}
+
+    /** Records drawing in place of the native body; needs {@link Hooks#RENDER_SELF}. */
     protected void handlePaint(Painter painter) {}
+
+    /** Records drawing over the body and under the children; needs {@link Hooks#RENDER_AFTER}. */
+    protected void handleRenderAfter(Painter painter) {}
+
+    /** Runs each frame before layout while registered with {@link App#registerLifecyclePass(Renderable)}. */
+    protected void handleLifecyclePass(Cx cx) {}
 
     /** Runs after the renderable is removed from its parent. */
     protected void onRemove() {}
@@ -1025,20 +1458,60 @@ public abstract class Renderable<SELF extends Renderable<SELF>> {
     }
 
     public final void dispatchResize(Cx cx, int width, int height) {
+        if (frameBuffer != null && width > 0 && height > 0
+                && (frameBuffer.width() != width || frameBuffer.height() != height)) {
+            frameBuffer.resize(width, height);
+            frameBuffer.clear(Color.TRANSPARENT);
+        }
         handleResize(cx, width, height);
         resizeHandlers.emit(cx, new int[] {width, height});
     }
 
-    public final void dispatchUpdate(Cx cx) {
+    public final void dispatchUpdate(Cx cx, double deltaMs) {
         handleUpdate(cx);
+        if (onUpdate != null && !destroyed) {
+            onUpdate.accept(cx, deltaMs);
+        }
+    }
+
+    public final void dispatchLifecyclePass(Cx cx) {
+        handleLifecyclePass(cx);
     }
 
     public final void dispatchScroll(Cx cx) {
         handleScroll(cx);
     }
 
+    /** Records the painter's phase: the built-in drawing, then the callback. */
     public final void dispatchPaint(Painter painter) {
-        handlePaint(painter);
+        switch (painter.phase()) {
+            case BEFORE -> {
+                handleRenderBefore(painter);
+                painter.unwindStacks();
+                runPaint(renderBefore, painter);
+            }
+            case BODY -> {
+                if (frameBuffer != null && node.kind() == NodeKind.CUSTOM) {
+                    // The recorded body replaces the native one, which would have shown the buffer.
+                    painter.drawBuffer(frameBuffer, 0, 0);
+                }
+                handlePaint(painter);
+            }
+            case AFTER -> {
+                if (frameBuffer != null && node.kind() != NodeKind.CUSTOM) {
+                    painter.drawBuffer(frameBuffer, 0, 0);
+                }
+                handleRenderAfter(painter);
+                painter.unwindStacks();
+                runPaint(renderAfter, painter);
+            }
+        }
+    }
+
+    private void runPaint(Consumer<Painter> callback, Painter painter) {
+        if (callback != null && !destroyed) {
+            callback.accept(painter);
+        }
     }
 
     /** Re-applies native cursor visibility, e.g. when {@link App#setCursorHidden(boolean)} changes. */

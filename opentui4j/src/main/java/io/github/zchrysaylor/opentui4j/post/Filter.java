@@ -1,5 +1,9 @@
 package io.github.zchrysaylor.opentui4j.post;
 
+import io.github.zchrysaylor.opentui4j.nativeapi.MutableGrid;
+import io.github.zchrysaylor.opentui4j.style.Attributes;
+import io.github.zchrysaylor.opentui4j.style.Color;
+
 /**
  * Post-processing for a frame: it changes the cells of a {@link Surface} after native code paints them and before
  * the frame is presented, as OpenTUI Core's post-process functions do.
@@ -62,13 +66,38 @@ public interface Filter {
         float weight(int x, int y);
     }
 
-    /** The rectangle of frame cells a filter changes, implemented by the renderer. */
+    /**
+     * The frame cells a filter changes, implemented by {@link MutableGrid}. It is valid only during
+     * {@link #apply(Surface, double)}. Coordinates outside it throw {@link IndexOutOfBoundsException}.
+     */
     interface Surface {
         /** Width in cells. */
         int width();
 
         /** Height in cells. */
         int height();
+
+        /**
+         * The cell's code point, 0 for a cell never written, or {@link MutableGrid#NOT_A_CODE_POINT} for part of a wide
+         * or multi-code-point glyph and for an image cell.
+         */
+        int codePoint(int x, int y);
+
+        /** Replaces the cell's character with a single-cell one, or 0 for none, keeping its colors and attributes. */
+        void setCodePoint(int x, int y, int cp);
+
+        Color fg(int x, int y);
+
+        void setFg(int x, int y, Color color);
+
+        Color bg(int x, int y);
+
+        void setBg(int x, int y, Color color);
+
+        Attributes attributes(int x, int y);
+
+        /** Replaces the cell's text attributes, keeping its hyperlink. */
+        void setAttributes(int x, int y, Attributes value);
 
         /** Transforms every cell's colors with {@code matrix}, in native code. */
         void colorMatrix(ColorMatrix matrix);

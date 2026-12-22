@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -68,6 +69,7 @@ public final class Host implements AutoCloseable {
     private boolean expectingReplies;
     private long bytesDelivered;
     private ThemeMode detectedThemeMode;
+    private Consumer<byte[]> replyListener;
     private boolean closed;
 
     private Host(Terminal terminal, Session session, boolean ownsSession, TerminalSize size, HostOptions options,
@@ -376,6 +378,9 @@ public final class Host implements AutoCloseable {
 
     /** Writes queued scrollback snapshots without a footer frame, before close, as Core does. */
     private void drainSplit() {
+        if (split == null) {
+            return;
+        }
         Progress progress = new Progress();
         while (true) {
             flush();
@@ -561,7 +566,15 @@ public final class Host implements AutoCloseable {
         inputs.clear();
     }
 
+    /** Also passes every terminal reply to {@code listener} during {@link #poll}, or stops with {@code null}. */
+    public void onReply(Consumer<byte[]> listener) {
+        replyListener = listener;
+    }
+
     private void routeReply(byte[] reply) {
+        if (replyListener != null) {
+            replyListener.accept(reply);
+        }
         Optional<Boolean> schemeLight = TerminalReply.parseColorSchemeNotice(reply);
         if (schemeLight.isPresent()) {
             detectedThemeMode = schemeLight.get() ? ThemeMode.LIGHT : ThemeMode.DARK;

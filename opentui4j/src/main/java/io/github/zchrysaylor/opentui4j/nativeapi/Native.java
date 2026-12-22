@@ -10,6 +10,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SegmentAllocator;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /** Package-private FFM helpers shared by the native owners. */
 final class Native {
@@ -126,6 +127,21 @@ final class Native {
     /** As {@link #withBytes(Context, String, byte[], BytesCall)} with the UTF-8 bytes of {@code text}. */
     static void withText(Context context, String operation, String text, BytesCall call) {
         withBytes(context, operation, utf8(text), call);
+    }
+
+    /** {@code head} followed by every part. */
+    static byte[] concat(byte[] head, byte[]... parts) {
+        int length = head.length;
+        for (byte[] part : parts) {
+            length = Math.addExact(length, part.length);
+        }
+        byte[] out = Arrays.copyOf(head, length);
+        int offset = head.length;
+        for (byte[] part : parts) {
+            System.arraycopy(part, 0, out, offset, part.length);
+            offset += part.length;
+        }
+        return out;
     }
 
     /** The array behind a heap segment made by {@link MemorySegment#ofArray(byte[])}. */

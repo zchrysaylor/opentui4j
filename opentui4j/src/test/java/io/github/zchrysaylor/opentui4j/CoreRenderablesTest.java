@@ -16,37 +16,54 @@ import io.github.zchrysaylor.opentui4j.nativeapi.EditorPosition;
 import io.github.zchrysaylor.opentui4j.nativeapi.ImageFit;
 import io.github.zchrysaylor.opentui4j.nativeapi.ScrollState;
 import io.github.zchrysaylor.opentui4j.nativeapi.WrapMode;
+import io.github.zchrysaylor.opentui4j.app.AppOptions;
 import io.github.zchrysaylor.opentui4j.renderable.BoxRenderable;
+import io.github.zchrysaylor.opentui4j.renderable.BuiltinSyntaxHighlighter;
 import io.github.zchrysaylor.opentui4j.renderable.CodeRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.DiffRenderable;
+import io.github.zchrysaylor.opentui4j.renderable.DiffRenderable.DiffView;
 import io.github.zchrysaylor.opentui4j.renderable.EditBufferRenderable;
+import io.github.zchrysaylor.opentui4j.renderable.EmbeddedTerminalRenderable;
+import io.github.zchrysaylor.opentui4j.renderable.EmbeddedTerminalRenderable.DataSource;
 import io.github.zchrysaylor.opentui4j.renderable.ImageRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.InputRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.LineNumberRenderable;
+import io.github.zchrysaylor.opentui4j.renderable.LineNumberRenderable.LineSign;
 import io.github.zchrysaylor.opentui4j.renderable.MarkdownRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.Renderable;
 import io.github.zchrysaylor.opentui4j.renderable.ScrollBoxRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.SelectOption;
 import io.github.zchrysaylor.opentui4j.renderable.SelectRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.SliderRenderable;
+import io.github.zchrysaylor.opentui4j.renderable.SyntaxHighlighter.Highlight;
 import io.github.zchrysaylor.opentui4j.renderable.TabSelectRenderable;
-import io.github.zchrysaylor.opentui4j.renderable.TableRenderable;
-import io.github.zchrysaylor.opentui4j.renderable.TerminalRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.TextRenderable;
+import io.github.zchrysaylor.opentui4j.renderable.TextTableRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.TextareaRenderable;
 import io.github.zchrysaylor.opentui4j.style.Alignment;
 import io.github.zchrysaylor.opentui4j.style.Attributes;
 import io.github.zchrysaylor.opentui4j.style.Color;
+import io.github.zchrysaylor.opentui4j.style.StyledText;
 import io.github.zchrysaylor.opentui4j.testing.TestApp;
 import io.github.zchrysaylor.opentui4j.theme.Theme;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class CoreRenderablesTest {
 
+    /** The palette these tests check widget styling against: {@link AppOptions#themed()}'s. */
     private static final Theme THEME = Theme.dark();
+
+    /** A headless app with {@link AppOptions#themed()}: the dark theme, and Tab moving focus. */
+    private static TestApp themed(int width, int height) {
+        return TestApp.create(width, height, AppOptions.themed());
+    }
 
     private static String screenRow(TestApp t, int y) {
         return t.row(y).stripTrailing();
@@ -69,7 +86,7 @@ class CoreRenderablesTest {
     class Inputs {
         @Test
         void typesAndEditsWithReadlineKeys() {
-            try (TestApp t = TestApp.create(30, 3)) {
+            try (TestApp t = themed(30, 3)) {
                 InputRenderable input = focused(t, new InputRenderable(t.app()).width(30));
                 t.type("hello world");
                 assertEquals("hello world", input.value());
@@ -106,7 +123,7 @@ class CoreRenderablesTest {
 
         @Test
         void wordNavigationAndCursorColumn() {
-            try (TestApp t = TestApp.create(30, 1)) {
+            try (TestApp t = themed(30, 1)) {
                 InputRenderable input = focused(t, new InputRenderable(t.app()).width(30).value("one two three"));
                 assertEquals(13, input.cursorCol());
                 t.pressKey("alt+left");
@@ -124,7 +141,7 @@ class CoreRenderablesTest {
 
         @Test
         void undoRedo() {
-            try (TestApp t = TestApp.create(20, 1)) {
+            try (TestApp t = themed(20, 1)) {
                 InputRenderable input = focused(t, new InputRenderable(t.app()).width(20));
                 t.type("abc");
                 t.pressKey("ctrl+z");
@@ -139,10 +156,10 @@ class CoreRenderablesTest {
 
         @Test
         void maxLengthAndPasteStripLineBreaks() {
-            try (TestApp t = TestApp.create(20, 1)) {
+            try (TestApp t = themed(20, 1)) {
                 InputRenderable input = focused(t, new InputRenderable(t.app()).width(20).maxLength(8));
                 List<String> changes = new ArrayList<>();
-                input.onChange((cx, value) -> changes.add(value));
+                input.onInput((cx, value) -> changes.add(value));
                 t.paste("ab\r\ncd\nef\u001b[31mgh");
                 assertEquals("abcdefgh", input.value());
                 t.type("ij");
@@ -157,7 +174,7 @@ class CoreRenderablesTest {
 
         @Test
         void enterSubmitsAndDisabledIgnoresInput() {
-            try (TestApp t = TestApp.create(20, 1)) {
+            try (TestApp t = themed(20, 1)) {
                 InputRenderable input = focused(t, new InputRenderable(t.app()).width(20));
                 List<String> submitted = new ArrayList<>();
                 input.onSubmit((cx, value) -> submitted.add(value));
@@ -180,7 +197,7 @@ class CoreRenderablesTest {
 
         @Test
         void rendersTextPlaceholderAndCursor() {
-            try (TestApp t = TestApp.create(20, 2)) {
+            try (TestApp t = themed(20, 2)) {
                 InputRenderable input = mount(t, new InputRenderable(t.app()).width(20).placeholder("Your name"));
                 assertEquals("Your name", screenRow(t, 0));
                 Capture capture = t.render();
@@ -206,7 +223,7 @@ class CoreRenderablesTest {
 
         @Test
         void clickPositionsTheCursorAndFocuses() {
-            try (TestApp t = TestApp.create(20, 2)) {
+            try (TestApp t = themed(20, 2)) {
                 InputRenderable input = mount(t, new InputRenderable(t.app()).width(20).value("abcdef"));
                 t.render();
                 t.click(2, 0);
@@ -219,7 +236,7 @@ class CoreRenderablesTest {
 
         @Test
         void editBufferRenderableIsPublicAndNotifiesCursorChanges() {
-            try (TestApp t = TestApp.create(20, 4)) {
+            try (TestApp t = themed(20, 4)) {
                 InputRenderable input = focused(t, new InputRenderable(t.app()).width(20).value("abcd"));
                 assertTrue(input instanceof EditBufferRenderable<?>);
                 List<Integer> cols = new ArrayList<>();
@@ -243,7 +260,7 @@ class CoreRenderablesTest {
     class Textareas {
         @Test
         void typesLinesAndMovesBetweenThem() {
-            try (TestApp t = TestApp.create(20, 5)) {
+            try (TestApp t = themed(20, 5)) {
                 TextareaRenderable area = focused(t, new TextareaRenderable(t.app()).size(20, 5));
                 t.type("one\ntwo\nthree");
                 assertEquals("one\ntwo\nthree", area.text());
@@ -273,10 +290,10 @@ class CoreRenderablesTest {
 
         @Test
         void undoRedoPasteAndSelection() {
-            try (TestApp t = TestApp.create(20, 5)) {
+            try (TestApp t = themed(20, 5)) {
                 TextareaRenderable area = focused(t, new TextareaRenderable(t.app(), "start").size(20, 5));
                 List<String> changes = new ArrayList<>();
-                area.onChange((cx, text) -> changes.add(text));
+                area.onInput((cx, text) -> changes.add(text));
                 t.paste("\nalpha\nbeta");
                 assertEquals("start\nalpha\nbeta", area.text());
                 assertEquals(3, area.lineCount());
@@ -289,8 +306,8 @@ class CoreRenderablesTest {
                 assertEquals("ta", area.selectedText());
                 t.type("x");
                 assertEquals("start\nalpha\nbex", area.text());
-                t.pressKey("ctrl+a");
-                assertEquals("start\nalpha\nbex", area.selectedText());
+                t.pressKey("super+a");
+                assertEquals("start\nalpha\nbex", area.selectedText(), "super+a selects all, as in @opentui/core");
                 t.pressKey("backspace");
                 assertEquals("", area.text());
                 assertFalse(changes.isEmpty());
@@ -300,7 +317,7 @@ class CoreRenderablesTest {
 
         @Test
         void submitTabsReadOnlyAndWheel() {
-            try (TestApp t = TestApp.create(20, 3)) {
+            try (TestApp t = themed(20, 3)) {
                 TextareaRenderable area = focused(t, new TextareaRenderable(t.app()).size(20, 3));
                 List<String> submitted = new ArrayList<>();
                 area.onSubmit((cx, text) -> submitted.add(text));
@@ -330,7 +347,7 @@ class CoreRenderablesTest {
 
         @Test
         void pageKeysMoveByAView() {
-            try (TestApp t = TestApp.create(20, 4)) {
+            try (TestApp t = themed(20, 4)) {
                 StringBuilder text = new StringBuilder();
                 for (int i = 0; i < 20; i++) {
                     text.append("row ").append(i).append(i < 19 ? "\n" : "");
@@ -361,7 +378,7 @@ class CoreRenderablesTest {
     class Sliders {
         @Test
         void keyboardSteps() {
-            try (TestApp t = TestApp.create(11, 3)) {
+            try (TestApp t = themed(11, 3)) {
                 SliderRenderable slider = mount(t, new SliderRenderable(t.app()).width(11));
                 List<Double> changes = new ArrayList<>();
                 slider.onChange((cx, v) -> changes.add(v));
@@ -388,7 +405,7 @@ class CoreRenderablesTest {
 
         @Test
         void mouseClickAndDragCapture() {
-            try (TestApp t = TestApp.create(11, 3)) {
+            try (TestApp t = themed(11, 3)) {
                 SliderRenderable slider = mount(t, new SliderRenderable(t.app()).width(11));
                 List<Double> changes = new ArrayList<>();
                 slider.onChange((cx, v) -> changes.add(v));
@@ -412,7 +429,7 @@ class CoreRenderablesTest {
 
         @Test
         void verticalOrientationAndRendering() {
-            try (TestApp t = TestApp.create(4, 11)) {
+            try (TestApp t = themed(4, 11)) {
                 SliderRenderable slider = focused(t, new SliderRenderable(t.app())
                         .orientation(SliderRenderable.Orientation.VERTICAL).height(11)
                         .min(0).max(10).step(2).largeStep(5).viewportSize(2).value(0));
@@ -436,7 +453,7 @@ class CoreRenderablesTest {
 
         @Test
         void horizontalRenderingTracksTheValue() {
-            try (TestApp t = TestApp.create(10, 1)) {
+            try (TestApp t = themed(10, 1)) {
                 SliderRenderable slider = mount(t, new SliderRenderable(t.app()).width(10).viewportSize(10));
                 String atStart = t.row(0);
                 assertFalse(atStart.substring(0, 1).isBlank(), "[" + atStart + "]");
@@ -462,7 +479,7 @@ class CoreRenderablesTest {
 
         @Test
         void programScrolling() {
-            try (TestApp t = TestApp.create(20, 4)) {
+            try (TestApp t = themed(20, 4)) {
                 ScrollBoxRenderable box = lines(t, 10);
                 List<Double> reported = new ArrayList<>();
                 box.onScroll((cx, state) -> reported.add(state.offsetY()));
@@ -489,7 +506,7 @@ class CoreRenderablesTest {
 
         @Test
         void wheelAndKeys() {
-            try (TestApp t = TestApp.create(20, 4)) {
+            try (TestApp t = themed(20, 4)) {
                 ScrollBoxRenderable box = lines(t, 20);
                 t.render();
                 t.scroll(2, 1, 1);
@@ -517,7 +534,7 @@ class CoreRenderablesTest {
 
         @Test
         void stickyBottomFollowsNewContent() {
-            try (TestApp t = TestApp.create(20, 4)) {
+            try (TestApp t = themed(20, 4)) {
                 ScrollBoxRenderable box = mount(t, new ScrollBoxRenderable(t.app()).size(20, 4).stickyScroll(true)
                         .stickyStart("bottom"));
                 for (int i = 0; i < 6; i++) {
@@ -535,7 +552,7 @@ class CoreRenderablesTest {
 
         @Test
         void hiddenScrollBarAndViewport() {
-            try (TestApp t = TestApp.create(20, 4)) {
+            try (TestApp t = themed(20, 4)) {
                 ScrollBoxRenderable box = lines(t, 10).scrollBarVisible(false);
                 String screen = t.screenText();
                 assertEquals("line 0", screen.lines().findFirst().orElseThrow());
@@ -547,7 +564,7 @@ class CoreRenderablesTest {
 
         @Test
         void overlayScrollBarPreservesFullContentWidthAndScrollChildIntoView() {
-            try (TestApp t = TestApp.create(20, 4)) {
+            try (TestApp t = themed(20, 4)) {
                 ScrollBoxRenderable box = mount(t, new ScrollBoxRenderable(t.app()).size(20, 4));
                 List<BoxRenderable> items = new ArrayList<>();
                 for (int i = 0; i < 12; i++) {
@@ -588,19 +605,19 @@ class CoreRenderablesTest {
                     SelectOption.of("Banana", "A yellow fruit"),
                     SelectOption.of("Cherry", "A small fruit", 3),
                     SelectOption.of("Date", "A sweet fruit"),
-                    SelectOption.of("Elder", "A berry"))));
+                    SelectOption.of("Elder", "A berry")))).showScrollIndicator(true);
             return select;
         }
 
         @Test
         void keyboardNavigationAndWrapping() {
-            try (TestApp t = TestApp.create(20, 6)) {
+            try (TestApp t = themed(20, 6)) {
                 SelectRenderable select = select(t);
                 List<Integer> changes = new ArrayList<>();
                 List<String> chosen = new ArrayList<>();
                 t.render();
-                select.onChange((cx, index) -> changes.add(index));
-                select.onSelect((cx, option) -> chosen.add(option.name()));
+                select.onChange((cx, index, option) -> changes.add(index));
+                select.onSelect((cx, index, option) -> chosen.add(option.name()));
                 select.focus();
                 assertEquals(0, select.selectedIndex());
                 t.pressKey("down");
@@ -623,6 +640,8 @@ class CoreRenderablesTest {
                 t.pressKey("enter");
                 t.pressKey("pagedown");
                 t.pressKey("space");
+                assertEquals(List.of("Apple"), chosen, "space no longer chooses, as in @opentui/core");
+                t.pressKey("return");
                 assertEquals(List.of("Apple", "Date"), chosen);
                 assertEquals(List.of(1, 2, 1, 4, 0, 4, 0, 3), changes);
             }
@@ -630,7 +649,7 @@ class CoreRenderablesTest {
 
         @Test
         void rendersDescriptionsHighlightAndScrolls() {
-            try (TestApp t = TestApp.create(20, 6)) {
+            try (TestApp t = themed(20, 6)) {
                 SelectRenderable select = select(t);
                 Capture capture = t.render();
                 assertEquals(" ▶ Apple", capture.row(0).stripTrailing());
@@ -654,10 +673,10 @@ class CoreRenderablesTest {
 
         @Test
         void mouseClickAndWheel() {
-            try (TestApp t = TestApp.create(20, 6)) {
+            try (TestApp t = themed(20, 6)) {
                 SelectRenderable select = select(t);
                 List<String> chosen = new ArrayList<>();
-                select.onSelect((cx, option) -> chosen.add(option.name()));
+                select.onSelect((cx, index, option) -> chosen.add(option.name()));
                 t.render();
                 t.click(4, 3);
                 assertEquals(1, select.selectedIndex());
@@ -680,7 +699,7 @@ class CoreRenderablesTest {
     class Tabs {
         @Test
         void navigationClicksAndRendering() {
-            try (TestApp t = TestApp.create(30, 3)) {
+            try (TestApp t = themed(30, 3)) {
                 TabSelectRenderable tabs = mount(t, new TabSelectRenderable(t.app()).width(30).tabWidth(10)
                         .showDescription(true)
                         .options(List.of(
@@ -690,8 +709,8 @@ class CoreRenderablesTest {
                         SelectOption.of("Help", "Get help"))));
                 List<Integer> changes = new ArrayList<>();
                 List<String> chosen = new ArrayList<>();
-                tabs.onChange((cx, index) -> changes.add(index));
-                tabs.onSelect((cx, option) -> chosen.add(option.name()));
+                tabs.onChange((cx, index, option) -> changes.add(index));
+                tabs.onSelect((cx, index, option) -> chosen.add(option.name()));
                 Capture capture = t.render();
                 assertEquals(" Home      Files     Settings›", capture.row(0).stripTrailing());
                 assertEquals("▬▬▬▬▬▬▬▬▬▬", capture.row(1).stripTrailing());
@@ -728,82 +747,57 @@ class CoreRenderablesTest {
         }
     }
 
-    // ---- Table ------------------------------------------------------------------------------------------------------
+    // ---- TextTable --------------------------------------------------------------------------------------------------
 
     @Nested
-    class Tables {
-        private List<List<String>> people(int count) {
-            List<List<String>> rows = new ArrayList<>();
-            for (int i = 0; i < count; i++) {
-                rows.add(List.of("user" + i, Integer.toString(20 + i), i % 2 == 0 ? "admin" : "dev"));
-            }
-            return rows;
+    class TextTables {
+        private TextTableRenderable people(TestApp t) {
+            return mount(t, new TextTableRenderable(t.app(), List.of(
+                    List.of(StyledText.of(StyledText.bold("Name")), StyledText.of(StyledText.bold("Age"))),
+                    List.of(StyledText.of("ada"), StyledText.of(StyledText.fg(THEME.success(), "36"))),
+                    List.of(StyledText.of("bob"), StyledText.of("7"))))
+                    .columnWidthMode(TextTableRenderable.ColumnWidthMode.CONTENT)
+                    .columnAlignments(List.of(Alignment.LEFT, Alignment.RIGHT)));
         }
 
         @Test
-        void columnsHeaderAndRows() {
-            try (TestApp t = TestApp.create(30, 5)) {
-                TableRenderable table = mount(t, new TableRenderable(t.app()).size(30, 5).columns(List.of(
-                        new TableRenderable.Column("Name", new TableRenderable.Fixed(8), Alignment.LEFT),
-                        new TableRenderable.Column("Age", new TableRenderable.Auto(), Alignment.RIGHT),
-                        new TableRenderable.Column("Role", new TableRenderable.Flex(1), Alignment.LEFT)))
-                        .rows(people(3)));
-                assertEquals(8, table.columnWidths(30)[0]);
-                assertEquals(3, table.columnWidths(30)[1]);
-                assertEquals(17, table.columnWidths(30)[2]);
+        void styledCellsInAGrid() {
+            try (TestApp t = themed(30, 8)) {
+                TextTableRenderable table = people(t);
+                assertEquals(3, table.rowCount());
+                assertEquals(2, table.columnCount());
                 Capture capture = t.render();
-                assertEquals("Name     Age Role", capture.row(0).stripTrailing());
-                assertEquals("user0     20 admin", capture.row(1).stripTrailing());
-                assertEquals("user2     22 admin", capture.row(3).stripTrailing());
-                assertTrue(capture.cell(0, 0).attributes().contains(Attributes.BOLD));
-                assertEquals(THEME.surface(), capture.cell(25, 0).bg());
-                table.showHeader(false).striped(true);
-                capture = t.render();
-                assertEquals("user0     20 admin", capture.row(0).stripTrailing());
-                assertEquals(THEME.surface(), capture.cell(25, 1).bg(), "striped odd row");
+                assertEquals("┌────┬───┐", screenRow(t, 0));
+                assertEquals("│Name│Age│", screenRow(t, 1));
+                assertEquals("├────┼───┤", screenRow(t, 2));
+                assertEquals("│ada │ 36│", screenRow(t, 3));
+                assertEquals("│bob │  7│", screenRow(t, 5));
+                assertEquals("└────┴───┘", screenRow(t, 6));
+                assertTrue(capture.cell(1, 1).attributes().contains(Attributes.BOLD), "bold header span");
+                assertFalse(capture.cell(1, 3).attributes().contains(Attributes.BOLD));
+                assertEquals(THEME.success(), capture.cell(7, 3).fg(), "the cell's own span color");
+                assertEquals(THEME.border(), capture.cell(0, 0).fg(), "borders take the theme's border color");
+                table.cell(2, 0, "eve");
+                assertEquals("eve", table.cellText(2, 0));
+                assertEquals("│eve │  7│", screenRow(t, 5));
             }
         }
 
         @Test
-        void selectionKeysScrollingAndMouse() {
-            try (TestApp t = TestApp.create(30, 4)) {
-                TableRenderable table = mount(t, new TableRenderable(t.app()).size(30, 4)
-                        .columns("Name", "Age", "Role").rows(people(10)));
-                List<Integer> changes = new ArrayList<>();
-                List<Integer> chosen = new ArrayList<>();
-                table.onChange((cx, row) -> changes.add(row));
-                table.onSelect((cx, row) -> chosen.add(row));
+        void bordersCanBeHiddenAndRowsMayBeRagged() {
+            try (TestApp t = themed(30, 6)) {
+                TextTableRenderable table = mount(t, new TextTableRenderable(t.app())
+                        .columnWidthMode(TextTableRenderable.ColumnWidthMode.CONTENT)
+                        .rows(List.of(List.of("k", "v"), Arrays.asList("only", null), List.of("x"))));
+                assertEquals(3, table.rowCount());
+                assertEquals(2, table.columnCount());
+                assertEquals("", table.cellText(1, 1));
                 t.render();
-                assertEquals(-1, table.selectedRow());
-                table.focus();
-                t.pressKey("down");
-                assertEquals(0, table.selectedRow());
-                t.pressKey("j");
-                t.pressKey("down");
-                t.pressKey("down");
-                assertEquals(3, table.selectedRow());
-                Capture capture = t.render();
-                assertEquals(1, table.scrollOffset(), "scrolled to keep the selection in view");
-                assertTrue(capture.row(3).startsWith("user3"), capture.toString());
-                assertEquals(THEME.highlight(), capture.cell(1, 3).bg());
-                t.pressKey("end");
-                assertEquals(9, table.selectedRow());
-                t.pressKey("pageup");
-                assertEquals(6, table.selectedRow());
-                t.pressKey("home");
-                assertEquals(0, table.selectedRow());
-                t.pressKey("enter");
-                assertEquals(List.of(0), chosen);
+                assertTrue(screenRow(t, 0).startsWith("┌────┬"), screenRow(t, 0));
+                table.border(false);
                 t.render();
-                t.click(3, 2);
-                assertEquals(1, table.selectedRow());
-                assertEquals(List.of(0, 1), chosen);
-                t.scroll(3, 2, 1);
-                assertEquals(3, table.scrollOffset());
-                t.scroll(3, 2, 5);
-                assertEquals(7, table.scrollOffset());
-                assertTrue(t.row(1).startsWith("user7"));
-                assertEquals(List.of(0, 1, 2, 3, 9, 6, 0, 1), changes);
+                assertTrue(screenRow(t, 0).startsWith("k"), screenRow(t, 0));
+                assertTrue(screenRow(t, 1).startsWith("only"), screenRow(t, 1));
             }
         }
     }
@@ -818,39 +812,37 @@ class CoreRenderablesTest {
                     return "items".length() + 42;
                 }""";
 
-        @Test
-        void tokenizesJava() {
-            List<CodeRenderable.Token> tokens = CodeRenderable.tokenize(JAVA, "java");
-            List<String> kinds = tokens.stream().map(CodeRenderable.Token::kind).toList();
-            assertEquals("annotation", kinds.getFirst());
-            assertTrue(kinds.contains("keyword"));
-            assertTrue(kinds.contains("comment"));
-            assertTrue(kinds.contains("string"));
-            assertTrue(kinds.contains("number"));
-            CodeRenderable.Token string = tokens.stream().filter(token -> token.kind().equals("string")).findFirst()
-                    .orElseThrow();
-            assertEquals("\"items\"", JAVA.substring(string.start(), string.end()));
-            assertTrue(CodeRenderable.supports("json") && CodeRenderable.supports("sh")
-                    && CodeRenderable.supports("yaml") && CodeRenderable.supports("xml"));
-            assertFalse(CodeRenderable.supports("cobol"));
-            List<String> json = CodeRenderable.tokenize("{\"a\": [1, true, \"x\"]}", "json").stream()
-                    .map(CodeRenderable.Token::kind).toList();
-            assertTrue(json.containsAll(List.of("property", "number", "constant", "string")), json.toString());
-            List<String> bash = CodeRenderable.tokenize("# hi\nif [ $X ]; then echo \"y\"; fi", "bash").stream()
-                    .map(CodeRenderable.Token::kind).toList();
-            assertTrue(bash.containsAll(List.of("comment", "keyword", "variable", "string")), bash.toString());
-            List<String> yaml = CodeRenderable.tokenize("name: demo # c\ncount: 3\non: true", "yaml").stream()
-                    .map(CodeRenderable.Token::kind).toList();
-            assertTrue(yaml.containsAll(List.of("property", "comment", "number", "constant")), yaml.toString());
-            List<String> xml = CodeRenderable.tokenize("<a href=\"x\"><!-- c --></a>", "xml").stream()
-                    .map(CodeRenderable.Token::kind).toList();
-            assertTrue(xml.containsAll(List.of("tag", "attribute", "string", "comment")), xml.toString());
+        private static Set<String> groups(String source, String language) {
+            return BuiltinSyntaxHighlighter.shared().highlightSync(source, language).stream().map(Highlight::group)
+                    .collect(Collectors.toSet());
         }
 
         @Test
-        void rendersHighlightedJavaWithLineNumbers() {
-            try (TestApp t = TestApp.create(50, 4)) {
-                CodeRenderable code = mount(t, new CodeRenderable(t.app(), JAVA, "java").size(50, 4));
+        void builtinHighlighterTokenizesJava() {
+            List<Highlight> highlights = BuiltinSyntaxHighlighter.shared().highlightSync(JAVA, "java");
+            Set<String> kinds = highlights.stream().map(Highlight::group).collect(Collectors.toSet());
+            assertTrue(kinds.containsAll(List.of("annotation", "keyword", "comment", "string", "number")),
+                    kinds.toString());
+            Highlight string = highlights.stream().filter(h -> h.group().equals("string")).findFirst().orElseThrow();
+            assertEquals("\"items\"", JAVA.substring(string.start(), string.end()));
+            assertTrue(BuiltinSyntaxHighlighter.supports("json") && BuiltinSyntaxHighlighter.supports("sh")
+                    && BuiltinSyntaxHighlighter.supports("yaml") && BuiltinSyntaxHighlighter.supports("xml"));
+            assertFalse(BuiltinSyntaxHighlighter.supports("cobol"));
+            assertTrue(groups("{\"a\": [1, true, \"x\"]}", "json")
+                    .containsAll(List.of("property", "number", "constant", "string")));
+            assertTrue(groups("# hi\nif [ $X ]; then echo \"y\"; fi", "bash")
+                    .containsAll(List.of("comment", "keyword", "variable", "string")));
+            assertTrue(groups("key: true # note\ncount: 3\n", "yaml")
+                    .containsAll(List.of("property", "constant", "comment", "number")));
+            assertTrue(groups("<tag attr=\"v\">text</tag>", "xml")
+                    .containsAll(List.of("tag", "attribute", "string")));
+        }
+
+        @Test
+        void rendersHighlightedJavaInsideALineNumberWrapper() {
+            try (TestApp t = themed(50, 4)) {
+                CodeRenderable code = new CodeRenderable(t.app(), JAVA, "java");
+                LineNumberRenderable lines = mount(t, new LineNumberRenderable(t.app(), code).size(50, 4));
                 Capture capture = t.render();
                 assertEquals(" 1 @Override", capture.row(0).stripTrailing());
                 assertEquals(" 2 public int size() { // count", capture.row(1).stripTrailing());
@@ -858,60 +850,67 @@ class CoreRenderablesTest {
                 assertEquals(THEME.muted(), capture.cell(1, 0).fg(), "gutter color");
                 assertEquals(code.tokenStyle("annotation").fg(), capture.cell(3, 0).fg());
                 assertEquals(code.tokenStyle("keyword").fg(), capture.cell(3, 1).fg());
-                assertTrue(capture.cell(3, 1).attributes().contains(Attributes.BOLD));
+                assertTrue(capture.cell(3, 1).attributes().contains(Attributes.BOLD), "keyword is bold");
                 assertEquals(code.tokenStyle("comment").fg(), capture.cell(25, 1).fg());
                 assertEquals(code.tokenStyle("string").fg(), capture.cell(14, 2).fg());
                 assertEquals(code.tokenStyle("number").fg(), capture.cell(33, 2).fg());
                 assertTrue(code.syntaxStyle().resolve("keyword") > 0);
-                code.showLineNumbers(false);
+                assertEquals(code, lines.target());
+                lines.showLineNumbers(false);
                 assertEquals("@Override", screenRow(t, 0));
             }
         }
 
         @Test
-        void scrollsWithTheGutter() {
-            try (TestApp t = TestApp.create(20, 3)) {
-                StringBuilder text = new StringBuilder();
+        void theGutterFollowsTheCodesScrolling() {
+            try (TestApp t = themed(20, 3)) {
+                List<String> source = new ArrayList<>();
                 for (int i = 1; i <= 12; i++) {
-                    text.append("int x").append(i).append(";\n");
+                    source.add("int x" + i + ";");
                 }
-                CodeRenderable code = mount(t, new CodeRenderable(t.app(), text.toString(), "java").size(20, 3));
+                CodeRenderable code = new CodeRenderable(t.app(), String.join("\n", source), "java").focusable(true);
+                mount(t, new LineNumberRenderable(t.app(), code).size(20, 3));
                 assertEquals(12, code.lineCount());
                 t.render();
                 code.focus();
                 t.pressKey("down");
                 assertEquals("  2 int x2;", screenRow(t, 0));
                 t.pressKey("end");
-                assertEquals(9, code.scrollOffset());
+                assertEquals(9, code.scrollY());
                 assertEquals(" 12 int x12;", screenRow(t, 2));
-                t.scroll(3, 1, -1);
-                assertEquals(6, code.scrollOffset());
-                assertEquals("  7 int x7;", screenRow(t, 0));
+                t.scroll(5, 1, -1);
+                assertTrue(code.scrollY() < 9, "wheel scroll moves back up");
             }
         }
 
         @Test
-        void lineNumberGutterSignsAndTints() {
-            try (TestApp t = TestApp.create(12, 4)) {
+        void lineNumberSignsAndTints() {
+            try (TestApp t = themed(16, 4)) {
                 Color tint = Color.hex(0x332222);
-                LineNumberRenderable gutter = mount(t, new LineNumberRenderable(t.app()).lineCount(12).height(4)
-                        .setSign(1, new LineNumberRenderable.LineSign("+", THEME.success()))
-                        .setSign(2, new LineNumberRenderable.LineSign("!", THEME.error()))
-                        .lineColor(2, tint).activeLine(0));
-                assertEquals(6, gutter.gutterWidth());
+                StringBuilder lines = new StringBuilder();
+                for (int i = 1; i <= 12; i++) {
+                    if (i > 1) lines.append('\n');
+                    lines.append((char) ('a' + i - 1));
+                }
+                CodeRenderable code = new CodeRenderable(t.app(), lines.toString(), "");
+                LineNumberRenderable gutter = mount(t, new LineNumberRenderable(t.app(), code).height(4)
+                        .setLineSign(1, LineSign.before("+", THEME.success()))
+                        .setLineSign(2, LineSign.before("!", THEME.error()))
+                        .setLineColor(2, tint));
                 Capture capture = t.render();
-                assertEquals("    1", capture.row(0).stripTrailing());
-                assertEquals(" +  2", capture.row(1).stripTrailing());
-                assertEquals("+", capture.cell(1, 1).symbol());
-                assertEquals(THEME.success(), capture.cell(1, 1).fg());
-                assertEquals(THEME.error(), capture.cell(1, 2).fg());
-                assertEquals(tint, capture.cell(4, 2).bg());
-                assertEquals(THEME.foreground(), capture.cell(4, 0).fg(), "active line");
-                assertEquals(THEME.muted(), capture.cell(4, 1).fg());
-                gutter.scrollOffset(8);
-                capture = t.render();
-                assertEquals("   12", capture.row(3).stripTrailing());
-                gutter.clearSigns();
+                assertEquals(5, gutter.gutterWidth(), "a one-cell sign column, then two-digit numbers");
+                assertEquals("   1 a", capture.row(0).stripTrailing());
+                assertEquals("+  2 b", capture.row(1).stripTrailing());
+                assertEquals("!  3 c", capture.row(2).stripTrailing());
+                assertEquals("+", capture.cell(0, 1).symbol());
+                assertEquals(THEME.success(), capture.cell(0, 1).fg());
+                assertEquals(THEME.error(), capture.cell(0, 2).fg());
+                assertEquals(tint, capture.cell(0, 2).bg(), "the gutter takes the line color");
+                assertEquals(tint.darken(0.2f), capture.cell(5, 2).bg(), "and the content a darker one");
+                assertEquals(THEME.muted(), capture.cell(3, 0).fg());
+                code.scrollY(8);
+                assertEquals("  12 l", screenRow(t, 3), "multi-digit line numbers stay right-aligned");
+                gutter.clearAllLineSigns();
                 assertEquals(4, gutter.gutterWidth());
             }
         }
@@ -967,74 +966,58 @@ class CoreRenderablesTest {
 
         @Test
         void rendersUnifiedAndSplit() {
-            try (TestApp t = TestApp.create(40, 8)) {
+            try (TestApp t = themed(40, 8)) {
                 DiffRenderable diff = mount(t, new DiffRenderable(t.app()).size(40, 8).compare(BEFORE, AFTER));
                 assertEquals(2, diff.added());
                 assertEquals(1, diff.removed());
                 Capture capture = t.render();
-                assertEquals("@@ -1,4 +1,5 @@", capture.row(0).stripTrailing());
-                assertEquals("1 1   alpha", capture.row(1).stripTrailing());
-                assertEquals("2   - beta", capture.row(2).stripTrailing());
-                assertEquals("  2 + BETA", capture.row(3).stripTrailing());
-                assertEquals("  5 + epsilon", capture.row(6).stripTrailing());
-                assertEquals(THEME.error(), capture.cell(4, 2).fg());
-                assertEquals(THEME.success(), capture.cell(4, 3).fg());
-                assertNotEquals(capture.cell(20, 1).bg(), capture.cell(20, 3).bg(), "added rows are tinted");
+                assertEquals(" 1   alpha", capture.row(0).stripTrailing());
+                assertEquals(" 2 - beta", capture.row(1).stripTrailing());
+                assertEquals(" 2 + BETA", capture.row(2).stripTrailing());
+                assertEquals(" 5 + epsilon", capture.row(5).stripTrailing());
+                assertEquals(Color.hex(0xef4444), capture.cell(3, 1).fg(), "removed sign color");
+                assertEquals(Color.hex(0x22c55e), capture.cell(3, 2).fg(), "added sign color");
+                assertEquals(Color.hex(0x1a4d1a), capture.cell(20, 2).bg(), "added rows are tinted");
 
-                diff.view(DiffRenderable.DiffView.SPLIT);
-                assertEquals(6, diff.rowCount());
+                diff.view(DiffView.SPLIT);
                 capture = t.render();
-                String changed = capture.row(2);
-                assertTrue(changed.startsWith("2 - beta"), changed);
-                assertTrue(changed.contains("│2 + BETA"), changed);
-                String added = capture.row(5);
-                assertTrue(added.contains("│5 + epsilon"), added);
-                assertTrue(added.substring(0, 19).isBlank(), added);
+                String changed = capture.row(1);
+                assertTrue(changed.startsWith(" 2 - beta"), changed);
+                assertTrue(changed.indexOf("2 + BETA", 20) >= 0, changed);
+                String addedOnly = capture.row(4);
+                assertTrue(addedOnly.substring(0, 20).isBlank(), "left side is blank for added-only row: " + addedOnly);
+                assertTrue(addedOnly.indexOf("5 + epsilon", 20) >= 0, addedOnly);
+                assertEquals(diff, diff.rightSide().parent());
             }
         }
 
         @Test
-        void customColorsHunkToggleAndWrapMode() {
-            try (TestApp t = TestApp.create(20, 10)) {
+        void customColorsAndWrapMode() {
+            try (TestApp t = themed(24, 10)) {
                 Color lineNum = Color.rgb(120, 140, 255);
                 Color addFg = Color.rgb(40, 220, 80);
                 Color remFg = Color.rgb(240, 60, 60);
                 Color addBg = Color.rgb(10, 60, 20);
                 Color remBg = Color.rgb(70, 15, 15);
-                Color hunkFg = Color.rgb(200, 180, 50);
-                Color hunkBg = Color.rgb(30, 30, 50);
-                DiffRenderable diff = mount(t, new DiffRenderable(t.app()).size(20, 10)
-                        .lineNumberColor(lineNum)
-                        .colors(addFg, remFg, addBg, remBg)
-                        .hunkColors(hunkFg, hunkBg)
-                        .showHunkHeaders(false)
-                        .compare("short\n", "one two three four five\n"));
-                assertFalse(diff.isShowHunkHeaders());
-                assertEquals(2, diff.rowCount(), "hunk header excluded from rowCount");
+                DiffRenderable diff = mount(t, new DiffRenderable(t.app()).size(24, 10)
+                        .lineNumberFg(lineNum)
+                        .addedSignColor(addFg).removedSignColor(remFg)
+                        .addedBg(addBg).removedBg(remBg)
+                        .compare("short\n", "one two three four five six\n"));
                 Capture capture = t.render();
-                assertEquals(lineNum, capture.cell(0, 0).fg(), "custom line number color");
-                assertEquals(remBg, capture.cell(10, 0).bg(), "custom removed bg");
-                assertEquals(remFg, capture.cell(6, 0).fg(), "custom removed fg");
-                assertEquals(addBg, capture.cell(10, 1).bg(), "custom added bg");
-                assertEquals(addFg, capture.cell(6, 1).fg(), "custom added fg");
-                assertFalse(capture.text().contains("@@"));
-
-                diff.showHunkHeaders(true);
-                assertEquals(3, diff.rowCount());
-                Capture withHunk = t.render();
-                assertTrue(withHunk.row(0).startsWith("@@"));
-                assertEquals(hunkFg, withHunk.cell(0, 0).fg());
-                assertFalse(withHunk.cell(0, 0).attributes().contains(Attributes.DIM),
-                        "custom hunkColors should not force DIM");
-                diff.showHunkHeaders(false);
+                assertEquals(" 1 - short", capture.row(0).stripTrailing());
+                assertEquals(lineNum.rgbValue(), capture.cell(1, 0).fg().rgbValue(), "custom line number color");
+                assertEquals(remFg.rgbValue(), capture.cell(3, 0).fg().rgbValue(), "custom removed sign");
+                assertEquals(addFg.rgbValue(), capture.cell(3, 1).fg().rgbValue(), "custom added sign");
+                assertEquals(remBg.rgbValue(), capture.cell(20, 0).bg().rgbValue(), "custom removed bg");
+                assertEquals(addBg.rgbValue(), capture.cell(20, 1).bg().rgbValue(), "custom added bg");
+                assertEquals(2, t.screenText().lines().filter(line -> !line.isBlank()).count());
 
                 diff.wrapMode(WrapMode.WORD);
-                // Width 20, gutter 4 ("1 1 "), sign 2 ("+ "), text room = 14:
-                // "one two three" (13), "four five" (9) -> 1 removed + 2 added = 3 rows.
-                assertEquals(3, diff.rowCount(20));
                 Capture wrapped = t.render();
-                assertTrue(wrapped.text().contains("five"), wrapped.text());
-                assertEquals(addBg, wrapped.cell(0, 2).bg(), "wrapped continuation preserves line bg");
+                assertTrue(wrapped.text().contains("six"), wrapped.text());
+                assertEquals(3, wrapped.text().lines().filter(line -> !line.isBlank()).count(), wrapped.text());
+                assertEquals(addBg.rgbValue(), wrapped.cell(20, 2).bg().rgbValue(), "wrapped continuation keeps added bg");
             }
         }
 
@@ -1061,7 +1044,7 @@ class CoreRenderablesTest {
 
         @Test
         void scrolls() {
-            try (TestApp t = TestApp.create(30, 3)) {
+            try (TestApp t = themed(30, 3)) {
                 StringBuilder before = new StringBuilder();
                 StringBuilder after = new StringBuilder();
                 for (int i = 0; i < 10; i++) {
@@ -1071,15 +1054,19 @@ class CoreRenderablesTest {
                 DiffRenderable diff = mount(t,
                         new DiffRenderable(t.app()).size(30, 3).compare(before.toString(), after.toString()));
                 t.render();
-                diff.focus();
+                CodeRenderable code = diff.leftCode().focusable(true);
+                code.focus();
                 t.pressKey("end");
-                assertEquals(diff.rowCount() - 3, diff.scrollOffset());
+                assertEquals(code.maxScrollY(), code.scrollY());
+                assertTrue(t.row(2).contains("new 9"), t.row(2));
                 t.pressKey("home");
-                assertEquals(0, diff.scrollOffset());
-                t.pressKey("j");
+                assertEquals(0, code.scrollY());
                 assertTrue(t.row(0).contains("old 0"), t.row(0));
+                t.pressKey("j");
+                assertEquals(1, code.scrollY());
             }
         }
+
     }
 
     // ---- Markdown ---------------------------------------------------------------------------------------------------
@@ -1112,7 +1099,7 @@ class CoreRenderablesTest {
 
         @Test
         void rendersBlocks() {
-            try (TestApp t = TestApp.create(40, 30)) {
+            try (TestApp t = themed(40, 30)) {
                 MarkdownRenderable markdown = mount(t, new MarkdownRenderable(t.app(), DOC).width(40));
                 Capture capture = t.render();
                 String screen = capture.text();
@@ -1125,8 +1112,8 @@ class CoreRenderablesTest {
                 assertFalse(capture.cell(0, 2).attributes().contains(Attributes.BOLD));
                 assertTrue(capture.cell(14, 2).attributes().contains(Attributes.ITALIC), "italic span");
                 assertEquals(THEME.warning(), capture.cell(31, 2).fg(), "inline code");
-                assertEquals("• first", rows.get(4));
-                assertEquals("• second", rows.get(5));
+                assertEquals("- first", rows.get(4), screen);
+                assertEquals("- second", rows.get(5));
                 assertEquals("1. one", rows.get(7));
                 assertEquals("2. two", rows.get(8));
                 assertTrue(rows.get(10).endsWith("quoted"), rows.get(10));
@@ -1134,15 +1121,17 @@ class CoreRenderablesTest {
                 assertEquals(new CodeRenderable(t.app()).tokenStyle("keyword").fg(), capture.cell(1, 12).fg(),
                         "code blocks are highlighted by their fence language");
                 assertEquals("─".repeat(40), rows.get(14));
-                assertEquals("Name Qty", rows.get(16));
-                assertEquals("pear   3", rows.get(17));
+                assertTrue(rows.get(16).startsWith("┌"), "tables render as bordered TextTables");
+                assertTrue(rows.get(17).startsWith("│Name") && rows.get(17).endsWith("Qty│"), rows.get(17));
+                assertTrue(rows.get(19).startsWith("│pear") && rows.get(19).endsWith("  3│"),
+                        "right-aligned column: " + rows.get(19));
                 assertTrue(markdown.blocks().size() > 10);
             }
         }
 
         @Test
         void streamsAppendedChunks() {
-            try (TestApp t = TestApp.create(30, 8)) {
+            try (TestApp t = themed(30, 8)) {
                 MarkdownRenderable markdown = mount(t, new MarkdownRenderable(t.app()).width(30));
                 markdown.append("## Stream");
                 markdown.append("ing\n\nfirst para");
@@ -1151,7 +1140,7 @@ class CoreRenderablesTest {
                 List<String> rows = t.screenText().lines().map(String::stripTrailing).toList();
                 assertEquals("Streaming", rows.get(0));
                 assertEquals("first paragraph", rows.get(2));
-                assertEquals("• item", rows.get(4));
+                assertEquals("- item", rows.get(4));
                 markdown.content("Plain **only**");
                 rows = t.screenText().lines().map(String::stripTrailing).toList();
                 assertEquals("Plain only", rows.getFirst());
@@ -1166,7 +1155,7 @@ class CoreRenderablesTest {
     class Images {
         @Test
         void showsRgbaPixels() {
-            try (TestApp t = TestApp.create(4, 2)) {
+            try (TestApp t = themed(4, 2)) {
                 byte[] pixels = new byte[4 * 4 * 4];
                 for (int i = 0; i < 16; i++) {
                     pixels[i * 4] = (byte) 255;
@@ -1186,14 +1175,21 @@ class CoreRenderablesTest {
         }
     }
 
-    // ---- TerminalRenderable -----------------------------------------------------------------------------------------
+    // ---- EmbeddedTerminalRenderable ---------------------------------------------------------------------------------
 
     @Nested
     class Terminals {
         @Test
         void rendersAnsiOutput() {
-            try (TestApp t = TestApp.create(20, 3)) {
-                TerminalRenderable terminal = mount(t, new TerminalRenderable(t.app(), 20, 3).autoResize(false));
+            try (TestApp t = themed(20, 3)) {
+                EmbeddedTerminalRenderable terminal = mount(t,
+                        new EmbeddedTerminalRenderable(t.app(), 20, 3).autoResize(false));
+                List<String> replies = new ArrayList<>();
+                terminal.onData((bytes, source) -> {
+                    if (source == DataSource.RESPONSE) {
+                        replies.add(new String(bytes, StandardCharsets.UTF_8));
+                    }
+                });
                 terminal.write("plain \u001b[31mred\u001b[0m\r\n\u001b[1;32mbold green\u001b[0m");
                 Capture capture = t.render();
                 assertEquals("plain red", capture.row(0).stripTrailing());
@@ -1204,8 +1200,9 @@ class CoreRenderablesTest {
                 Color green = capture.cell(0, 1).fg();
                 assertTrue(green.g() > green.r(), green.toString());
                 assertEquals(10, terminal.cursor().x());
+                assertEquals("plain red\nbold green", terminal.screen().text());
                 terminal.write("\u001b[6n");
-                assertEquals("\u001b[2;11R", new String(terminal.drainResponses()));
+                assertEquals(List.of("\u001b[2;11R"), replies);
                 terminal.resizeTerminal(10, 2);
                 assertEquals(10, terminal.cols());
                 assertEquals(2, terminal.rows());
@@ -1216,8 +1213,8 @@ class CoreRenderablesTest {
 
         @Test
         void followsLayoutAndScrollsBack() {
-            try (TestApp t = TestApp.create(12, 3)) {
-                TerminalRenderable terminal = mount(t, new TerminalRenderable(t.app()).size(12, 3));
+            try (TestApp t = themed(12, 3)) {
+                EmbeddedTerminalRenderable terminal = mount(t, new EmbeddedTerminalRenderable(t.app()).size(12, 3));
                 t.render();
                 assertEquals(12, terminal.cols());
                 assertEquals(3, terminal.rows());
@@ -1229,6 +1226,8 @@ class CoreRenderablesTest {
                 assertEquals("row 3", screenRow(t, 1));
                 terminal.scrollDown(2);
                 assertEquals("row 5", screenRow(t, 1));
+                terminal.scrollUp(2).scrollToBottom();
+                assertEquals("row 5", screenRow(t, 1));
             }
         }
     }
@@ -1237,7 +1236,7 @@ class CoreRenderablesTest {
     class ParityAndBugFixes {
         @Test
         void verticalSliderClearsDefaultHeightToAuto() {
-            try (TestApp t = TestApp.create(10, 8)) {
+            try (TestApp t = themed(10, 8)) {
                 SliderRenderable slider = new SliderRenderable(t.app())
                         .orientation(SliderRenderable.Orientation.VERTICAL)
                         .grow(1);
@@ -1250,7 +1249,7 @@ class CoreRenderablesTest {
 
         @Test
         void editorBgPersistsAcrossFocusChangesAndCommitFiresOnBlur() {
-            try (TestApp t = TestApp.create(20, 3)) {
+            try (TestApp t = themed(20, 3)) {
                 Color customBg = Color.rgb(80, 10, 10);
                 List<String> commits = new ArrayList<>();
                 List<String> changes = new ArrayList<>();
@@ -1275,7 +1274,7 @@ class CoreRenderablesTest {
 
         @Test
         void scrollBoxAlignEndInsetHorizontalAnchorAndBarState() {
-            try (TestApp t = TestApp.create(20, 4)) {
+            try (TestApp t = themed(20, 4)) {
                 ScrollBoxRenderable box = mount(t, new ScrollBoxRenderable(t.app())
                         .size(20, 4)
                         .scrollX(true)
@@ -1314,8 +1313,8 @@ class CoreRenderablesTest {
         }
 
         @Test
-        void selectFastScrollTabSelectHeightTableNullCellsAndCodeWrap() {
-            try (TestApp t = TestApp.create(24, 6)) {
+        void selectFastScrollTabSelectHeightTextTableNullCellsAndCodeWrap() {
+            try (TestApp t = themed(24, 6)) {
                 SelectRenderable select = mount(t, new SelectRenderable(t.app())
                         .size(20, 5)
                         .fastScrollStep(3)
@@ -1325,7 +1324,7 @@ class CoreRenderablesTest {
                 assertEquals(3, select.selectedIndex());
             }
 
-            try (TestApp t = TestApp.create(24, 6)) {
+            try (TestApp t = themed(24, 6)) {
                 TabSelectRenderable tabs = mount(t, new TabSelectRenderable(t.app())
                         .width(24)
                         .height(4)
@@ -1336,31 +1335,21 @@ class CoreRenderablesTest {
                 assertEquals(4, tabs.height(), "explicit height is not overwritten by showDescription/showUnderline");
             }
 
-            try (TestApp t = TestApp.create(24, 4)) {
-                List<List<String>> rows = new ArrayList<>();
-                for (int i = 0; i < 8; i++) {
-                    List<String> row = new ArrayList<>();
-                    row.add("r" + i);
-                    row.add(i == 0 ? null : "v" + i);
-                    rows.add(row);
-                }
-                TableRenderable table = mount(t, new TableRenderable(t.app())
-                        .size(24, 4)
-                        .columns("K", "V")
-                        .rows(rows));
+            try (TestApp t = themed(24, 4)) {
+                TextTableRenderable table = mount(t, new TextTableRenderable(t.app())
+                        .rows(List.of(List.of("K", "V"), Arrays.asList("r0", null))));
                 t.render();
-                table.selectedRow(7);
-                assertTrue(table.scrollOffset() > 0, "selectedRow scrolls off-screen row into view");
+                assertEquals("", table.cellText(1, 1), "a null cell is empty");
             }
 
-            try (TestApp t = TestApp.create(20, 4)) {
+            try (TestApp t = themed(20, 4)) {
                 CodeRenderable code = mount(t, new CodeRenderable(t.app(),
                         "alpha beta gamma delta epsilon zeta eta theta iota kappa\nsecond line", "java")
                         .size(20, 2)
                         .wrapMode(WrapMode.WORD));
                 assertEquals("java", code.filetype());
                 t.render();
-                code.scrollTo(99);
+                code.scrollY(99);
                 assertTrue(code.scrollTop() >= 1, "wrapped code scrolls past logical line count");
                 assertThrows(UnsupportedOperationException.class, () -> code.add(new BoxRenderable(t.app())));
             }

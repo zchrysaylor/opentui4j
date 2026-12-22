@@ -19,6 +19,8 @@ import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtBufferOptions;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiSymbols;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SegmentAllocator;
+import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * An offscreen grid of cells owned by a Context. Draw into it once and show it in any number of frames with
@@ -218,6 +220,19 @@ public final class Buffer extends NativeResource {
         long mark = scratch.mark();
         try {
             return Capture.fromLease(context, ctx, lease(scratch));
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
+    /** Lends the cells to {@code action} for direct reads and writes. */
+    public void withCells(Consumer<MutableGrid> action) {
+        Objects.requireNonNull(action, "action");
+        MemorySegment ctx = ctx();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MutableGrid.lend(context, ctx, h(), MemorySegment.NULL, lease(scratch), action);
         } finally {
             scratch.reset(mark);
         }

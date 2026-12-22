@@ -18,7 +18,7 @@ import io.github.zchrysaylor.opentui4j.style.Style;
 import java.util.Objects;
 
 /**
- * Records drawing for one renderable during a frame.
+ * Records drawing for one paint phase of one renderable during a frame.
  *
  * <p>Coordinates are local cells: {@code (0, 0)} is the renderable's top-left corner. Drawing is clipped to the
  * renderable and its ancestors' clips. Only valid inside the paint callback it is passed to.
@@ -26,19 +26,38 @@ import java.util.Objects;
 public final class Painter {
     private final Recorder recorder;
     private final PaintSlot slot;
-    private final Hooks ownHooks;
+    private final RecordPhase phase;
     private final Context context;
     private final WidthMethod widthMethod;
     private boolean started;
     private int scissors;
+    private int opacities;
 
-    /** A painter for one slot of a frame's record request. */
+    /** A painter for the latest phase of {@code slot} that {@code ownHooks} registers. */
     public Painter(Recorder recorder, PaintSlot slot, Hooks ownHooks, Context context, WidthMethod widthMethod) {
+        this(recorder, slot, latestPhase(slot, ownHooks), context, widthMethod);
+    }
+
+    /** A painter for one phase of one slot of a frame's record request. */
+    public Painter(Recorder recorder, PaintSlot slot, RecordPhase phase, Context context, WidthMethod widthMethod) {
         this.recorder = Objects.requireNonNull(recorder, "recorder");
         this.slot = Objects.requireNonNull(slot, "slot");
-        this.ownHooks = Objects.requireNonNullElse(ownHooks, Hooks.NONE);
+        this.phase = Objects.requireNonNull(phase, "phase");
         this.context = context;
         this.widthMethod = Objects.requireNonNullElse(widthMethod, WidthMethod.UNICODE);
+    }
+
+    private static RecordPhase latestPhase(PaintSlot slot, Hooks ownHooks) {
+        int ownBits = ownHooks == null ? 0 : ownHooks.bits() & slot.hooks().bits();
+        Hooks hooks = ownBits == 0 ? slot.hooks() : new Hooks(ownBits);
+        return hooks.contains(Hooks.RENDER_AFTER)
+                ? RecordPhase.AFTER
+                : hooks.contains(Hooks.RENDER_SELF) ? RecordPhase.BODY : RecordPhase.BEFORE;
+    }
+
+    /** The paint phase this painter records. */
+    public RecordPhase phase() {
+        return phase;
     }
 
     /** The renderable's width in cells. */
@@ -73,6 +92,7 @@ public final class Painter {
 
     /** The display width of {@code text} in cells, as native drawing measures it. */
     public int textWidth(String text) {
+        Objects.requireNonNull(text, "text");
         if (context == null) {
             return text.codePointCount(0, text.length());
         }
@@ -90,12 +110,6 @@ public final class Painter {
 
     private Recorder start() {
         if (!started) {
-            // Native paint order: before the body, the body, then after. Use the latest phase the renderable registered.
-            int ownBits = ownHooks.bits() & slot.hooks().bits();
-            Hooks hooks = ownBits == 0 ? slot.hooks() : new Hooks(ownBits);
-            RecordPhase phase = hooks.contains(Hooks.RENDER_AFTER)
-                    ? RecordPhase.AFTER
-                    : hooks.contains(Hooks.RENDER_SELF) ? RecordPhase.BODY : RecordPhase.BEFORE;
             recorder.begin(slot.index(), phase);
             recorder.pushScissor(originX(), originY(), width(), height());
             started = true;
@@ -158,7 +172,7 @@ public final class Painter {
 
     /** Draws cells in rows of {@code width}, row-major, each a blended single-cell character. */
     public void drawCells(int x, int y, int width, int height, PaintCell[] cells) {
-        if (width <= 0 || height <= 0 || cells.length == 0) {
+        if (width <= 0 || height <= 0 || cells == null || cells.length == 0) {
             return;
         }
         start().drawCells(originX() + x, originY() + y, width, height, cells);
@@ -186,10 +200,25 @@ public final class Painter {
     /** Multiplies the opacity of later drawing until {@link #popOpacity()}. */
     public void pushOpacity(float opacity) {
         start().pushOpacity(opacity);
+        opacities++;
     }
 
     public void popOpacity() {
+        if (opacities == 0) {
+            throw new IllegalStateException("popOpacity without a matching pushOpacity");
+        }
+        opacities--;
         start().popOpacity();
+    }
+
+    /** Unwinds any scissors or opacities left open by an earlier callback in the same phase. */
+    void unwindStacks() {
+        while (scissors > 0) {
+            popScissor();
+        }
+        while (opacities > 0) {
+            popOpacity();
+        }
     }
 
     /** The recorder, for drawing this class does not wrap. Coordinates there are absolute screen cells. */

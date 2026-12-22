@@ -160,7 +160,7 @@ class AsciiFontRenderableTest {
             assertEquals(BLUE, capture.cell(7, 0).bg());
             assertEquals(BLUE, capture.cell(0, 2).bg());
 
-            renderable.backgroundColor(null);
+            renderable.backgroundColor((Color) null);
             assertEquals(Color.TRANSPARENT, renderable.backgroundColor());
             assertEquals(BLUE, test.render().cell(1, 1).bg());
 

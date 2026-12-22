@@ -9,7 +9,7 @@ import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 
 /**
- * Raw Java 27 FFM downcall bindings for all 293 C ABI functions in {@code opentui.h}.
+ * Raw Java 27 FFM downcall bindings for all 295 C ABI functions in {@code opentui.h}.
  */
 public final class OpenTuiSymbols {
     private static final Linker LINKER = Linker.nativeLinker();
@@ -49,6 +49,7 @@ public final class OpenTuiSymbols {
         static final MethodHandle ot_scene_flush = downcall("ot_scene_flush", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
         static final MethodHandle ot_scene_set_surface = downcall("ot_scene_set_surface", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         static final MethodHandle ot_scene_set_box_details = downcall("ot_scene_set_box_details", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+        static final MethodHandle ot_scene_set_box_sides = downcall("ot_scene_set_box_sides", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         static final MethodHandle ot_scene_set_viewport = downcall("ot_scene_set_viewport", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         static final MethodHandle ot_scene_set_focus = downcall("ot_scene_set_focus", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         static final MethodHandle ot_scene_get_layout = downcall("ot_scene_get_layout", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
@@ -140,6 +141,7 @@ public final class OpenTuiSymbols {
         static final MethodHandle ot_embedded_terminal_destroy = downcall("ot_embedded_terminal_destroy", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         static final MethodHandle ot_embedded_terminal_write = downcall("ot_embedded_terminal_write", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         static final MethodHandle ot_embedded_terminal_resize = downcall("ot_embedded_terminal_resize", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+        static final MethodHandle ot_embedded_terminal_set_default_colors = downcall("ot_embedded_terminal_set_default_colors", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         static final MethodHandle ot_embedded_terminal_command = downcall("ot_embedded_terminal_command", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         static final MethodHandle ot_embedded_terminal_set_selection = downcall("ot_embedded_terminal_set_selection", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         static final MethodHandle ot_embedded_terminal_get_selected_text = downcall("ot_embedded_terminal_get_selected_text", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
@@ -461,6 +463,10 @@ public final class OpenTuiSymbols {
         try { return (int) SceneHandles.ot_scene_set_box_details.invokeExact(a0, a1, a2, a3, a4, a5, a6); } catch (Throwable t) { throw rethrow(t); }
     }
 
+    public static int ot_scene_set_box_sides(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
+        try { return (int) SceneHandles.ot_scene_set_box_sides.invokeExact(a0, a1, a2); } catch (Throwable t) { throw rethrow(t); }
+    }
+
     public static int ot_scene_set_viewport(MemorySegment a0, MemorySegment a1, MemorySegment a2) {
         try { return (int) SceneHandles.ot_scene_set_viewport.invokeExact(a0, a1, a2); } catch (Throwable t) { throw rethrow(t); }
     }
@@ -623,6 +629,10 @@ public final class OpenTuiSymbols {
 
     public static int ot_embedded_terminal_resize(MemorySegment a0, MemorySegment a1, int a2, int a3) {
         try { return (int) EmbeddedHandles.ot_embedded_terminal_resize.invokeExact(a0, a1, a2, a3); } catch (Throwable t) { throw rethrow(t); }
+    }
+
+    public static int ot_embedded_terminal_set_default_colors(MemorySegment a0, MemorySegment a1, MemorySegment a2, int a3, int a4, int a5) {
+        try { return (int) EmbeddedHandles.ot_embedded_terminal_set_default_colors.invokeExact(a0, a1, a2, a3, a4, a5); } catch (Throwable t) { throw rethrow(t); }
     }
 
     public static int ot_embedded_terminal_command(MemorySegment a0, MemorySegment a1, int a2, int a3) {

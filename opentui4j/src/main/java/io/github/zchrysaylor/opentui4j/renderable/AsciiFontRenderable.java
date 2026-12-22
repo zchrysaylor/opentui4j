@@ -154,29 +154,29 @@ public class AsciiFontRenderable extends Renderable<AsciiFontRenderable> {
         return selectable;
     }
 
-    /** Sets selection highlight background color (defaults to the app theme when unset). */
+    /** Sets selection highlight background color (defaults to the app's selection colors when unset). */
     public AsciiFontRenderable selectionBg(Color color) {
         this.selectionBg = color;
         return rendered();
     }
 
-    /** The selection background set last, or {@code null} for the app theme's. */
+    /** The selection background set last, or {@code null} for the app's. */
     public Color selectionBg() {
         return selectionBg;
     }
 
-    /** Sets selection highlight foreground color (defaults to the app theme when unset). */
+    /** Sets selection highlight foreground color (defaults to the app's selection colors when unset). */
     public AsciiFontRenderable selectionFg(Color color) {
         this.selectionFg = color;
         return rendered();
     }
 
-    /** The selection foreground set last, or {@code null} for the app theme's. */
+    /** The selection foreground set last, or {@code null} for the app's. */
     public Color selectionFg() {
         return selectionFg;
     }
 
-    /** Sets both selection highlight colors (defaults to the app theme when {@code null}). */
+    /** Sets both selection highlight colors (defaults to the app's when {@code null}). */
     public AsciiFontRenderable selectionColors(SelectionColors colors) {
         this.selectionFg = colors == null ? null : colors.fg();
         this.selectionBg = colors == null ? null : colors.bg();
@@ -301,8 +301,8 @@ public class AsciiFontRenderable extends Renderable<AsciiFontRenderable> {
         }
         font.renderTo(painter, text, 0, 0, colors, Color.TRANSPARENT);
         if (hasSelection()) {
-            Color fg = selectionFg != null ? selectionFg : app().theme().selectionForeground();
-            Color bg = selectionBg != null ? selectionBg : app().theme().selection();
+            Color fg = selectionFg != null ? selectionFg : app().selectionFg();
+            Color bg = selectionBg != null ? selectionBg : app().selectionBg();
             int[] positions = font.characterPositions(text);
             int startX = positions[selStart];
             painter.fillRect(startX, 0, positions[selEnd] - startX, painter.height(), bg);

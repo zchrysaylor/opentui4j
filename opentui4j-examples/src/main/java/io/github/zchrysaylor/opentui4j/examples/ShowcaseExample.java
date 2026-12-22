@@ -1,5 +1,8 @@
 package io.github.zchrysaylor.opentui4j.examples;
 
+import static io.github.zchrysaylor.opentui4j.style.StyledText.bold;
+import static io.github.zchrysaylor.opentui4j.style.StyledText.fg;
+
 import io.github.zchrysaylor.opentui4j.app.App;
 import io.github.zchrysaylor.opentui4j.app.AppOptions;
 import io.github.zchrysaylor.opentui4j.layout.Align;
@@ -8,25 +11,29 @@ import io.github.zchrysaylor.opentui4j.renderable.CodeRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.DiffRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.InputRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.LineNumberRenderable;
+import io.github.zchrysaylor.opentui4j.renderable.LineNumberRenderable.LineSign;
 import io.github.zchrysaylor.opentui4j.renderable.MarkdownRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.ScrollBoxRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.SelectOption;
 import io.github.zchrysaylor.opentui4j.renderable.SelectRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.SliderRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.TabSelectRenderable;
-import io.github.zchrysaylor.opentui4j.renderable.TableRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.TextRenderable;
+import io.github.zchrysaylor.opentui4j.renderable.TextTableRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.TextareaRenderable;
 import io.github.zchrysaylor.opentui4j.style.Alignment;
 import io.github.zchrysaylor.opentui4j.style.BorderStyle;
+import io.github.zchrysaylor.opentui4j.style.Color;
 import io.github.zchrysaylor.opentui4j.style.Span;
+import io.github.zchrysaylor.opentui4j.style.StyledText;
 import io.github.zchrysaylor.opentui4j.theme.Theme;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A tour of the OpenTUI Core widgets: a form, a data table with a log, highlighted code beside a diff, and native
+ * A tour of the OpenTUI Core widgets: a form, a styled text table with a log, highlighted code beside a diff, and native
  * Markdown, one per tab.
  *
  * <p>Tab moves focus, Left/Right switch tabs (when the focused widget doesn't use them), and {@code q} quits.
@@ -88,14 +95,14 @@ public final class ShowcaseExample {
             | Renderable | Focusable | Notes            |
             |------------|-----------|------------------|
             | Input      | yes       | single line      |
-            | Table      | yes       | rows and columns |
+            | TextTable  | no        | rich styled grid |
             | Markdown   | no        | this very tab    |
             """;
 
     private ShowcaseExample() {}
 
     public static void main(String[] args) {
-        try (App app = App.create(AppOptions.defaults().withTitle("opentui4j · showcase"))) {
+        try (App app = App.create(AppOptions.themed().withTitle("opentui4j · showcase"))) {
             build(app);
             app.run();
         }
@@ -113,10 +120,10 @@ public final class ShowcaseExample {
                         Span.plain("  ·  OpenTUI Core showcase").fg(theme.accentForeground())));
 
         TabSelectRenderable tabs = new TabSelectRenderable(app).options(TABS.toArray(String[]::new)).tabWidth(16)
-                .wrapSelection(true);
+                .showDescription(false).wrapSelection(true);
 
         ScrollBoxRenderable log = logPane(app, theme);
-        List<BoxRenderable> panels = List.of(formPanel(app, theme, log), dataPanel(app, theme, log), codePanel(app),
+        List<BoxRenderable> panels = List.of(formPanel(app, theme, log), dataPanel(app, theme, log), codePanel(app, theme),
                 markdownPanel(app));
         BoxRenderable content = new BoxRenderable(app).column().grow(1).padding(0, 1);
         panels.forEach(content::add);
@@ -134,9 +141,9 @@ public final class ShowcaseExample {
                 panels.get(i).visible(i == tabs.selectedIndex());
             }
         };
-        tabs.onChange((cx, index) -> {
+        tabs.onChange((cx, index, option) -> {
             sync.run();
-            appendLog(app, log, theme, "Switched to tab " + TABS.get(index));
+            appendLog(app, log, theme, "Switched to tab " + option.name());
         });
         sync.run();
         tabs.focus();
@@ -177,14 +184,14 @@ public final class ShowcaseExample {
             summary.text("Summary: " + who + " · volume " + (int) volume.value() + " · priority " + level + " · "
                     + notes.text().length() + " chars of notes");
         };
-        name.onChange((cx, value) -> refresh.run());
+        name.onInput((cx, value) -> refresh.run());
         name.onSubmit((cx, value) -> appendLog(app, log, theme, "Submitted name " + value));
-        notes.onChange((cx, value) -> refresh.run());
+        notes.onInput((cx, value) -> refresh.run());
         volume.onChange((cx, value) -> {
             volumeLabel.text("Volume: " + value.intValue());
             refresh.run();
         });
-        priority.onChange((cx, index) -> refresh.run());
+        priority.onChange((cx, index, option) -> refresh.run());
         refresh.run();
 
         BoxRenderable left = new BoxRenderable(app).column().gap(0).children(
@@ -203,32 +210,40 @@ public final class ShowcaseExample {
     // ---- Data -------------------------------------------------------------------------------------------------------
 
     private static BoxRenderable dataPanel(App app, Theme theme, ScrollBoxRenderable log) {
-        TableRenderable table = new TableRenderable(app)
-                .columns(List.of(
-                        TableRenderable.Column.of("Renderable", new TableRenderable.Fixed(14)),
-                        TableRenderable.Column.of("Kind"),
-                        new TableRenderable.Column("Lines", new TableRenderable.Fixed(7), Alignment.RIGHT),
-                        TableRenderable.Column.of("Status")))
-                .rows(List.of(
-                        List.of("BoxRenderable", "container", "77", "stable"),
-                        List.of("TextRenderable", "content", "146", "stable"),
-                        List.of("Input", "editor", "219", "stable"),
-                        List.of("Textarea", "editor", "269", "stable"),
-                        List.of("Select", "list", "370", "stable"),
-                        List.of("TabSelect", "list", "328", "stable"),
-                        List.of("Table", "data", "416", "stable"),
-                        List.of("Code", "content", "419", "beta"),
-                        List.of("Diff", "content", "575", "beta"),
-                        List.of("Markdown", "content", "310", "beta")))
-                .striped(true)
-                .selectedRow(0);
-        table.onChange((cx, row) -> appendLog(app, log, theme, "Selected " + table.rows().get(row).getFirst()));
+        // Rich cells: every cell is StyledText, so the status column carries its own color.
+        List<List<StyledText>> rows = new ArrayList<>();
+        rows.add(List.of(header("Renderable"), header("Kind"), header("Lines"), header("Status")));
+        String[][] data = {
+            {"BoxRenderable", "container", "77", "stable"},
+            {"TextRenderable", "content", "146", "stable"},
+            {"Input", "editor", "219", "stable"},
+            {"Textarea", "editor", "269", "stable"},
+            {"Select", "list", "370", "stable"},
+            {"TabSelect", "list", "328", "stable"},
+            {"TextTable", "data", "1290", "stable"},
+            {"Code", "content", "1070", "beta"},
+            {"Diff", "content", "1040", "beta"},
+            {"Markdown", "content", "1210", "beta"},
+        };
+        for (String[] row : data) {
+            Color status = row[3].equals("stable") ? theme.success() : theme.warning();
+            rows.add(List.of(StyledText.of(row[0]), StyledText.of(fg(theme.muted(), row[1])), StyledText.of(row[2]),
+                    StyledText.of(fg(status, row[3]))));
+        }
+        TextTableRenderable table = new TextTableRenderable(app, rows)
+                .columnAlignments(List.of(Alignment.LEFT, Alignment.LEFT, Alignment.RIGHT, Alignment.LEFT))
+                .borderStyle(BorderStyle.ROUNDED).borderColor(theme.border()).cellPaddingX(1);
+        appendLog(app, log, theme, "Loaded " + (table.rowCount() - 1) + " renderables");
 
         BoxRenderable tableBox = new BoxRenderable(app).column().grow(2).border(BorderStyle.ROUNDED).title(" Renderables ")
-                .focusedBorderColor(theme.focus()).add(table.grow(1));
+                .add(table);
         BoxRenderable logBox = new BoxRenderable(app).column().grow(1).border(BorderStyle.ROUNDED).title(" Log ")
                 .focusedBorderColor(theme.focus()).add(log.grow(1));
         return new BoxRenderable(app).row().gap(1).grow(1).padding(1, 0).children(tableBox, logBox);
+    }
+
+    private static StyledText header(String text) {
+        return StyledText.of(bold(text));
     }
 
     private static ScrollBoxRenderable logPane(App app, Theme theme) {
@@ -246,12 +261,14 @@ public final class ShowcaseExample {
 
     // ---- Code & Diff ------------------------------------------------------------------------------------------------
 
-    private static BoxRenderable codePanel(App app) {
-        // The standalone LineNumberRenderable gutter replaces CodeRenderable's built-in one.
-        CodeRenderable code = new CodeRenderable(app, JAVA_SOURCE, "java").showLineNumbers(false).grow(1);
-        LineNumberRenderable gutter = new LineNumberRenderable(app).lineCount(code.lineCount()).activeLine(6);
+    private static BoxRenderable codePanel(App app, Theme theme) {
+        // LineNumberRenderable wraps its target, as in @opentui/core: the gutter follows the code's visual rows.
+        CodeRenderable code = new CodeRenderable(app, JAVA_SOURCE, "java");
+        LineNumberRenderable numbered = new LineNumberRenderable(app, code).grow(1)
+                .setLineSign(8, LineSign.before("▶", theme.accent()))
+                .highlightLines(8, 8, theme.surface());
         BoxRenderable codeBox = new BoxRenderable(app).row().grow(3).border(BorderStyle.ROUNDED).title(" Main.java ")
-                .children(gutter, code);
+                .add(numbered);
 
         DiffRenderable diff = new DiffRenderable(app).compare(DIFF_BEFORE, DIFF_AFTER).grow(1);
         BoxRenderable diffBox = new BoxRenderable(app).column().grow(2).border(BorderStyle.ROUNDED)

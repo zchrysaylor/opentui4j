@@ -273,8 +273,9 @@ class PerformanceOptimizationsTest {
             assertTrue(screen.contains("int a = 1;"), screen);
             assertTrue(screen.contains("int b = 2;"), screen);
             assertTrue(screen.contains("10. item 10"), screen);
-            assertTrue(screen.contains("A B"), screen);
-            assertTrue(screen.contains("1 2"), screen);
+            assertTrue(screen.lines().anyMatch(line -> line.contains("│A") && line.contains("│B")),
+                    "tables render as bordered TextTables: " + screen);
+            assertTrue(screen.lines().anyMatch(line -> line.contains("│1") && line.contains("│2")), screen);
 
             // Replacing with empty content clears everything cleanly.
             md.content("");
@@ -287,7 +288,7 @@ class PerformanceOptimizationsTest {
     void codeHighlightsUnicodeByteOffsetsAndRestylesInO1() {
         try (TestApp t = TestApp.create(60, 4)) {
             String src = "// 日本語 😀\npublic int count = 42;\n";
-            CodeRenderable code = new CodeRenderable(t.app(), src, "java").size(60, 4).showLineNumbers(false);
+            CodeRenderable code = new CodeRenderable(t.app(), src, "java").size(60, 4);
             t.root().add(code);
 
             Capture first = t.render();

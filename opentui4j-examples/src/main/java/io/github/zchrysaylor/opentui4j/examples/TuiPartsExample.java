@@ -44,7 +44,7 @@ public final class TuiPartsExample {
     private TuiPartsExample() {}
 
     public static void main(String[] args) {
-        try (App app = App.create(AppOptions.defaults().withTitle("opentui4j · tuiparts"))) {
+        try (App app = App.create(AppOptions.defaults().withTabFocus(true).withTitle("opentui4j · tuiparts"))) {
             build(app);
             app.run();
         }

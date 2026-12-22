@@ -455,7 +455,7 @@ public final class NumberField {
             super(app);
             this.store = Objects.requireNonNull(store, "store");
             super.value(store.state().draft());
-            onChange((cx, text) -> {
+            onInput((cx, text) -> {
                 if (!store.editInput(text)) {
                     super.value(store.state().draft());
                 }

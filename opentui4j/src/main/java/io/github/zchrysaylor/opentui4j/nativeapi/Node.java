@@ -4,6 +4,7 @@ import io.github.zchrysaylor.opentui4j.OpenTuiException;
 import io.github.zchrysaylor.opentui4j.layout.LayoutProperty;
 import io.github.zchrysaylor.opentui4j.layout.Length;
 import io.github.zchrysaylor.opentui4j.layout.Rect;
+import io.github.zchrysaylor.opentui4j.style.BorderStyle;
 import io.github.zchrysaylor.opentui4j.style.Color;
 import io.github.zchrysaylor.opentui4j.style.Span;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiCallbacks;
@@ -11,6 +12,7 @@ import io.github.zchrysaylor.opentui4j.sys.OpenTuiConstants;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtHandle;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneArrowOptions;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneBoxDetails;
+import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneBoxSides;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneEditorOptions;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneHooks;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneLayout;
@@ -26,6 +28,8 @@ import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneTextInfo;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneTextLine;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneTextOptions;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtSceneTextSelectionOptions;
+import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtVideoInfo;
+import io.github.zchrysaylor.opentui4j.sys.OpenTuiStructs.OtVideoState;
 import io.github.zchrysaylor.opentui4j.sys.OpenTuiSymbols;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -426,6 +430,38 @@ public final class Node extends NativeResource {
                     Native.bytes(scratch, title), title.length, Native.bytes(scratch, bottom), bottom.length));
         } finally {
             scratch.reset(mark);
+        }
+    }
+
+    /** Replaces a {@link NodeKind#BOX} node's per-side border overrides; {@link BoxSides#NONE} clears them. */
+    public void setBoxSides(BoxSides sides) {
+        Objects.requireNonNull(sides, "sides");
+        session.flushStaged();
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtSceneBoxSides.allocate(scratch);
+            boxSide(raw, 0, sides.leftStyle(), sides.leftColor());
+            boxSide(raw, 1, sides.bottomStyle(), sides.bottomColor());
+            boxSide(raw, 2, sides.rightStyle(), sides.rightColor());
+            boxSide(raw, 3, sides.topStyle(), sides.topColor());
+            OpenTuiException.check("ot_scene_set_box_sides", OpenTuiSymbols.ot_scene_set_box_sides(ctx, h, raw));
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
+    /** Writes the overrides of the side whose {@code OT_BORDER_*} bit is {@code 1 << side}. */
+    private static void boxSide(MemorySegment raw, int side, BorderStyle style, Color color) {
+        if (style != null) {
+            OtSceneBoxSides.styleSides(raw, OtSceneBoxSides.styleSides(raw) | 1 << side);
+            raw.set(Native.U32, OtSceneBoxSides.STYLES_OFFSET + 4L * side, style.raw());
+        }
+        if (color != null) {
+            OtSceneBoxSides.colorSides(raw, OtSceneBoxSides.colorSides(raw) | 1 << side);
+            Native.color(raw, OtSceneBoxSides.LEFT_COLOR_OFFSET + 8L * side, color);
         }
     }
 
@@ -940,10 +976,143 @@ public final class Node extends NativeResource {
 
     /** Shows an image in a {@link NodeKind#IMAGE} node, or clears it with {@code null}. */
     public void setImage(ImageResource image, ImageDrawOptions options) {
+        setImage(image, options, null);
+    }
+
+    /** As {@link #setImage(ImageResource, ImageDrawOptions)}, drawing through {@code buffer} unless it is null. */
+    public void setImage(ImageResource image, ImageDrawOptions options, Buffer buffer) {
         session.flushStaged();
         ImageDrawOptions resolved = Objects.requireNonNullElse(options, ImageDrawOptions.DEFAULT);
         OpenTuiException.check("ot_scene_set_image", OpenTuiSymbols.ot_scene_set_image(ctx(), h(), opt(image),
-                resolved.fit().raw(), resolved.protocol().raw(), MemorySegment.NULL));
+                resolved.fit().raw(), resolved.protocol().raw(), opt(buffer)));
+    }
+
+    /**
+     * Shows only a region of an {@link NodeKind#IMAGE} or {@link NodeKind#VIDEO} node's source, or all of it with
+     * {@code null}. The fit applies to the region. Native code shows the whole source for a region outside it; see
+     * {@link ImageCrop#checkBounds}. Changing the image or video keeps the crop.
+     */
+    public void setCrop(ImageCrop crop) {
+        session.flushStaged();
+        OpenTuiException.check("ot_scene_set_crop", crop == null
+                ? OpenTuiSymbols.ot_scene_set_crop(ctx(), h(), 0, 0, 0, 0)
+                : OpenTuiSymbols.ot_scene_set_crop(ctx(), h(), crop.left(), crop.top(), crop.width(), crop.height()));
+    }
+
+    // ---- video -------------------------------------------------------------------------------------------------------
+
+    /** Sets how a {@link NodeKind#VIDEO} node fits its frames, drawing through {@code buffer} unless it is null. */
+    public void setVideo(ImageFit fit, Buffer buffer) {
+        session.flushStaged();
+        OpenTuiException.check("ot_scene_set_video", OpenTuiSymbols.ot_scene_set_video(ctx(), h(),
+                Objects.requireNonNullElse(fit, ImageFit.FIT).raw(), opt(buffer)));
+    }
+
+    /**
+     * Opens a video file in a {@link NodeKind#VIDEO} node, paused, replacing its player. A {@code null} or empty path
+     * closes the player and returns {@code null}. On failure {@link #videoError()} has the detail.
+     *
+     * <p>Keep painting frames while the video plays: each paint shows the frame due then. The other video calls fail
+     * with {@code INVALID_PHASE} while no video is open.
+     *
+     * @param openAudio whether to play the file's audio; without it no audio device opens
+     */
+    public VideoInfo videoOpen(String path, boolean openAudio) {
+        session.flushStaged();
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        byte[] bytes = Native.utf8(path);
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtVideoInfo.allocate(scratch);
+            OpenTuiException.check("ot_video_open", OpenTuiSymbols.ot_video_open(ctx, h,
+                    bytes.length == 0 ? MemorySegment.NULL : Native.bytes(scratch, bytes), bytes.length,
+                    openAudio ? 0 : OpenTuiConstants.OT_VIDEO_OPEN_NO_AUDIO, raw));
+            if (bytes.length == 0) {
+                return null;
+            }
+            return new VideoInfo(OtVideoInfo.durationUs(raw), OtVideoInfo.width(raw), OtVideoInfo.height(raw),
+                    OtVideoInfo.fpsNum(raw), OtVideoInfo.fpsDen(raw), OtVideoInfo.hasAudio(raw) != 0);
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
+    /** Closes the video, if one is open. */
+    public void videoClose() {
+        videoOpen(null, true);
+    }
+
+    public void videoPlay() {
+        session.flushStaged();
+        OpenTuiException.check("ot_video_play", OpenTuiSymbols.ot_video_play(ctx(), h()));
+    }
+
+    public void videoPause() {
+        session.flushStaged();
+        OpenTuiException.check("ot_video_pause", OpenTuiSymbols.ot_video_pause(ctx(), h()));
+    }
+
+    /** Moves playback to a time in microseconds. */
+    public void videoSeek(long timeUs) {
+        session.flushStaged();
+        OpenTuiException.check("ot_video_seek", OpenTuiSymbols.ot_video_seek(ctx(), h(), timeUs));
+    }
+
+    public void videoSetLoop(boolean loop) {
+        session.flushStaged();
+        OpenTuiException.check("ot_video_set_loop", OpenTuiSymbols.ot_video_set_loop(ctx(), h(), Native.bool(loop)));
+    }
+
+    public void videoSetMuted(boolean muted) {
+        session.flushStaged();
+        OpenTuiException.check("ot_video_set_muted",
+                OpenTuiSymbols.ot_video_set_muted(ctx(), h(), Native.bool(muted)));
+    }
+
+    public void videoSetVolume(float volume) {
+        session.flushStaged();
+        OpenTuiException.check("ot_video_set_volume", OpenTuiSymbols.ot_video_set_volume(ctx(), h(), volume));
+    }
+
+    /** Shows frames earlier (positive) or later than the media clock, by at most 60 seconds. */
+    public void videoSetAvSyncOffset(long offsetUs) {
+        session.flushStaged();
+        OpenTuiException.check("ot_video_set_av_sync_offset",
+                OpenTuiSymbols.ot_video_set_av_sync_offset(ctx(), h(), offsetUs));
+    }
+
+    /** Caps the presented frame rate, from 1 to 120. The default is 30. */
+    public void videoSetMaxFps(int fps) {
+        session.flushStaged();
+        OpenTuiException.check("ot_video_set_max_fps", OpenTuiSymbols.ot_video_set_max_fps(ctx(), h(), fps));
+    }
+
+    /** Advances the media clock and reads the playback state. */
+    public VideoState videoState() {
+        session.flushStaged();
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        Scratch scratch = context.scratch();
+        long mark = scratch.mark();
+        try {
+            MemorySegment raw = OtVideoState.allocate(scratch);
+            OpenTuiException.check("ot_video_get_state", OpenTuiSymbols.ot_video_get_state(ctx, h, raw));
+            return new VideoState(OtVideoState.currentTimeUs(raw), OtVideoState.framePtsUs(raw),
+                    OtVideoState.flags(raw), OtVideoState.qualityTier(raw));
+        } finally {
+            scratch.reset(mark);
+        }
+    }
+
+    /** The detail of the last video failure; empty without one. */
+    public String videoError() {
+        session.flushStaged();
+        MemorySegment ctx = ctx();
+        MemorySegment h = h();
+        return Native.readString(context, "ot_video_get_error",
+                (bytes, capacity, length) -> OpenTuiSymbols.ot_video_get_error(ctx, h, bytes, capacity, length));
     }
 
     @Override

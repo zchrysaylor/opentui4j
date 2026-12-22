@@ -37,7 +37,6 @@ import io.github.zchrysaylor.opentui4j.nativeapi.MeasureCallback;
 import io.github.zchrysaylor.opentui4j.nativeapi.MouseTracking;
 import io.github.zchrysaylor.opentui4j.nativeapi.Observation;
 import io.github.zchrysaylor.opentui4j.post.ColorMatrix;
-import io.github.zchrysaylor.opentui4j.theme.ThemeMode;
 import io.github.zchrysaylor.opentui4j.renderable.BoxRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.CodeRenderable;
 import io.github.zchrysaylor.opentui4j.renderable.CustomRenderable;
@@ -259,9 +258,14 @@ class AppAndHostTest {
 
         AppOptions app = AppOptions.DEFAULT;
         assertEquals(60, app.maxFps());
-        assertTrue(app.exitOnCtrlC() && app.tabFocus() && app.focusOnClick() && app.copyOnSelect());
+        assertTrue(app.exitOnCtrlC() && app.focusOnClick() && app.copyOnSelect());
+        assertFalse(app.tabFocus(), "Core leaves Tab to the app");
+        assertEquals(Theme.core(), app.theme());
         assertEquals("x", app.withTitle("x").title());
-        assertFalse(app.withTabFocus(false).tabFocus());
+        assertTrue(app.withTabFocus(true).tabFocus());
+        AppOptions themed = AppOptions.themed();
+        assertTrue(themed.tabFocus());
+        assertEquals(Theme.dark(), themed.theme());
         assertThrows(IllegalArgumentException.class, () -> app.withMaxFps(0));
     }
 
@@ -364,7 +368,7 @@ class AppAndHostTest {
 
     @Test
     void tabAndShiftTabCycleFocus() {
-        try (TestApp test = TestApp.create(10, 5)) {
+        try (TestApp test = TestApp.create(10, 5, AppOptions.themed())) {
             App app = test.app();
             BoxRenderable a = focusBox(app, "a");
             BoxRenderable b = focusBox(app, "b");
@@ -484,7 +488,7 @@ class AppAndHostTest {
 
     @Test
     void prependListenersRunFirstAndCanSwallowKeys() {
-        try (TestApp test = TestApp.create(10, 3)) {
+        try (TestApp test = TestApp.create(10, 3, AppOptions.defaults().withTabFocus(true))) {
             App app = test.app();
             BoxRenderable a = focusBox(app, "a");
             BoxRenderable b = focusBox(app, "b");
@@ -991,8 +995,7 @@ class AppAndHostTest {
         }
 
         try (TestApp test = TestApp.create(24, 4)) {
-            CodeRenderable code = new CodeRenderable(test.app(), "int x = 42;", "java").width(24).height(3)
-                    .showLineNumbers(false);
+            CodeRenderable code = new CodeRenderable(test.app(), "int x = 42;", "java").width(24).height(3);
             test.root().add(code);
             test.mouseDown(0, 0);
             test.mouseDrag(2, 0);
