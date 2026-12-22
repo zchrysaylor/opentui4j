@@ -224,9 +224,10 @@ class SplitAndConcurrencyTest {
 
                 CompletableFuture<Integer> viaCx = new CompletableFuture<>();
                 app.proxy().post(cx -> cx.spawn(() -> 41 + 1, (inner, value) -> viaCx.complete(value)));
-                test.runPending();
-                await(() -> app.proxy().hasPending());
-                test.runPending();
+                await(() -> {
+                    test.runPending();
+                    return viaCx.isDone();
+                });
                 assertEquals(42, viaCx.get(5, TimeUnit.SECONDS));
             }
         }
