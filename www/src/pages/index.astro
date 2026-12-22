@@ -1,4 +1,5 @@
 ---
+import JavaEngraving from "../components/JavaEngraving.astro";
 import OpenTui4jLogo from "../components/OpenTui4jLogo.astro";
 import { CHAPTERS, chapterHref } from "../lib/chapters";
 import "../styles/fonts.css";
@@ -185,6 +186,7 @@ const FEATURES: readonly FeatureDemo[] = [
     </div>
 
     <div class="landing-page">
+      <JavaEngraving class="landing-engraving" />
       <main class="landing-reading">
         <header class="landing-header">
           <h1 class="landing-h1">
@@ -495,6 +497,16 @@ const FEATURES: readonly FeatureDemo[] = [
     z-index: 1;
     width: min(100%, var(--content-width));
     margin-inline: auto;
+  }
+
+  .landing-page :global(.landing-engraving) {
+    position: absolute;
+    z-index: -1;
+    /* Fixed offset, not 50%, so the mark stays put when a feature preview expands. */
+    top: 3rem;
+    left: 0;
+    width: 100%;
+    height: auto;
   }
 
   .landing-h1 {
@@ -853,6 +865,10 @@ const FEATURES: readonly FeatureDemo[] = [
     .landing-body {
       padding: 1.75rem var(--page-gutter) 2.5rem;
       font-size: 14.5px;
+    }
+
+    .landing-page :global(.landing-engraving) {
+      top: 5.5rem;
     }
 
     .landing-h1 :global(.landing-logo) {

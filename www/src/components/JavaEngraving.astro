@@ -1,0 +1,98 @@
+---
+/**
+ * Java cup mark pressed softly into the page's paper: a low-contrast tone with no edge lines.
+ * Each steam wisp is its own cropped layer, so swaying it only moves an already painted texture.
+ */
+interface Props {
+  class?: string;
+}
+
+const { class: className } = Astro.props;
+---
+
+<div class:list={["java-engraving", className]} aria-hidden="true">
+  <svg class="cup" viewBox="0 0 256 256">
+    <path d="M195.9 138.8q-5.4.9-7.7 2.8-1.6 1.7 1 1a17 17 0 0 1 17.1 3.5c5.8 5.5 5.8 15 .1 22.3l-1.2 1.5a63 63 0 0 1-18.7 15q-1 .6-2.6 1.4c-3.2 1.7-2 2.6 1.6 1.2l2.8-1c10-3.1 18.9-8 25-13.7 16.4-15.4 5-37.6-17.4-34M91.6 141l-3.3.5a90 90 0 0 0-27.8 8.5q-9.4 4.4-2.4 7.7a48 48 0 0 0 15.2 3.7c1 .2 4.6.6 12.2 1.3 4.3.4 27.7.5 35.4.2a248 248 0 0 0 47.8-6c.4 0 2.8-1 4.2-2l4.7-2.6c1-.5 1.9-1 1.9-1.2 0-.3-2.4-.2-4.2.2l-3 .5-10.6 1.5-9.4 1.1-5 .5-5.8.5-8.7.6c-36.4 2-59.6.5-59.6-4.1 0-2.2 7-5.7 16.7-8.5l6.8-2c-.1-.4-4.4-.6-5-.4m-6 29.9q-.6.1-1 .4l-2.3 1.1c-11.2 5.2-9.4 10.7 4.7 14.9a163 163 0 0 0 58 1.4A189 189 0 0 0 169 184q2.4-.6 2.3-1.3 0-.5-.6-.6a29 29 0 0 1-7-4.3c-1.6-1.2-1.7-1.2-4.7-.7a288 288 0 0 1-26.7 3.7c-3.4.4-23.5.4-27.2 0l-7.2-.7c-10.6-.9-14-2.9-12-6.8q.7-1.2 1-1.3l.3-.7q.4-.9-1.4-.3m5.8 28c-3 1-7 3.4-8 5-2.7 3.8 2 8.4 11.5 11.3a89.6 89.6 0 0 0 30.1 3.6 107 107 0 0 0 41.2-8c1.7 0 .8-1-2-2.2l-8.6-4.4c-1.7-1-1.3-1-8 .2a135 135 0 0 1-41 1.6q-17.7-1.5-14.2-6 1.4-1.8-1-1.1m-26.9 17.8c-5.4.6-12.9 2.6-17.8 4.9-13.3 6-15.7 11.3-6.8 14.6a47 47 0 0 0 9.9 2.2 331 331 0 0 0 23 3c1.4.2 7.6.8 14.6 1.3 38.6 2.7 79.8-.4 104.6-8l5.6-1.8c.5 0 6-2.6 8.1-3.9 4.1-2.4 5.4-5.5 3.1-7.9-1.4-1.5-2.5-2-2.3-1 .8 3.2-.1 4.8-4 7-5.5 3.2-22.1 6.3-43.6 8a540 540 0 0 1-69.8.8 119 119 0 0 1-11-1 88 88 0 0 1-25.6-5.8q-5.9-3.6 8.5-8.6 5.8-2 10.8-2.5 3.7-.4 1-1.1c-1.8-.4-5.3-.5-8.3-.2m154.9 17a38 38 0 0 1-11.2 6.2 125 125 0 0 1-19.3 5.5l-4.1.9-7.2 1.2a300 300 0 0 1-42 4.2c-5.8.2-26.2.2-32 0a421 421 0 0 1-28.4-2.4c-3.6-.8-6.3-.3-3.7.5l1.8.7 1.3.4 1.7.4c3.7 1.2 17.3 3.1 26 3.6 2.6.2 5.4.4 6.2.6 2 .3 40.2.5 41.3.1l4.5-.5c13.6-.8 21.8-1.8 32.2-3.7a132 132 0 0 0 18.5-5c1.7-.6 2.3-.9 4.7-2q7.8-3.7 10.6-9.2c1-2 .6-2.9-1-1.5" />
+  </svg>
+  <svg class="steam steam-tall" viewBox="84 0 100 156">
+    <path d="m153.9 2.3.5 3.2A41 41 0 0 1 144 38.8c-5.9 6.5-9 9.4-20.7 18.7l-12 9.9a50 50 0 0 0-15.8 20.3 34 34 0 0 0-.4 9.9c.6 2.5 1 3.9 1.6 5.3 1.7 4.2 3.5 7 7.3 12.3 4.7 6.5 22.5 24.6 23.3 23.7.1-.1-.7-2-1.5-3.3l-2-3.1-1.2-2-1.8-2.6-7.1-10.7a59 59 0 0 1-4.2-8.5 29 29 0 0 1-.6-16.9c.4-1.6 2.6-6 4.1-8.4A82 82 0 0 1 129 67a107 107 0 0 0 24.2-26.1 59 59 0 0 0 5.1-11.1q4.5-14.9-3-27.4c-.8-1.2-1.6-1.3-1.4 0z" />
+  </svg>
+  <svg class="steam steam-short" viewBox="84 0 100 156">
+    <path d="M178 54.3l-9.7 3.6a145 145 0 0 0-21.7 11.5c-16.9 11.6-22 26.2-14.5 41.5l1.4 2.8c2.9 4.4 3.4 5 6 8.3 4.7 5.9 6.3 13 4 17.3l-.9 2c-.6 1.3-1.7 3.3-2.1 3.6s-2 2.6-1.9 2.8q.3.3 1.6-.5l2.4-1.8 1.5-1.1c13.2-9.6 16.3-21.7 8.4-32.7-2-2.6-4.6-6.5-5.9-8.6C139 91.1 143 81.3 161 68a298 298 0 0 1 21-13.8q1.2-.9.2-1z" />
+  </svg>
+</div>
+
+<style>
+  .java-engraving {
+    aspect-ratio: 1;
+    pointer-events: none;
+    /* Translucent, not opaque, so contrast stays even as the wash behind it changes. */
+    fill: rgb(20 35 60 / .058);
+  }
+
+  :root[data-theme="night"] .java-engraving {
+    fill: rgb(0 0 0 / .14);
+  }
+
+  .java-engraving svg {
+    position: absolute;
+    overflow: visible;
+    /* Feathers the edge so the tone sinks into the grain. */
+    filter: blur(1.25px);
+  }
+
+  .cup {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* The steam viewBox (84 0 100 156) placed within the 256-unit mark. */
+  .steam {
+    top: 0;
+    left: calc(84% / 2.56);
+    width: calc(100% / 2.56);
+    height: calc(156% / 2.56);
+  }
+
+  /* Wisps pivot at their base, where they leave the cup. */
+  .steam-tall {
+    transform-origin: 43% 89%;
+  }
+
+  .steam-short {
+    transform-origin: 59% 95%;
+  }
+
+  /*
+   * Animate `transform` alone: it runs on the compositor with no per-frame style or paint work.
+   * The standalone `scale` property looks equivalent but drops these SVGs to the main thread.
+   */
+  @media (prefers-reduced-motion: no-preference) {
+    .steam {
+      will-change: transform;
+      animation: steam-waver 11s ease-in-out infinite;
+    }
+
+    .steam-short {
+      animation-duration: 8.5s;
+      animation-delay: -3s;
+    }
+  }
+
+  @keyframes steam-waver {
+    0%,
+    100% {
+      transform: skewX(-2.5deg) scale(0.97, 0.99);
+    }
+    28% {
+      transform: skewX(1.6deg) scale(1.05, 1.01);
+    }
+    52% {
+      transform: skewX(-1deg) scale(0.98, 1.015);
+    }
+    76% {
+      transform: skewX(2.5deg) scale(1.03, 0.99);
+    }
+  }
+</style>
