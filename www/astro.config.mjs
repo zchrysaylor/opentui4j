@@ -3,7 +3,7 @@ import mdx from "@astrojs/mdx";
 import sitemap from "@astrojs/sitemap";
 
 export default defineConfig({
-  site: "https://opentui4j.dev",
+  site: "https://opentui4j.com",
   output: "static",
   trailingSlash: "never",
   devToolbar: { enabled: false },

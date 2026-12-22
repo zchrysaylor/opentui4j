@@ -2,6 +2,13 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "opentui4j-docs",
   "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "opentui4j.com",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./dist",
     "html_handling": "drop-trailing-slash",
