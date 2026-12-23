@@ -239,7 +239,7 @@ const FEATURES: readonly FeatureDemo[] = [
             </p>
 
             <div class="divider-wrap">
-              <pre class="block-divider" data-block-divider="hopper" aria-hidden="true">▄▁▁▁▁▁▁▁▁▁▁▁</pre>
+              <div class="maven-divider" data-maven-divider aria-hidden="true"></div>
             </div>
 
             <nav class="primary-nav" aria-label="Primary">
@@ -288,80 +288,15 @@ const FEATURES: readonly FeatureDemo[] = [
     <script id="feature-demos" type="application/json" set:html={JSON.stringify(FEATURES)} />
 
     <script>
+      import { mountMavenDivider } from "../lib/maven-divider/mount";
       import { applyPaperTextures, initTheme } from "../lib/monograph-client";
 
       applyPaperTextures();
       initTheme();
 
-      // 110ms Unicode block hopper divider (adapted from opentui.com)
-      const divider = document.querySelector<HTMLPreElement>("[data-block-divider]");
-      if (divider) {
-        const range = Array.from({ length: 12 }, (_, idx) => idx);
-        const bounce = [...range, ...range.slice(1, -1).reverse()];
-        const draw = (pos: number, ch: string): string =>
-          range.map((col) => (col === pos ? ch : "▁")).join("");
-        const frames: string[] = [];
-        for (let i = 0; i < bounce.length; i++) {
-          const cur = bounce[i] ?? 0;
-          const next = bounce[(i + 1) % bounce.length] ?? 0;
-          frames.push(draw(cur, "▄"), draw(cur, "▄"), draw(cur, "▀"), draw(next, "▀"));
-        }
-
-        const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-        let tick = 0;
-        let remaining = 0;
-        let active = false;
-        let timer = 0;
-
-        const stop = (): void => {
-          if (timer) {
-            window.clearInterval(timer);
-            timer = 0;
-          }
-        };
-
-        const step = (): void => {
-          if (!active) {
-            stop();
-            return;
-          }
-          const idx = tick % frames.length;
-          if (remaining <= 0 && idx === 0) {
-            active = false;
-            divider.textContent = frames[0] ?? "";
-            stop();
-            return;
-          }
-          divider.textContent = frames[idx] ?? "";
-          tick++;
-          remaining--;
-        };
-
-        const run = (durationMs: number): void => {
-          if (reduced.matches || active) return;
-          tick = 0;
-          remaining = Math.max(frames.length, Math.round(durationMs / 110));
-          active = true;
-          if (!timer) timer = window.setInterval(step, 110);
-        };
-
-        divider.textContent = frames[0] ?? "";
-        divider.addEventListener("pointerenter", () => run(0));
-        divider.addEventListener("click", () => run(0));
-        run(3600);
-
-        reduced.addEventListener("change", (event) => {
-          if (event.matches) {
-            active = false;
-            stop();
-            divider.textContent = frames[0] ?? "";
-          }
-        });
-        document.addEventListener("visibilitychange", () => {
-          if (document.hidden) stop();
-          else if (active && !timer) timer = window.setInterval(step, 110);
-        });
-      }
+      // One hop, by way of Maven (block hopper adapted from opentui.com)
+      const divider = document.querySelector<HTMLElement>("[data-maven-divider]");
+      if (divider) mountMavenDivider(divider);
 
       // 75ms stepped expanding feature stage with j/k/Arrow/Escape keyboard navigation
       interface FeaturePayload {
@@ -717,19 +652,10 @@ const FEATURES: readonly FeatureDemo[] = [
     margin-block-start: 1.5rem;
   }
 
-  .block-divider {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ink);
-    font: inherit;
-    line-height: 1.5;
-    white-space: pre;
-    overflow: hidden;
+  .maven-divider {
+    height: 6rem;
     cursor: pointer;
     user-select: none;
-    width: fit-content;
   }
 
   .primary-nav {

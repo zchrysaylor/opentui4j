@@ -1,0 +1,44 @@
+:root {
+  --dv-green: #3f6b35;
+  --dv-blue: #2f5d8c;
+  --dv-crema: #a8774a;
+}
+
+:root[data-theme="night"] {
+  --dv-green: #8fbf7a;
+  --dv-blue: #7fa9d6;
+  --dv-crema: #c99a6a;
+}
+
+/* Seven small terminal lines. Undoes the page's code-block chrome; no ligatures, so XML stays literal. */
+.maven-divider .dv-term {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: hidden;
+  font: 400 clamp(0.5rem, 2.05vw, 0.6875rem) / 1.25 var(--mono);
+  font-variant-ligatures: none;
+  color: var(--ink);
+  white-space: pre;
+}
+
+.dv-err {
+  color: var(--accent);
+}
+
+.dv-str {
+  color: var(--dv-green);
+}
+
+.dv-dim {
+  color: var(--faint);
+}
+
+.dv-warn {
+  color: var(--dv-crema);
+}
+
+.dv-info {
+  color: var(--dv-blue);
+}
