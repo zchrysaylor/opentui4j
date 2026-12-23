@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "opentui4j-docs",
+  "main": "./src/worker.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "routes": [
@@ -11,7 +12,12 @@
   ],
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "html_handling": "drop-trailing-slash",
-    "not_found_handling": "404-page"
+    // Keep asset-first routing (no run_worker_first) so 200/301 responses stay
+    // on the free static-asset path, while all 404 misses (including browser
+    // navigations) fall through to src/worker.ts and never inherit immutable
+    // Cache-Control headers from public/_headers.
+    "not_found_handling": "none"
   }
 }
