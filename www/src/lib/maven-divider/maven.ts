@@ -112,34 +112,45 @@ function script(): Entry[] {
   return entries;
 }
 
-/** HTML frames shown one per tick; the last is the finished build. */
-export function maven(): { readonly tickMs: number; readonly frames: readonly string[] } {
-  const frames: string[] = [];
+/** HTML frames shown one per tick. */
+export interface MavenRun {
+  readonly tickMs: number;
+  /** Ends on the finished build. */
+  readonly build: readonly string[];
+  /** Someone types `/clear`; ends on an empty screen. */
+  readonly clear: readonly string[];
+}
+
+/** One build that hops the block between two columns, and the tidying up afterwards. */
+export function maven(from: number, to: number): MavenRun {
+  let frames: string[] = [];
+  const before = track(from);
+  const after = track(to);
   const hold = (frame: string, count: number): void => {
     for (let i = 0; i < count; i++) frames.push(frame);
   };
 
-  hold(screen([]), 3);
+  hold(screen([], before), 3);
   for (let n = 12; n < POM.length; n += 12) {
     const lines = xml(POM.slice(0, n));
     lines.push(`${lines.pop() ?? ""}█`);
-    frames.push(screen(lines));
+    frames.push(screen(lines, before));
   }
-  hold(screen(xml(POM)), 14);
+  hold(screen(xml(POM), before), 14);
 
   const history = xml(POM);
   for (const { html, hold: ticks, progress } of script()) {
     history.push(html);
     for (let i = 0; i < ticks; i++)
-      frames.push(screen(progress ? [...history.slice(-5), progress(i / ticks)] : history.slice(-6)));
+      frames.push(screen(progress ? [...history.slice(-5), progress(i / ticks)] : history.slice(-6), before));
   }
 
   // The payoff: one hop.
   const running = history.slice(-6);
-  hold(screen(running), 8);
-  hold(screen(running, track(0, "▀")), 3);
-  hold(screen(running, track(1, "▀")), 3);
-  hold(screen(running, track(1)), 12);
+  hold(screen(running, before), 8);
+  hold(screen(running, track(from, "▀")), 3);
+  hold(screen(running, track(to, "▀")), 3);
+  hold(screen(running, after), 12);
 
   const summary = (module: string, time: string): string =>
     info(`${module} ${dim(".".repeat(34 - module.length))} ${str("SUCCESS")} [${time.padStart(9)}]`);
@@ -158,7 +169,16 @@ export function maven(): { readonly tickMs: number; readonly frames: readonly st
   ];
   report.forEach((line, i) => {
     running.push(line);
-    hold(screen(running.slice(-6), track(1)), i === 6 ? 14 : 1);
+    hold(screen(running.slice(-6), after), i === 6 ? 14 : 1);
   });
-  return { tickMs: 50, frames };
+  const build = frames;
+
+  frames = [];
+  const command = "/clear";
+  const prompt = (typed: string): string => screen([...running.slice(-5), `$ ${typed}█`], after);
+  hold(prompt(""), 10);
+  for (let n = 1; n <= command.length; n++) hold(prompt(command.slice(0, n)), 2);
+  hold(prompt(command), 6);
+  hold(screen([], after), 1);
+  return { tickMs: 50, build, clear: frames };
 }

@@ -1,36 +1,54 @@
 import "./maven-divider.css";
-import { maven } from "./maven";
+import { maven, type MavenRun } from "./maven";
+import { TRACK } from "./terminal";
 
-/** How long the finished build stays up before the next one starts. */
-const REST_MS = 10_000;
+/** How long the finished build stays up before it is cleared. */
+const LINGER_MS = 5_000;
 
-/** Loops the Maven build in `element`; pointer or click skips the rest. Reduced motion shows only the result. */
+/**
+ * Runs one Maven build on load and one per click on the track, clearing the screen after each.
+ * Each build moves the block a column, turning back at the ends.
+ */
 export function mountMavenDivider(element: HTMLElement): void {
-  const { frames, tickMs } = maven();
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  // The target is separate from the output, which is replaced on every tick.
+  const output = document.createElement("div");
+  const hit = document.createElement("div");
+  hit.className = "dv-hit";
+  element.replaceChildren(output, hit);
+
+  let column = 0;
+  let direction = 1;
+  let current: MavenRun = { tickMs: 0, build: [], clear: [] };
+  let frames: readonly string[] = [];
   let next = 0;
   let timer = 0;
 
   const schedule = (): void => {
     window.clearTimeout(timer);
-    if (!document.hidden && !reduced.matches) timer = window.setTimeout(show, next === 0 ? REST_MS : tickMs);
+    if (next >= frames.length || document.hidden) return;
+    timer = window.setTimeout(show, next === current.build.length ? LINGER_MS : current.tickMs);
   };
   const show = (): void => {
-    element.innerHTML = frames[next] ?? "";
-    next = (next + 1) % frames.length;
+    // Reduced motion goes straight to the finished build, then straight to the empty screen.
+    if (reduced.matches) next = (next < current.build.length ? current.build.length : frames.length) - 1;
+    output.innerHTML = frames[next] ?? "";
+    next++;
     schedule();
   };
-  const start = (): void => {
-    next = reduced.matches ? frames.length - 1 : 0;
+  const run = (): void => {
+    const from = column;
+    if (from + direction < 0 || from + direction >= TRACK) direction = -direction;
+    column = from + direction;
+    current = maven(from, column);
+    frames = [...current.build, ...current.clear];
+    next = 0;
     show();
   };
-  const replay = (): void => {
-    if (next === 0 && !reduced.matches) show();
-  };
 
-  element.addEventListener("pointerenter", replay);
-  element.addEventListener("click", replay);
+  hit.addEventListener("click", () => {
+    if (next >= current.build.length) run();
+  });
   document.addEventListener("visibilitychange", schedule);
-  reduced.addEventListener("change", start);
-  start();
+  run();
 }
