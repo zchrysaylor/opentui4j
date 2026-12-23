@@ -169,14 +169,27 @@ function applyTheme(theme: Theme): void {
   }
 }
 
-function toggleTheme(): void {
+function swapTheme(): void {
+  const root = document.documentElement;
   const theme = currentTheme() === "night" ? "light" : "night";
+  root.toggleAttribute("data-theme-swap", true);
   applyTheme(theme);
+  void root.offsetHeight; // Commit the new colors while transitions are off.
+  root.toggleAttribute("data-theme-swap", false);
   try {
     localStorage.setItem(THEME_KEY, JSON.stringify(theme));
   } catch {
     // Storage is blocked; the choice lasts for this page only.
   }
+}
+
+/** Crossfade the whole page as one image; without view transitions, switch instantly. */
+function toggleTheme(): void {
+  if (!document.startViewTransition) {
+    swapTheme();
+    return;
+  }
+  document.startViewTransition(swapTheme);
 }
 
 export function initTheme(): void {

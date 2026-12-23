@@ -1,5 +1,9 @@
 /* Monograph design system, ported from docs/opentui4j.html. */
 @view-transition{navigation:auto}
+/* The overlay would otherwise swallow clicks, such as a quick second theme toggle. */
+::view-transition{pointer-events:none}
+/* A theme swap crossfades the page as one image, so nothing may fade by itself underneath. */
+:root[data-theme-swap],:root[data-theme-swap] *,:root[data-theme-swap] ::before,:root[data-theme-swap] ::after{transition:none!important}
 :root{
  --ground:#d8dde3;
  --panel:#c6cdd5;
@@ -37,14 +41,13 @@
 }
 *{box-sizing:border-box}
 ::selection{background:var(--accent);color:var(--ground)}
-html{background-color:var(--ground);transition:background-color .3s ease}
+html{background-color:var(--ground)}
 body{
  margin:0;
  background-color:var(--ground);
  color:var(--copy);
  font:400 14.5px/1.75 var(--body);
  font-variant-numeric:tabular-nums lining-nums;
- transition:background-color .3s ease,color .3s ease;
 }
 button,select,input{font:inherit;color:inherit;max-width:100%;accent-color:var(--accent)}
 button,select{cursor:pointer;border:none;background:none;padding:0;text-align:left;touch-action:manipulation}
@@ -60,7 +63,6 @@ img,canvas{display:block;max-width:100%}
  position:fixed;inset:0;z-index:50;pointer-events:none;
  background:var(--grain) 0 0 / 256px 256px;
  mix-blend-mode:multiply;opacity:.15;
- transition:opacity .3s ease;
 }
 :root[data-theme=night] .page-grain{mix-blend-mode:screen;opacity:.09}
 .shell{max-width:1280px;width:calc(100% - 48px);margin:0 auto}
@@ -144,14 +146,12 @@ img,canvas{display:block;max-width:100%}
 }
 .scroll-wash svg{
  position:absolute;inset:0;width:100%;height:100%;display:block;
- transition:opacity .6s ease;
 }
 .wash-night{opacity:0}
 :root[data-theme=night] .wash-day{opacity:0}
 :root[data-theme=night] .wash-night{opacity:1}
 .wash-tint{
  position:absolute;inset:0;background:var(--ground);opacity:.68;
- transition:background-color .6s ease;
 }
 .wash-fade{
  position:absolute;inset:0;
@@ -579,7 +579,7 @@ h1:focus{outline:none}
 }
 @media(prefers-reduced-motion:reduce){
  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
- html,body,.page-grain,.scroll-wash svg,.wash-tint,.track i,.toc a,.srcbtn,.deck button,select,.action,.foot a,#theme,#themeSmall,.brand,.roving-item,.mini-home,.navsmall button{transition:none}
+ .track i,.toc a,.srcbtn,.deck button,select,.action,.foot a,#theme,#themeSmall,.brand,.roving-item,.mini-home,.navsmall button{transition:none}
  .stage svg .ot-draw,.stage svg .ot-head-in,.stage svg .ot-curve,.stage svg .ot-box-in{animation:none!important;stroke-dashoffset:0!important;opacity:1!important;transform:none!important}
  .stage svg .ot-wake,.stage svg .ot-nib,.stage svg .ot-dot-ring{display:none!important}
 }
