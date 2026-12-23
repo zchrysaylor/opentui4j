@@ -498,11 +498,12 @@ public final class Host implements AutoCloseable {
         if (closed) {
             throw new IllegalStateException("host is closed");
         }
+        boolean wasOutputBlocked = outputBlocked;
         flush();
         int reported = events.size();
         applyResize(events);
         long timeout = timeoutMillis;
-        if (events.size() > reported) {
+        if (events.size() > reported || (wasOutputBlocked && !outputBlocked)) {
             timeout = 0;
         } else {
             long wakeup = nextWakeupNs();

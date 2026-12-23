@@ -47,6 +47,11 @@ final class Posix {
     static final int EINTR = 4;
     /** Descriptors select can watch on macOS. */
     static final int FD_SETSIZE = 1024;
+    /**
+     * Bounds Darwin {@code select()} waits on writable descriptors: XNU PTY {@code select(writefds)} does not wake
+     * after partial drains that leave more than {@code t_lowat} bytes queued, even when {@code write()} would succeed.
+     */
+    static final long DARWIN_WRITE_WAIT_CAP_MS = 10L;
 
     final Platform platform;
     final long tiocgwinsz;
@@ -468,6 +473,7 @@ final class Posix {
             MemorySegment captureSeg, int[] ready, int[] fds, boolean[] readable, boolean[] writable,
             long timeoutMillis) {
         int count = 0;
+        boolean watchingWrite = false;
         for (int index = 0; index < fds.length; index++) {
             int fd = fds[index];
             if (fd < 0) {
@@ -478,12 +484,17 @@ final class Posix {
             }
             if (writable[index]) {
                 setBit(writeSet, fd);
+                watchingWrite = true;
             }
             if (readable[index] || writable[index]) {
                 count = Math.max(count, fd + 1);
             }
         }
-        MemorySegment time = timeoutMillis >= 0 ? writeTimeval(timeBuf, timeoutMillis) : MemorySegment.NULL;
+        long effectiveTimeout = timeoutMillis;
+        if (watchingWrite && (effectiveTimeout < 0 || effectiveTimeout > DARWIN_WRITE_WAIT_CAP_MS)) {
+            effectiveTimeout = DARWIN_WRITE_WAIT_CAP_MS;
+        }
+        MemorySegment time = effectiveTimeout >= 0 ? writeTimeval(timeBuf, effectiveTimeout) : MemorySegment.NULL;
         int width = count;
         Result result = captured(captureSeg,
                 capture -> (int) select.invokeExact(capture, width, readSet, writeSet, MemorySegment.NULL, time));

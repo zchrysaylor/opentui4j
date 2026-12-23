@@ -110,12 +110,12 @@ Add `opentui4j` (and optionally `opentui4j-parts`) to your `pom.xml`:
 <dependency>
     <groupId>io.github.zchrysaylor</groupId>
     <artifactId>opentui4j</artifactId>
-    <version>0.3.0</version>
+    <version>0.3.1</version>
 </dependency>
 <dependency>
     <groupId>io.github.zchrysaylor</groupId>
     <artifactId>opentui4j-parts</artifactId>
-    <version>0.3.0</version>
+    <version>0.3.1</version>
 </dependency>
 ```
 
@@ -133,7 +133,7 @@ java --enable-native-access=ALL-UNNAMED -cp ... com.example.MyCli
 
 ```kotlin
 dependencies {
-    implementation("io.github.zchrysaylor:opentui4j:0.3.0")
+    implementation("io.github.zchrysaylor:opentui4j:0.3.1")
     runtimeOnly("io.github.zchrysaylor:opentui4j-natives:0.3.0:darwin-arm64")
 }
 ```
