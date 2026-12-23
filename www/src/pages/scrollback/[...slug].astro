@@ -1,0 +1,62 @@
+---
+import { getCollection, render, type CollectionEntry } from "astro:content";
+import SitePageLayout from "../../layouts/SitePageLayout.astro";
+
+export async function getStaticPaths() {
+  const posts = (await getCollection("scrollback")).filter((post) =>
+    import.meta.env.PROD ? !post.data.draft : true,
+  );
+  return posts.map((post) => ({
+    params: { slug: post.id },
+    props: { post },
+  }));
+}
+
+interface Props {
+  post: CollectionEntry<"scrollback">;
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post);
+const isoDate = post.data.date.toISOString().slice(0, 10);
+---
+
+<SitePageLayout
+  title={`${post.data.title} · Scrollback · opentui4j`}
+  description={post.data.description ?? `${post.data.title} — opentui4j Scrollback.`}
+  canonicalPath={`/scrollback/${post.id}`}
+>
+  <article class="scrollback-post site-prose">
+    <header class="post-header">
+      <h1>{post.data.title}</h1>
+      <p class="post-meta">
+        <time datetime={isoDate}>{isoDate}</time>
+        {post.data.tags.map((tag) => <span>[{tag}]</span>)}
+      </p>
+    </header>
+    <Content />
+    <p class="back-link"><a href="/scrollback">&larr; All scrollback notes</a></p>
+  </article>
+</SitePageLayout>
+
+<style>
+  .post-header {
+    margin-block-end: 2.5rem;
+  }
+
+  .post-header h1 {
+    margin-bottom: 0.4rem;
+  }
+
+  .post-meta {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 2ch;
+    color: var(--faint);
+  }
+
+  .back-link {
+    margin-top: 2.5rem;
+  }
+</style>

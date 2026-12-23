@@ -1,0 +1,329 @@
+---
+import { getCollection, render, type CollectionEntry } from "astro:content";
+import SitePageLayout from "../../layouts/SitePageLayout.astro";
+
+export async function getStaticPaths() {
+  const entries = await getCollection("packages");
+  return entries.map((entry) => ({
+    params: { id: entry.id },
+    props: { entry },
+  }));
+}
+
+interface Props {
+  entry: CollectionEntry<"packages">;
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+
+const repositoryUrl = entry.data.source.directory
+  ? `${entry.data.source.url.replace(/\/$/, "")}/tree/main/${entry.data.source.directory}`
+  : entry.data.source.url;
+
+const linkItems = [
+  { label: "Source", href: repositoryUrl },
+  ...(entry.data.links?.homepage ? [{ label: "Homepage", href: entry.data.links.homepage }] : []),
+  ...(entry.data.links?.docs ? [{ label: "Docs", href: entry.data.links.docs }] : []),
+  ...(entry.data.links?.changelog ? [{ label: "Releases", href: entry.data.links.changelog }] : []),
+  ...(entry.data.links?.issues ? [{ label: "Issues", href: entry.data.links.issues }] : []),
+];
+
+const installs = entry.data.distributions.filter((d) => Boolean(d.install));
+const surfaces = entry.data.surfaces ?? [];
+const platforms = entry.data.platforms ?? [];
+const maintainers = entry.data.official ? [] : (entry.data.maintainers ?? []);
+const hasFacts = Boolean(entry.data.license || entry.data.version);
+---
+
+<SitePageLayout
+  wide
+  title={`${entry.data.name} · Packages · opentui4j`}
+  description={entry.data.summary}
+  canonicalPath={`/packages/${entry.id}`}
+>
+  <article class="pkg-article">
+    <p class="pkg-facts">
+      <span>{entry.id}</span>
+      <span>[{entry.data.official ? "official" : "community"}]</span>
+      {entry.data.status !== "active" && <span>{entry.data.status}</span>}
+    </p>
+    <h1>{entry.data.name}</h1>
+    <p class="pkg-links">
+      {linkItems.map(({ label, href }) => <a href={href}>{label}</a>)}
+    </p>
+
+    <div class="pkg-body site-prose">
+      <Content />
+      <p class="back-link"><a href="/packages">&larr; All packages</a></p>
+    </div>
+
+    <aside class="pkg-side">
+      {
+        hasFacts && (
+          <p class="side-meta">
+            {entry.data.license && <span>{entry.data.license}</span>}
+            {entry.data.version && <span>v{entry.data.version}</span>}
+          </p>
+        )
+      }
+
+      {
+        installs.map((dist) => (
+          <div class="install-block">
+            <div class="install-head">
+              <span>{dist.label ?? dist.type}</span>
+              <button type="button" class="copy-btn" data-copy={dist.install?.trim()}>
+                Copy
+              </button>
+            </div>
+            <pre><code>{dist.install?.trim()}</code></pre>
+          </div>
+        ))
+      }
+
+      {
+        surfaces.length > 0 && (
+          <section class="side-section">
+            <h2>APIs</h2>
+            <table class="side-table">
+              <tbody>
+                {surfaces.map((surface) => (
+                  <tr>
+                    <th scope="row">{surface.name}</th>
+                    <td>{surface.packageName && <code>{surface.packageName}</code>}</td>
+                    <td>{surface.docs && <a href={surface.docs}>Docs</a>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )
+      }
+
+      {
+        platforms.length > 0 && (
+          <section class="side-section">
+            <h2>Platforms</h2>
+            <p class="side-note">Prebuilt binaries ship as 8 per-platform classifier JARs.</p>
+            <table class="side-table">
+              <tbody>
+                {platforms.map((row) => (
+                  <tr>
+                    <th scope="row">{row.os}</th>
+                    <td>{row.architectures}</td>
+                    <td>{row.abi ?? ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )
+      }
+
+      {
+        maintainers.length > 0 && (
+          <p class="side-note">
+            Maintained by{" "}
+            {maintainers.map((maintainer, index) => (
+              <>
+                {index > 0 && ", "}
+                <a href={`https://github.com/${maintainer.replace(/^@/, "")}`}>{maintainer}</a>
+              </>
+            ))}
+          </p>
+        )
+      }
+    </aside>
+  </article>
+</SitePageLayout>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
+    button.addEventListener("click", async () => {
+      const text = button.dataset.copy;
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        const original = button.textContent;
+        button.textContent = "Copied";
+        window.setTimeout(() => {
+          button.textContent = original;
+        }, 1500);
+      } catch {
+        // Clipboard API unavailable.
+      }
+    });
+  }
+</script>
+
+<style>
+  .pkg-facts,
+  .pkg-links,
+  .side-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 2ch;
+  }
+
+  .pkg-facts,
+  .side-meta {
+    color: var(--faint);
+    font-size: 0.9rem;
+  }
+
+  .pkg-facts {
+    margin: 0 0 0.5rem;
+  }
+
+  .pkg-article > h1 {
+    margin-bottom: 0.65rem;
+  }
+
+  .pkg-links {
+    margin: 0 0 1.75rem;
+  }
+
+  .pkg-side {
+    margin-top: 2.5rem;
+  }
+
+  .side-meta {
+    margin: 0 0 1rem;
+  }
+
+  .install-block {
+    margin-bottom: 1rem;
+    border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    border-radius: 2px;
+    background: var(--well);
+  }
+
+  .install-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0.45rem 0.75rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+    background: var(--panel);
+    font: 500 0.72rem/1.4 var(--display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  .copy-btn {
+    font: 600 0.72rem/1.4 var(--display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  .copy-btn:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .install-block pre {
+    margin: 0;
+    border: 0;
+    padding: 0.75rem 0.85rem;
+    overflow-x: auto;
+    white-space: pre;
+    overflow-wrap: normal;
+    font: 400 0.8rem/1.55 var(--mono);
+    background: transparent;
+  }
+
+  .install-block pre code {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: var(--ink);
+  }
+
+  .side-section {
+    margin-top: 1.5rem;
+  }
+
+  .side-section h2 {
+    margin: 0 0 0.5rem;
+    font-size: 0.95rem;
+  }
+
+  .side-note {
+    margin: 0 0 0.6rem;
+    font-size: 0.875rem;
+    color: var(--faint);
+  }
+
+  .side-table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+  }
+
+  .side-table th {
+    font: 600 0.82rem/1.45 var(--body);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ink);
+    white-space: nowrap;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 34%, transparent);
+    padding: 0.45rem 0.75rem 0.45rem 0;
+  }
+
+  .side-table td {
+    padding: 0.45rem 0.5rem;
+    color: var(--copy);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 34%, transparent);
+  }
+
+  .side-table td:last-child {
+    padding-right: 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .back-link {
+    margin-top: 2.25rem;
+  }
+
+  @media (min-width: 64rem) {
+    .pkg-article {
+      display: grid;
+      grid-template-columns: minmax(0, var(--site-content-width)) minmax(0, 1fr);
+      grid-template-areas:
+        "facts ."
+        "title ."
+        "links ."
+        "body side";
+      column-gap: 3rem;
+      align-items: start;
+    }
+
+    .pkg-facts {
+      grid-area: facts;
+    }
+
+    .pkg-article > h1 {
+      grid-area: title;
+    }
+
+    .pkg-links {
+      grid-area: links;
+    }
+
+    .pkg-body {
+      grid-area: body;
+    }
+
+    .pkg-side {
+      grid-area: side;
+      margin-top: 0;
+    }
+  }
+</style>

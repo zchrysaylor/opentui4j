@@ -1,0 +1,88 @@
+---
+import { getCollection, render, type CollectionEntry } from "astro:content";
+import SitePageLayout from "../../layouts/SitePageLayout.astro";
+import { sortReleases } from "../../lib/releases";
+
+export async function getStaticPaths() {
+  const ordered = sortReleases(await getCollection("releases"));
+  return ordered.map((release, index) => ({
+    params: { version: release.data.version },
+    props: {
+      release,
+      newer: ordered[index - 1] ?? null,
+      older: ordered[index + 1] ?? null,
+    },
+  }));
+}
+
+interface Props {
+  release: CollectionEntry<"releases">;
+  newer: CollectionEntry<"releases"> | null;
+  older: CollectionEntry<"releases"> | null;
+}
+
+const { release, newer, older } = Astro.props;
+const { Content } = await render(release);
+const { version, date, summary, opentuiVersion } = release.data;
+---
+
+<SitePageLayout
+  title={`opentui4j ${version} · Releases`}
+  description={summary}
+  canonicalPath={`/releases/${version}`}
+>
+  <article class="release-detail site-prose">
+    <h1>opentui4j {version}</h1>
+    <p class="release-meta">
+      <time datetime={date}>{date}</time>
+      {opentuiVersion && <span>OpenTUI v{opentuiVersion}</span>}
+      <a href={`https://central.sonatype.com/artifact/io.github.zchrysaylor/opentui4j/${version}`}>Maven Central</a>
+      <a href={`https://github.com/zchrysaylor/opentui4j/releases/tag/v${version}`}>GitHub release</a>
+    </p>
+    <p class="release-lead">{summary}</p>
+    <Content />
+
+    <nav class="release-nav" aria-label="Release navigation">
+      <span>
+        {older ? <a href={`/releases/${older.data.version}`}>&larr; {older.data.version}</a> : <a href="/releases">&larr; All releases</a>}
+      </span>
+      <span>
+        {newer ? <a href={`/releases/${newer.data.version}`}>{newer.data.version} &rarr;</a> : <a href="/releases">All releases</a>}
+      </span>
+    </nav>
+  </article>
+</SitePageLayout>
+
+<style>
+  .release-detail > h1 {
+    margin-bottom: 0.5rem;
+  }
+
+  .release-meta {
+    margin: 0 0 1.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 2ch;
+    color: var(--faint);
+    font-size: 0.9rem;
+  }
+
+  .release-lead {
+    padding-bottom: 1.25rem;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+    color: var(--ink);
+  }
+
+  .release-nav {
+    margin-top: 2.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    flex-wrap: wrap;
+    font-weight: 700;
+  }
+</style>

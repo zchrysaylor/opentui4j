@@ -1,0 +1,59 @@
+---
+id: opentui4j-parts
+name: opentui4j-parts
+summary: Java port of tuiparts.sh with 16 headless UI primitives, ThemeStore, 6 themes, and reactive recipes.
+kind: component
+official: true
+order: 2
+version: 0.3.0
+license: MIT
+source:
+  url: https://github.com/zchrysaylor/opentui4j
+  directory: opentui4j-parts
+surfaces:
+  - name: Primitives
+    packageName: io.github.zchrysaylor.opentui4j.parts
+    docs: /chapters/12-primitives-roving-focus
+  - name: Themes & Recipes
+    packageName: io.github.zchrysaylor.opentui4j.parts.recipe
+    docs: /chapters/13-themestore-recipes
+distributions:
+  - type: maven
+    coordinate: io.github.zchrysaylor:opentui4j-parts:0.3.0
+    label: Maven
+    install: |
+      <dependency>
+          <groupId>io.github.zchrysaylor</groupId>
+          <artifactId>opentui4j-parts</artifactId>
+          <version>0.3.0</version>
+      </dependency>
+  - type: maven
+    coordinate: io.github.zchrysaylor:opentui4j-parts:0.3.0
+    label: Gradle (Kotlin)
+    install: |
+      implementation("io.github.zchrysaylor:opentui4j-parts:0.3.0")
+links:
+  docs: /chapters/12-primitives-roving-focus
+  changelog: /releases
+  issues: https://github.com/zchrysaylor/opentui4j/issues
+categories:
+  - components
+  - themes
+---
+
+`opentui4j-parts` ports [tuiparts.sh](https://tuiparts.sh) to Java on top of `opentui4j`. It separates headless interaction state (`Pressable`, `RovingCollection`, `PartBox`, `RovingGroupBox`) from themed presentation so you can use either unstyled controls or ready-made recipes.
+
+The module ships all 16 primitives (`Button`, `Checkbox`, `CheckboxGroup`, `Switch`, `Toggle`, `ToggleGroup`, `Radio`, `RadioGroup`, `Collapsible`, `Accordion`, `Tabs`, `Slider`, `NumberField`, `Dialog`, `Input`, `Textarea`), `Badge`, `ThemeStore`, 6 built-in themes (`terminal`, `catppuccin`, `cobaltDeep`, `gruvbox`, `rosePine`, `ascii`), and 16 theme-reactive `Recipes`.
+
+```java
+ThemeStore themes = ThemeStore.of(Themes.GRUVBOX);
+Recipes ui = new Recipes(themes);
+
+var toggle = ui.checkbox(app, "Enable turbo mode", false, (cx, checked) -> {
+    status.text(checked ? "Turbo on" : "Turbo off");
+});
+```
+
+Short control names (`Input`, `Textarea`, `Slider`) never collide with Core's `*Renderable` names, so both packages can be imported side by side in the same file.
+
+Read the [primitives & roving focus](/chapters/12-primitives-roving-focus) and [ThemeStore & recipes](/chapters/13-themestore-recipes) chapters.

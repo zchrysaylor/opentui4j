@@ -1,0 +1,555 @@
+---
+import OpenTui4jLogo from "../components/OpenTui4jLogo.astro";
+import "../styles/fonts.css";
+import "../styles/monograph.css";
+
+interface Props {
+  title: string;
+  description: string;
+  /** Allow the main column to expand to the full 64rem frame width (e.g. package detail two-column layout). */
+  wide?: boolean;
+  /** Canonical path (defaults to `Astro.url.pathname`). */
+  canonicalPath?: string;
+}
+
+const { title, description, wide = false, canonicalPath } = Astro.props;
+
+const navLinks = [
+  { href: "/chapters/01-architecture", section: "/chapters", label: "Docs" },
+  { href: "/scrollback", section: "/scrollback", label: "Scrollback" },
+  { href: "/packages", section: "/packages", label: "Packages" },
+  { href: "/releases", section: "/releases", label: "Releases" },
+];
+
+const normalize = (path: string): string => path.replace(/\/+$/, "") || "/";
+const current = normalize(Astro.url.pathname);
+const currentValue = (href: string, section: string): "page" | "true" | undefined => {
+  if (current === normalize(href)) return "page";
+  if (current === section || current.startsWith(`${section}/`)) return "true";
+  return undefined;
+};
+
+const canonicalUrl = new URL(canonicalPath ?? Astro.url.pathname, Astro.site);
+
+const speculationRules = JSON.stringify(
+  Object.fromEntries(
+    ["prefetch", "prerender"].map((action) => [
+      action,
+      [
+        {
+          where: {
+            and: [
+              {
+                href_matches: [
+                  "/",
+                  "/chapters/*",
+                  "/scrollback",
+                  "/scrollback/*",
+                  "/packages",
+                  "/packages/*",
+                  "/releases",
+                  "/releases/*",
+                ],
+              },
+              { not: { href_matches: "/chapters/*.md" } },
+            ],
+          },
+          eagerness: "conservative",
+        },
+      ],
+    ]),
+  ),
+);
+
+const ICONS_THEME =
+  '<svg class="ico ico-celestial ico-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4"/><circle cx="10" cy="10" r=".9" fill="currentColor" stroke="none"/><path d="M10 1.8v2.6M10 15.6v2.6M1.8 10h2.6M15.6 10h2.6M4.4 4.4l1.7 1.7M13.9 13.9l1.7 1.7M15.6 4.4l-1.7 1.7M6.1 13.9l-1.7 1.7"/></svg>' +
+  '<svg class="ico ico-celestial ico-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.8 3.2A6.9 6.9 0 1 0 16.8 14.3A5.4 5.4 0 1 1 12.8 3.2Z"/><path d="M14.5 5.2v2.4M13.3 6.4h2.4"/></svg>';
+---
+
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script is:inline>try{var _t=JSON.parse(localStorage.getItem('opentui4j.guide.theme'));if(_t==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/fonts/openmono-kinky-regular.woff2?v=1" as="font" type="font/woff2" crossorigin />
+    <link rel="describedby" href="/llms.txt" />
+    <script is:inline type="speculationrules" set:html={speculationRules} />
+  </head>
+  <body class="site-body">
+    <div class="page-grain" aria-hidden="true"></div>
+    <div class="site-wash" aria-hidden="true">
+      <svg class="wash-day" viewBox="0 0 900 400" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="sp-dsky" x2="0" y2="1"><stop offset="0" stop-color="#d8dde3"/><stop offset=".55" stop-color="#bcc4ce"/><stop offset="1" stop-color="#d8dde3"/></linearGradient>
+          <radialGradient id="sp-dhalo" cx=".72" cy=".28" r=".3"><stop offset="0" stop-color="#e9edf2" stop-opacity=".82"/><stop offset="1" stop-color="#d8dde3" stop-opacity="0"/></radialGradient>
+          <pattern id="sp-dgrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0v24" fill="none" stroke="#6f7b89" stroke-opacity=".14" stroke-width="1"/></pattern>
+          <filter id="sp-dblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"/></filter>
+        </defs>
+        <rect width="900" height="400" fill="url(#sp-dsky)"/>
+        <rect width="900" height="400" fill="url(#sp-dgrid)"/>
+        <circle cx="648" cy="112" r="126" fill="url(#sp-dhalo)"/>
+        <path d="M-20 265 Q160 185 330 235 T640 198 Q780 170 920 235 L920 400 L-20 400 Z" fill="#7c8693" opacity=".32" filter="url(#sp-dblur)"/>
+      </svg>
+      <svg class="wash-night" viewBox="0 0 900 400" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="sp-nsky" x2="0" y2="1"><stop offset="0" stop-color="#252628"/><stop offset=".62" stop-color="#343638"/><stop offset="1" stop-color="#1d1e1f"/></linearGradient>
+          <radialGradient id="sp-nhalo" cx=".72" cy=".28" r=".3"><stop offset="0" stop-color="#f55d53" stop-opacity=".18"/><stop offset=".5" stop-color="#9a9c9e" stop-opacity=".09"/><stop offset="1" stop-color="#252628" stop-opacity="0"/></radialGradient>
+          <pattern id="sp-ngrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0v24" fill="none" stroke="#9a9c9e" stroke-opacity=".08" stroke-width="1"/></pattern>
+          <filter id="sp-nblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"/></filter>
+        </defs>
+        <rect width="900" height="400" fill="url(#sp-nsky)"/>
+        <rect width="900" height="400" fill="url(#sp-ngrid)"/>
+        <circle cx="648" cy="112" r="128" fill="url(#sp-nhalo)"/>
+        <path d="M-20 265 Q160 185 330 235 T640 198 Q780 170 920 235 L920 400 L-20 400 Z" fill="#292a2c" opacity=".72" filter="url(#sp-nblur)"/>
+      </svg>
+      <div class="wash-tint"></div>
+      <div class="wash-fade"></div>
+    </div>
+
+    <div class="site-frame">
+      <header class="site-header">
+        <div class="site-bar">
+          <a class="site-brand" href="/" aria-label="opentui4j home">
+            <OpenTui4jLogo class="site-wordmark" />
+          </a>
+          <nav class="site-nav" aria-label="Site">
+            {
+              navLinks.map(({ href, section, label }) => (
+                <a href={href} aria-current={currentValue(href, section)}>
+                  {label}
+                </a>
+              ))
+            }
+            <details class="site-menu" data-site-menu>
+              <summary>Menu</summary>
+              <div class="site-menu-pane">
+                <div class="site-menu-content">
+                  <ul>
+                    {
+                      navLinks.map(({ href, section, label }) => (
+                        <li>
+                          <a href={href} aria-current={currentValue(href, section)}>
+                            {label}
+                          </a>
+                        </li>
+                      ))
+                    }
+                  </ul>
+                </div>
+              </div>
+            </details>
+          </nav>
+        </div>
+      </header>
+
+      <main class:list={["site-main", { wide }]}>
+        <slot />
+      </main>
+
+      <footer class="site-footer">
+        <p>
+          <button
+            id="theme"
+            class="footer-theme"
+            type="button"
+            aria-label="Switch to light grey edition"
+            title="Toggle edition"
+            set:html={ICONS_THEME}
+          />
+          <a
+            class="footer-github"
+            href="https://github.com/zchrysaylor/opentui4j"
+            aria-label="opentui4j on GitHub"
+            title="GitHub"
+          >
+            <svg viewBox="-2.5 -2.5 21 21" aria-hidden="true">
+              <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-1.08-2.7-1.08-.37-.93-.9-1.18-.9-1.18-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.6.83-2.16-.09-.2-.36-1.02.07-2.13 0 0 .68-.22 2.2.82A7.7 7.7 0 0 1 8 3.69a7.7 7.7 0 0 1 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.11.17 1.93.09 2.13.51.56.82 1.28.82 2.16 0 3.08-1.88 3.75-3.66 3.95.29.25.54.74.54 1.5v2.23c0 .21.14.46.55.38A8 8 0 0 0 8 0Z" />
+            </svg>
+          </a>
+          <span>
+            MIT license. Built on <a href="https://opentui.com">OpenTUI</a> &amp;{" "}
+            <a href="https://tuiparts.sh">tuiparts.sh</a>.
+          </span>
+        </p>
+        <p class="footer-disclaimer">
+          <span>
+            <strong>NOT</strong> an official <a href="https://anoma.ly">Anomaly</a> project.
+          </span>
+        </p>
+      </footer>
+    </div>
+
+    <script>
+      import { applyPaperTextures, initTheme } from "../lib/monograph-client";
+
+      applyPaperTextures();
+      initTheme();
+
+      const menu = document.querySelector<HTMLDetailsElement>("[data-site-menu]");
+      if (menu) {
+        menu.addEventListener("toggle", () => {
+          document.body.classList.toggle("site-menu-open", menu.open);
+        });
+        menu.addEventListener("click", (event) => {
+          if (event.target instanceof Element && event.target.closest("a")) menu.open = false;
+        });
+        document.addEventListener("click", (event) => {
+          if (menu.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && menu.open) {
+            menu.open = false;
+            menu.querySelector("summary")?.focus();
+          }
+        });
+      }
+    </script>
+  </body>
+</html>
+
+<style>
+  :root {
+    --site-frame-width: 64rem;
+    --site-content-width: 40rem;
+    --site-gutter: 1.5rem;
+  }
+
+  .site-body {
+    position: relative;
+    min-height: 100svh;
+    padding: 0 var(--site-gutter) 4rem;
+    font: 400 1rem/1.55 var(--body);
+    color: var(--copy);
+  }
+
+  .site-wash {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 360px;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+  }
+
+  .site-wash svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .site-frame {
+    position: relative;
+    z-index: 1;
+    width: min(100%, var(--site-frame-width));
+    margin-inline: auto;
+    min-height: calc(100svh - 4rem);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin-inline: calc(-1 * var(--site-gutter));
+    padding: 1.5rem var(--site-gutter) 1rem;
+    background: var(--ground);
+  }
+
+  @supports (backdrop-filter: blur(1px)) {
+    .site-header {
+      background: color-mix(in srgb, var(--ground) 84%, transparent);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+    }
+  }
+
+  .site-bar {
+    width: min(100%, var(--site-frame-width));
+    margin-inline: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 1.75rem;
+    height: 1.875rem;
+  }
+
+  .site-brand {
+    display: block;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .site-brand :global(.site-wordmark) {
+    display: block;
+    width: 10rem;
+    height: 1.875rem;
+  }
+
+  .site-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1.5rem;
+  }
+
+  .site-nav > a,
+  .site-menu > summary {
+    position: relative;
+    inset-block-start: calc(1.875rem / -6);
+    color: var(--accent);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .site-nav > a:hover,
+  .site-menu > summary:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .site-nav > a[aria-current] {
+    border-bottom: 1px solid currentColor;
+  }
+
+  .site-menu {
+    display: none;
+  }
+
+  .site-menu summary {
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .site-menu summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .site-menu-pane {
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    height: calc(100dvh - 100%);
+    overflow-y: auto;
+    background: var(--ground);
+    padding: 1.5rem var(--site-gutter) 2rem;
+    border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  }
+
+  .site-menu-content {
+    width: min(100%, var(--site-frame-width));
+    margin-inline: auto;
+  }
+
+  .site-menu-content ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .site-menu-content a {
+    color: var(--accent);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .site-menu-content a[aria-current] {
+    border-bottom: 1px solid currentColor;
+  }
+
+  .site-main {
+    max-width: var(--site-content-width);
+    width: 100%;
+    margin-block: 2.5rem 3.5rem;
+    flex: 1;
+  }
+
+  .site-main.wide {
+    max-width: none;
+  }
+
+  /* Reset monograph-specific global heading/dl rules inside SitePageLayout so editorial pages follow opentui.com's left-aligned rhythm. */
+  .site-main :global(h1) {
+    font-family: var(--display);
+    font-size: 1.5rem;
+    line-height: 1.3;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    text-align: left;
+    color: var(--ink);
+    margin: 0 0 1rem;
+  }
+
+  .site-main :global(h2) {
+    font-family: var(--display);
+    font-size: 1.125rem;
+    line-height: 1.4;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    text-align: left;
+    color: var(--ink);
+    margin: 2rem 0 0.75rem;
+  }
+
+  .site-main :global(h3) {
+    font-family: var(--display);
+    font-size: 1rem;
+    line-height: 1.45;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 1.5rem 0 0.5rem;
+  }
+
+  .site-main :global(a) {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .site-main :global(a:hover) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .site-main :global(.site-prose p) {
+    margin: 0 0 1.1rem;
+    font: 400 1rem/1.6 var(--body);
+    color: var(--copy);
+  }
+
+  .site-main :global(.site-prose p:last-child) {
+    margin-bottom: 0;
+  }
+
+  .site-main :global(.site-prose ul),
+  .site-main :global(.site-prose ol) {
+    margin: 0 0 1.1rem;
+    padding-inline-start: 1.5rem;
+  }
+
+  .site-main :global(.site-prose li + li) {
+    margin-block-start: 0.45rem;
+  }
+
+  .site-main :global(.site-prose pre) {
+    margin: 1.25rem 0;
+    padding: 0.9rem 1rem;
+    overflow-x: auto;
+    white-space: pre;
+    overflow-wrap: normal;
+    font: 400 0.84rem/1.55 var(--mono);
+  }
+
+  .site-main :global(.site-prose pre code) {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+  }
+
+  .site-footer {
+    max-width: var(--site-content-width);
+    padding-top: 1.5rem;
+    border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+    color: var(--faint);
+  }
+
+  .site-footer p {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0;
+  }
+
+  .site-footer .footer-disclaimer {
+    margin-top: 0.5rem;
+    color: var(--accent);
+    font-size: 0.8125rem;
+    font-style: italic;
+  }
+
+  .footer-disclaimer strong {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .footer-theme {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1rem;
+    height: 1rem;
+    color: var(--copy);
+    padding: 0;
+    transition: color 0.15s ease;
+  }
+
+  .footer-theme:hover {
+    color: var(--accent);
+  }
+
+  .footer-theme :global(.ico-celestial) {
+    width: 16px;
+    height: 16px;
+  }
+
+  .footer-github {
+    display: inline-flex;
+    align-items: center;
+    width: 1rem;
+    height: 1rem;
+    margin-inline: 1ch;
+    color: var(--copy);
+    transition: color 0.15s ease;
+  }
+
+  .footer-github:hover {
+    color: var(--accent);
+  }
+
+  .footer-github svg {
+    width: 100%;
+    height: 100%;
+    fill: currentColor;
+    display: block;
+  }
+
+  .site-footer a:not(.footer-github) {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .site-footer a:not(.footer-github):hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  @media (max-width: 40rem) {
+    .site-nav > a {
+      display: none;
+    }
+
+    .site-menu {
+      display: block;
+    }
+  }
+
+  :global(body.site-menu-open) {
+    overflow: hidden;
+  }
+</style>

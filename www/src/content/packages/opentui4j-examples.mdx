@@ -1,0 +1,43 @@
+---
+id: opentui4j-examples
+name: opentui4j-examples
+summary: Runnable interactive CLI demos for Core renderables, tuiparts.sh recipes, and GraalVM Native Image builds.
+kind: examples
+official: true
+order: 5
+version: 0.3.0
+license: MIT
+source:
+  url: https://github.com/zchrysaylor/opentui4j
+  directory: opentui4j-examples
+surfaces:
+  - name: HelloExample
+    packageName: io.github.zchrysaylor.opentui4j.examples.HelloExample
+  - name: ShowcaseExample
+    packageName: io.github.zchrysaylor.opentui4j.examples.ShowcaseExample
+  - name: TuiPartsExample
+    packageName: io.github.zchrysaylor.opentui4j.examples.TuiPartsExample
+distributions:
+  - type: source
+    label: Run from source (JVM)
+    install: |
+      ./mvnw -pl opentui4j-examples exec:exec \
+        -Dexample.main=io.github.zchrysaylor.opentui4j.examples.ShowcaseExample
+  - type: source
+    label: Build Native Image binary
+    install: |
+      ./mvnw -Pnative -pl opentui4j-examples -am package -DskipTests
+links:
+  docs: /chapters/14-testing-native-image
+  issues: https://github.com/zchrysaylor/opentui4j/issues
+categories:
+  - examples
+---
+
+`opentui4j-examples` is a workspace module containing three runnable terminal applications and smoke tests exercising both JVM execution and `-Pnative` GraalVM Native Image compilation.
+
+`HelloExample` renders a minimal centered card with an interactive counter button and live event status. `ShowcaseExample` demonstrates Core renderables including forms, `TextTableRenderable`, `ScrollBoxRenderable`, `CodeRenderable` with `LineNumberRenderable`, `DiffRenderable`, and streaming `MarkdownRenderable`. `TuiPartsExample` showcases all 6 built-in themes, dark/light switching, every primitive control, and modal `Dialog` overlays.
+
+Fetch the host native library with `./scripts/fetch-native.sh` before running from a fresh checkout.
+
+Browse the [example source](https://github.com/zchrysaylor/opentui4j/tree/main/opentui4j-examples/src/main/java) or read [Chapter 14](/chapters/14-testing-native-image) for Native Image builds.

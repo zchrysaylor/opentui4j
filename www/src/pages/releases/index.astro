@@ -1,0 +1,108 @@
+---
+import { getCollection } from "astro:content";
+import SitePageLayout from "../../layouts/SitePageLayout.astro";
+import { releaseLine, sortReleases } from "../../lib/releases";
+
+const releases = sortReleases(await getCollection("releases"));
+const lines = [...new Set(releases.map((release) => releaseLine(release.data.version)))];
+const firstNotes = releases.at(-1)?.data.version;
+---
+
+<SitePageLayout
+  title="Releases · opentui4j"
+  description="Release notes for each published version of opentui4j."
+  canonicalPath="/releases"
+>
+  <h1>Releases</h1>
+  <p class="releases-intro">
+    Release notes for each published version of <code>opentui4j</code>.{firstNotes && ` Notes start at ${firstNotes}.`}{" "}
+    Tags and release artifacts are also published on{" "}
+    <a href="https://github.com/zchrysaylor/opentui4j/releases">GitHub Releases</a>.
+  </p>
+
+  {
+    lines.map((line) => (
+      <section class="release-group">
+        <h2 id={`line-${line}`}>{line}</h2>
+        <ul class="release-list">
+          {releases
+            .filter((release) => releaseLine(release.data.version) === line)
+            .map((release) => (
+              <li>
+                <a class="release-ver" href={`/releases/${release.data.version}`}>
+                  {release.data.version}
+                </a>
+                <time datetime={release.data.date}>{release.data.date}</time>
+                <span class="release-summary">{release.data.summary}</span>
+              </li>
+            ))}
+        </ul>
+      </section>
+    ))
+  }
+</SitePageLayout>
+
+<style>
+  .releases-intro {
+    margin: 0 0 2rem;
+    color: var(--copy);
+  }
+
+  .release-group + .release-group {
+    margin-top: 2rem;
+  }
+
+  .release-group h2 {
+    margin-top: 0;
+  }
+
+  .release-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .release-list li {
+    display: grid;
+    grid-template-columns: 7ch 12ch minmax(0, 1fr);
+    column-gap: 1.25ch;
+    align-items: baseline;
+  }
+
+  .release-list li + li {
+    margin-top: 0.65rem;
+  }
+
+  .release-ver {
+    font-weight: 700;
+  }
+
+  .release-list time {
+    color: var(--faint);
+    white-space: nowrap;
+  }
+
+  .release-summary {
+    color: var(--copy);
+  }
+
+  @media (max-width: 38rem) {
+    .release-list li {
+      display: block;
+    }
+
+    .release-ver {
+      display: inline-block;
+      min-width: 7ch;
+    }
+
+    .release-list time {
+      margin-inline-start: 1ch;
+    }
+
+    .release-summary {
+      display: block;
+      margin-top: 0.2rem;
+    }
+  }
+</style>

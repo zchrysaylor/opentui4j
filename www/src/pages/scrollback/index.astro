@@ -1,0 +1,103 @@
+---
+import { getCollection } from "astro:content";
+import SitePageLayout from "../../layouts/SitePageLayout.astro";
+
+const posts = (await getCollection("scrollback"))
+  .filter((post) => (import.meta.env.PROD ? !post.data.draft : true))
+  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+
+const isoDate = (date: Date): string => date.toISOString().slice(0, 10);
+---
+
+<SitePageLayout
+  title="Scrollback · opentui4j"
+  description="Development notes and engineering write-ups from opentui4j."
+  canonicalPath="/scrollback"
+>
+  <h1 class="sr-only">Scrollback</h1>
+
+  {
+    posts.length === 0 ? (
+      <div class="empty-state">
+        <p class="empty-title">Nothing here yet.</p>
+        <p class="empty-copy">
+          Development notes and engineering write-ups for <code>opentui4j</code> will live here.
+          In the meantime, read the <a href="/chapters/01-architecture">documentation</a> or browse{" "}
+          <a href="/releases">releases</a>.
+        </p>
+      </div>
+    ) : (
+      <ul class="post-list">
+        {posts.map((post) => (
+          <li>
+            <p class="post-title">
+              <a href={`/scrollback/${post.id}`}>{post.data.title}</a>
+              <time datetime={isoDate(post.data.date)}>{isoDate(post.data.date)}</time>
+            </p>
+            {post.data.description && <p class="post-excerpt">{post.data.description}</p>}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+</SitePageLayout>
+
+<style>
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .empty-title {
+    margin: 0 0 0.75rem;
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .empty-copy {
+    margin: 0;
+    color: var(--faint);
+  }
+
+  .post-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .post-list li + li {
+    margin-block-start: 2rem;
+  }
+
+  .post-title {
+    margin: 0;
+  }
+
+  .post-title a {
+    font-weight: 700;
+  }
+
+  .post-title time {
+    margin-inline-start: 2ch;
+    color: var(--faint);
+  }
+
+  @media (max-width: 30rem) {
+    .post-title time {
+      display: block;
+      margin-inline-start: 0;
+    }
+  }
+
+  .post-excerpt {
+    margin-block: 0.5rem 0;
+    color: var(--copy);
+  }
+</style>

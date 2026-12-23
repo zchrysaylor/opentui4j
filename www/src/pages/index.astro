@@ -15,7 +15,18 @@ const speculationRules = JSON.stringify(
         {
           where: {
             and: [
-              { href_matches: ["/", "/chapters/*"] },
+              {
+                href_matches: [
+                  "/",
+                  "/chapters/*",
+                  "/scrollback",
+                  "/scrollback/*",
+                  "/packages",
+                  "/packages/*",
+                  "/releases",
+                  "/releases/*",
+                ],
+              },
               { not: { href_matches: "/chapters/*.md" } },
             ],
           },
@@ -244,9 +255,9 @@ const FEATURES: readonly FeatureDemo[] = [
 
             <nav class="primary-nav" aria-label="Primary">
               <a href="/chapters/01-architecture">Documentation</a>
-              <a href="/chapters/11-split-footer-scrollback">Scrollback</a>
-              <a href="/chapters/13-themestore-recipes">Parts &amp; Themes</a>
-              <a href="/chapters/14-testing-native-image">Native Image</a>
+              <a href="/scrollback">Scrollback</a>
+              <a href="/packages">Packages</a>
+              <a href="/releases">Releases</a>
             </nav>
 
             <footer class="landing-footer">

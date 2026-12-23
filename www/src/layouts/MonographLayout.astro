@@ -26,7 +26,18 @@ const speculationRules = JSON.stringify(
         {
           where: {
             and: [
-              { href_matches: ["/", "/chapters/*"] },
+              {
+                href_matches: [
+                  "/",
+                  "/chapters/*",
+                  "/scrollback",
+                  "/scrollback/*",
+                  "/packages",
+                  "/packages/*",
+                  "/releases",
+                  "/releases/*",
+                ],
+              },
               { not: { href_matches: "/chapters/*.md" } },
             ],
           },

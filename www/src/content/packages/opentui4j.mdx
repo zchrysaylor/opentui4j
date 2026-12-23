@@ -1,0 +1,68 @@
+---
+id: opentui4j
+name: opentui4j
+summary: Safe Java 25+ Core framework with renderables, POSIX terminal host, event loop, and headless TestApp.
+kind: library
+official: true
+order: 1
+version: 0.3.0
+license: MIT
+source:
+  url: https://github.com/zchrysaylor/opentui4j
+  directory: opentui4j
+surfaces:
+  - name: Renderables
+    packageName: io.github.zchrysaylor.opentui4j.renderable
+    docs: /chapters/10-core-renderables
+  - name: App & Events
+    packageName: io.github.zchrysaylor.opentui4j.app
+    docs: /chapters/07-app-event-loop
+  - name: Terminal Host
+    packageName: io.github.zchrysaylor.opentui4j.terminal
+    docs: /chapters/06-host-session-transport
+  - name: Headless Testing
+    packageName: io.github.zchrysaylor.opentui4j.testing
+    docs: /chapters/14-testing-native-image
+distributions:
+  - type: maven
+    coordinate: io.github.zchrysaylor:opentui4j:0.3.0
+    label: Maven
+    install: |
+      <dependency>
+          <groupId>io.github.zchrysaylor</groupId>
+          <artifactId>opentui4j</artifactId>
+          <version>0.3.0</version>
+      </dependency>
+  - type: maven
+    coordinate: io.github.zchrysaylor:opentui4j:0.3.0
+    label: Gradle (Kotlin)
+    install: |
+      implementation("io.github.zchrysaylor:opentui4j:0.3.0")
+links:
+  docs: /chapters/01-architecture
+  changelog: /releases
+  issues: https://github.com/zchrysaylor/opentui4j/issues
+categories:
+  - core
+  - rendering
+---
+
+`opentui4j` is the main Java 25+ framework for building terminal user interfaces on top of OpenTUI's native Zig renderer. It wraps `opentui4j-sys` in single-thread-confined handles, a pure FFM POSIX terminal backend, an interactive `App` event loop, and the full Core renderable hierarchy.
+
+It mirrors the vocabulary of `@opentui/core`—including `BoxRenderable`, `TextRenderable`, `AsciiFontRenderable`, `ScrollBoxRenderable`, `TextTableRenderable`, `CodeRenderable`, `DiffRenderable`, `MarkdownRenderable`, `EmbeddedTerminalRenderable`, `VideoRenderable`, `StyledText`, `SplitFooter`, `TimelineEngine`, `AudioEngine`, `PostFilters`, and `TerminalConsole`.
+
+```java
+try (App app = App.create(AppOptions.themed().withTitle("Hello"))) {
+    BoxRenderable card = new BoxRenderable(app)
+        .border(BorderStyle.ROUNDED)
+        .padding(1, 2)
+        .child(new TextRenderable(app, StyledText.t("Hello, ", bold("Java"))));
+    app.root().add(card);
+    app.onKey((cx, key) -> { if (key.isPress() && key.matches("q")) cx.quit(); });
+    app.run();
+}
+```
+
+Depends on `opentui4j-sys` and brings in the host platform's native library automatically under Maven. Run on JDK 25+ with `--enable-native-access=ALL-UNNAMED`, or compile to a standalone executable with GraalVM Native Image using the bundled reachability metadata.
+
+Read the [architecture guide](/chapters/01-architecture), [core renderables](/chapters/10-core-renderables), and [testing & Native Image](/chapters/14-testing-native-image) chapters.

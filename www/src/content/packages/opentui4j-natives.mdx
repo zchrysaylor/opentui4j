@@ -1,0 +1,53 @@
+---
+id: opentui4j-natives
+name: opentui4j-natives
+summary: Prebuilt OpenTUI v0.9.19 native libraries packaged as per-platform classifier JARs for 8 targets.
+kind: native-library
+official: true
+order: 4
+version: 0.3.0
+license: MIT + LGPL-2.1-or-later
+source:
+  url: https://github.com/zchrysaylor/opentui4j
+  directory: opentui4j-natives
+distributions:
+  - type: maven
+    coordinate: io.github.zchrysaylor:opentui4j-natives:0.3.0
+    label: Gradle (example classifier)
+    install: |
+      runtimeOnly("io.github.zchrysaylor:opentui4j-natives:0.3.0:darwin-arm64")
+  - type: maven
+    coordinate: io.github.zchrysaylor:opentui4j-natives:0.3.0
+    label: Maven (musl Linux)
+    install: |
+      <dependency>
+          <groupId>io.github.zchrysaylor</groupId>
+          <artifactId>opentui4j-natives</artifactId>
+          <version>0.3.0</version>
+          <classifier>linux-x64-musl</classifier>
+          <scope>runtime</scope>
+      </dependency>
+platforms:
+  - os: macOS
+    architectures: arm64, x64
+  - os: Linux
+    architectures: x64, arm64
+    abi: glibc and musl
+  - os: Windows
+    architectures: x64, arm64
+links:
+  docs: /chapters/02-generated-ffm-abi
+  changelog: /releases
+  issues: https://github.com/zchrysaylor/opentui4j/issues
+categories:
+  - native
+  - binaries
+---
+
+`opentui4j-natives` distributes the unmodified OpenTUI v0.9.19 native shared libraries (`libopentui`) as 8 separate classifier JARs: `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `linux-x64-musl`, `linux-arm64-musl`, `windows-x64`, and `windows-arm64`.
+
+Each JAR contains only the platform shared library under `META-INF/opentui/native/<platform>/`, its `.sha256` digest, and required upstream third-party notices (including MIT and LGPL-2.1-or-later notices for bundled decode-only FFmpeg).
+
+Maven consumers of [opentui4j](/packages/opentui4j) or [opentui4j-sys](/packages/opentui4j-sys) do not need to declare `opentui4j-natives` directly for standard macOS, glibc Linux, or Windows hosts. Add an explicit classifier dependency when using Gradle, Alpine / musl Linux, or cross-platform builds; multiple classifiers can live on the same classpath and the loader picks the matching binary at runtime.
+
+See the [architecture](/chapters/01-architecture) and [Native Image](/chapters/14-testing-native-image) chapters for embedding details.

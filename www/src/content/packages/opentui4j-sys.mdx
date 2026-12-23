@@ -1,0 +1,49 @@
+---
+id: opentui4j-sys
+name: opentui4j-sys
+summary: "Generated Java 25+ FFM bindings for OpenTUI's checked C ABI (opentui.h v0.9.19) and native loader."
+kind: native-library
+official: true
+order: 3
+version: 0.3.0
+license: MIT
+source:
+  url: https://github.com/zchrysaylor/opentui4j
+  directory: opentui4j-sys
+surfaces:
+  - name: C ABI & Loader
+    packageName: io.github.zchrysaylor.opentui4j.sys
+    docs: /chapters/02-generated-ffm-abi
+distributions:
+  - type: maven
+    coordinate: io.github.zchrysaylor:opentui4j-sys:0.3.0
+    label: Maven
+    install: |
+      <dependency>
+          <groupId>io.github.zchrysaylor</groupId>
+          <artifactId>opentui4j-sys</artifactId>
+          <version>0.3.0</version>
+      </dependency>
+  - type: maven
+    coordinate: io.github.zchrysaylor:opentui4j-sys:0.3.0
+    label: Gradle (Kotlin)
+    install: |
+      implementation("io.github.zchrysaylor:opentui4j-sys:0.3.0")
+links:
+  docs: /chapters/02-generated-ffm-abi
+  changelog: /releases
+  issues: https://github.com/zchrysaylor/opentui4j/issues
+categories:
+  - ffi
+  - native
+---
+
+`opentui4j-sys` provides low-level Foreign Function & Memory API (`java.lang.foreign`) bindings generated directly from OpenTUI's checked C ABI (`opentui.h`, v0.9.19) with zero JNI glue code.
+
+The generated binding surface covers 858 constants, 103 verified C `StructLayout` definitions, 295 downcall symbols split across lazy per-domain holder classes, and 3 upcall callback stubs, together with pre-configured GraalVM Native Image reachability metadata.
+
+`OpenTuiLibrary` loads `libopentui` from `-Dopentui.lib.dir` or `OPENTUI_LIB_DIR` when provided, verifying any co-located `opentui.h` against the expected SHA-256 digest. Otherwise it extracts the matching platform library from `opentui4j-natives` on the classpath into a digest-keyed cache directory.
+
+Under Maven, OS-activated profiles in `opentui4j-sys` select the host platform's `opentui4j-natives` classifier automatically. Most applications should depend on [opentui4j](/packages/opentui4j) rather than calling `opentui4j-sys` directly.
+
+Read the [generated FFM ABI](/chapters/02-generated-ffm-abi) chapter for layout and downcall details.
