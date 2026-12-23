@@ -1,6 +1,9 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
-# opentui4j
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" width="320" height="60" alt="opentui4j">
+  </picture>
+</h1>
 
 Java 25+ bindings for [OpenTUI](https://github.com/anomalyco/opentui) Core and [tuiparts.sh](https://github.com/tuiparts/tuiparts), built directly on OpenTUI's checked C ABI (`opentui.h`, v0.9.19) via the finalized Java Foreign Function & Memory API (`java.lang.foreign`) — zero JNI glue code, zero JavaScript runtime.
 

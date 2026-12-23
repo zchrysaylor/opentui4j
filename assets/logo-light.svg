@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 60" width="320" height="60" role="img" aria-label="opentui4j">
+  <g fill="#1b2026" fill-rule="evenodd" shape-rendering="crispEdges">
+    <!-- o -->
+    <path d="M 0 10 H 30 V 50 H 0 Z M 10 20 V 40 H 20 V 20 Z" />
+    <!-- p -->
+    <path d="M 40 10 H 70 V 50 H 50 V 60 H 40 Z M 50 20 V 40 H 60 V 20 Z" />
+    <!-- e -->
+    <path d="M 80 10 H 110 V 30 H 100 V 20 H 90 V 40 H 110 V 50 H 80 Z" />
+    <!-- n -->
+    <path d="M 120 10 H 140 V 20 H 150 V 50 H 140 V 20 H 130 V 50 H 120 Z" />
+    <!-- t -->
+    <path d="M 160 0 H 170 V 10 H 190 V 20 H 170 V 40 H 180 V 30 H 190 V 50 H 160 Z" />
+    <!-- u -->
+    <path d="M 200 10 H 210 V 40 H 220 V 10 H 230 V 50 H 200 Z" />
+    <!-- i -->
+    <path d="M 240 10 H 250 V 50 H 240 Z" />
+    <!-- j: its hook tucks in under the 4, a cell clear of it all round -->
+    <path d="M 310 10 H 320 V 60 H 300 V 50 H 310 Z" />
+  </g>
+
+  <!-- OpenMono's 4, which fills four cells by six at this weight. Also Duke, waving: his side and arm run parallel to the slant. -->
+  <mask id="duke" maskUnits="userSpaceOnUse" x="260" y="0" width="40" height="60">
+    <rect x="260" y="0" width="40" height="60" fill="#fff" />
+    <!-- Socket for the nose, which stands in for the top of the stem -->
+    <circle cx="285" cy="25" r="6.9" />
+    <path d="M 285 18 H 290 V 25 H 285 Z" />
+    <g fill="none" stroke="#000">
+      <!-- Duke's side, carrying on from the inner edge of the slant -->
+      <path d="M 280.86 17 L 264.39 44" stroke-width="2.1" />
+      <!-- Arm and five fingers -->
+      <path d="M 294.91 36.12 L 277.91 64" stroke-width="2.1" />
+      <path
+        d="M 294.91 36.12 L 298.7 36.48 M 294.91 36.12 L 298.31 34.42 M 294.91 36.12 L 296.89 32.88 M 294.91 36.12 L 294.87 32.32 M 294.91 36.12 L 292.87 32.92"
+        stroke-width="1.05"
+        stroke-linecap="round"
+      />
+    </g>
+    <circle cx="294.91" cy="36.12" r="1.6" />
+  </mask>
+  <path
+    fill="#1b2026"
+    mask="url(#duke)"
+    d="M 278.3 0 H 290 L 277.8 20 H 290 V 30 H 300 V 40 H 290 V 60 H 280 V 40 H 260 V 30 Z"
+  />
+  <!-- Duke's red nose, one cell across -->
+  <circle cx="285" cy="25" r="5" fill="#a81d22" />
+</svg>

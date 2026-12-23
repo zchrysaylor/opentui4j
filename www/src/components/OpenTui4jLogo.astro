@@ -31,29 +31,34 @@ const maskId = "opentui4j-duke-cutout";
     <path d="M 200 10 H 210 V 40 H 220 V 10 H 230 V 50 H 200 Z" />
     <!-- i -->
     <path d="M 240 10 H 250 V 50 H 240 Z" />
-    <!-- j -->
+    <!-- j: its hook tucks in under the 4, a cell clear of it all round -->
     <path d="M 310 10 H 320 V 60 H 300 V 50 H 310 Z" />
   </g>
 
-  <!-- 4: as wide as the o, as tall as the i, with the p's tail. Also Duke, waving. -->
-  <mask id={maskId} maskUnits="userSpaceOnUse" x="260" y="10" width="30" height="50">
-    <rect x="260" y="10" width="30" height="50" fill="#fff" />
-    <!-- The hollow of the 4, and a slash from the nose down to the corner -->
-    <path d="M 283 13.5 V 37.5 H 276 L 271.4 31.5 Z" />
-    <path d="M 273 32.5 L 259.3 51.5" stroke="#000" stroke-width="2.1" />
-    <!-- Socket for the nose -->
-    <circle cx="276" cy="33.5" r="6.7" />
-    <!-- Arm, palm and five fingers -->
-    <g fill="none" stroke="#000" stroke-linecap="round">
-      <path d="M 273.9 63 L 282.2 47.6" stroke-width="2" />
+  <!-- OpenMono's 4, which fills four cells by six at this weight. Also Duke, waving: his side and arm run parallel to the slant. -->
+  <mask id={maskId} maskUnits="userSpaceOnUse" x="260" y="0" width="40" height="60">
+    <rect x="260" y="0" width="40" height="60" fill="#fff" />
+    <!-- Socket for the nose, which stands in for the top of the stem -->
+    <circle cx="285" cy="25" r="6.9" />
+    <path d="M 285 18 H 290 V 25 H 285 Z" />
+    <g fill="none" stroke="#000">
+      <!-- Duke's side, carrying on from the inner edge of the slant -->
+      <path d="M 280.86 17 L 264.39 44" stroke-width="2.1" />
+      <!-- Arm and five fingers -->
+      <path d="M 294.91 36.12 L 277.91 64" stroke-width="2.1" />
       <path
-        d="M 281.1 46.2 L 280.4 42.4 M 282.4 45.3 L 283.5 41.2 M 283.5 45.5 L 286.6 41.9 M 284.4 46.5 L 288.8 44 M 284.7 47.6 L 289.2 46.7"
-        stroke-width="1.15"
+        d="M 294.91 36.12 L 298.7 36.48 M 294.91 36.12 L 298.31 34.42 M 294.91 36.12 L 296.89 32.88 M 294.91 36.12 L 294.87 32.32 M 294.91 36.12 L 292.87 32.92"
+        stroke-width="1.05"
+        stroke-linecap="round"
       />
     </g>
-    <circle cx="282.8" cy="46.8" r="2.1" />
+    <circle cx="294.91" cy="36.12" r="1.6" />
   </mask>
-  <path fill="currentColor" mask={`url(#${maskId})`} d="M 275 10 H 285 V 37.5 H 290 V 50 H 285 V 60 H 275 V 50 H 260 V 39 Z" />
-  <!-- Duke's red nose -->
-  <circle cx="276" cy="33.5" r="4.9" fill="var(--logo-nose, var(--accent))" />
+  <path
+    fill="currentColor"
+    mask={`url(#${maskId})`}
+    d="M 278.3 0 H 290 L 277.8 20 H 290 V 30 H 300 V 40 H 290 V 60 H 280 V 40 H 260 V 30 Z"
+  />
+  <!-- Duke's red nose, one cell across -->
+  <circle cx="285" cy="25" r="5" fill="var(--logo-nose, var(--accent))" />
 </svg>
