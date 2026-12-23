@@ -1,9 +1,12 @@
 import "./maven-divider.css";
+import { takeOff, type Flight } from "./float";
 import { maven, type MavenRun } from "./maven";
 import { TRACK } from "./terminal";
 
 /** How long the finished build stays up before it is cleared. */
 const LINGER_MS = 5_000;
+/** The most a single animation frame may advance the clock, so a stall or a hidden tab skips nothing. */
+const MAX_STEP_MS = 100;
 
 /**
  * Runs one Maven build on load and one per click on the track, clearing the screen after each.
@@ -12,43 +15,69 @@ const LINGER_MS = 5_000;
 export function mountMavenDivider(element: HTMLElement): void {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   // The target is separate from the output, which is replaced on every tick.
+  const stage = document.createElement("div");
   const output = document.createElement("div");
   const hit = document.createElement("div");
+  stage.className = "dv-stage";
   hit.className = "dv-hit";
-  element.replaceChildren(output, hit);
+  stage.append(output);
+  element.replaceChildren(stage, hit);
 
   let column = 0;
   let direction = 1;
-  let current: MavenRun = { tickMs: 0, build: [], clear: [] };
-  let frames: readonly string[] = [];
-  let next = 0;
-  let timer = 0;
+  let current: MavenRun = { tickMs: 1, build: [], jokes: [], clear: [] };
+  /** Milliseconds into the current run. */
+  let clock = 0;
+  let last: number | undefined;
+  let shown: string | undefined;
+  let flight: { readonly index: number; readonly pose: Flight } | undefined;
 
-  const schedule = (): void => {
-    window.clearTimeout(timer);
-    if (next >= frames.length || document.hidden) return;
-    timer = window.setTimeout(show, next === current.build.length ? LINGER_MS : current.tickMs);
+  const built = (): number => current.build.length * current.tickMs;
+
+  /** The joke in the air right now, if any, posed for this moment. */
+  const fly = (): void => {
+    const index = current.jokes.findIndex(
+      ({ at, airMs, stopMs }) => clock >= at * current.tickMs && clock < at * current.tickMs + airMs + stopMs,
+    );
+    if (flight && flight.index !== index) {
+      flight.pose.land();
+      flight = undefined;
+    }
+    const joke = current.jokes[index];
+    if (!joke) return;
+    flight ??= { index, pose: takeOff(stage, output, joke, index) };
+    flight.pose.seek(clock - joke.at * current.tickMs);
   };
-  const show = (): void => {
+  const show = (now: number): void => {
+    clock += Math.min(now - (last ?? now), MAX_STEP_MS);
+    last = now;
+    const { build, clear, tickMs } = current;
+    const cleared = built() + LINGER_MS;
+    const end = cleared + clear.length * tickMs;
     // Reduced motion goes straight to the finished build, then straight to the empty screen.
-    if (reduced.matches) next = (next < current.build.length ? current.build.length : frames.length) - 1;
-    output.innerHTML = frames[next] ?? "";
-    next++;
-    schedule();
+    if (reduced.matches) clock = clock < cleared ? Math.max(clock, built()) : end;
+
+    const frame =
+      clock < cleared
+        ? build[Math.min(Math.floor(clock / tickMs), build.length - 1)]
+        : clear[Math.min(Math.floor((clock - cleared) / tickMs), clear.length - 1)];
+    if (frame !== shown) output.innerHTML = shown = frame ?? "";
+    fly();
+    if (clock < end) requestAnimationFrame(show);
+    else last = undefined;
   };
   const run = (): void => {
     const from = column;
     if (from + direction < 0 || from + direction >= TRACK) direction = -direction;
     column = from + direction;
+    const idle = last === undefined;
     current = maven(from, column);
-    frames = [...current.build, ...current.clear];
-    next = 0;
-    show();
+    clock = 0;
+    if (idle) requestAnimationFrame(show);
   };
 
   hit.addEventListener("click", () => {
-    if (next >= current.build.length) run();
+    if (clock >= built()) run();
   });
-  document.addEventListener("visibilitychange", schedule);
   run();
 }

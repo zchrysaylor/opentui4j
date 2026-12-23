@@ -2,25 +2,69 @@
   --dv-green: #3f6b35;
   --dv-blue: #2f5d8c;
   --dv-crema: #a8774a;
+  --dv-shade: rgb(27 32 38 / 0.28);
+  --dv-flash: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 :root[data-theme="night"] {
   --dv-green: #8fbf7a;
   --dv-blue: #7fa9d6;
   --dv-crema: #c99a6a;
+  --dv-shade: rgb(0 0 0 / 0.6);
 }
 
-/* Seven small terminal lines; no ligatures, so XML stays literal. */
+/* Six small terminal lines over a full-size track; no ligatures, so XML stays literal. */
 .maven-divider {
   position: relative;
+  height: calc(6lh + 1.5rem);
   font: 400 clamp(0.5rem, 2.05vw, 0.6875rem) / 1.25 var(--mono);
   font-variant-ligatures: none;
 }
 
-/* The click target: the track, the last of the seven lines, plus a little slack. */
+/* The size of the block hopper on opentui.com, whatever the size of the output above. */
+.maven-divider .dv-track,
+.maven-divider .dv-hit {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+/* Block elements as OpenMono draws them: a 1.25em cell, of which ▄ and ▀ fill half and ▁ an eighth. */
+.maven-divider .dv-track {
+  --dv-left: calc(var(--dv-col) * 1ch);
+  --dv-right: calc((var(--dv-col) + 1) * 1ch);
+  --dv-top: 50%;
+  --dv-bottom: 100%;
+  display: block;
+  width: 12ch;
+  height: 1.25em;
+  margin-block: 0.125em;
+  background: currentColor;
+  /* One outline, so no seams: along the line, around the block, along the rest, and back underneath. */
+  clip-path: polygon(
+    0 87.5%,
+    var(--dv-left) 87.5%,
+    var(--dv-left) var(--dv-top),
+    var(--dv-right) var(--dv-top),
+    var(--dv-right) 87.5%,
+    100% 87.5%,
+    100% 100%,
+    var(--dv-right) 100%,
+    var(--dv-right) var(--dv-bottom),
+    var(--dv-left) var(--dv-bottom),
+    var(--dv-left) 100%,
+    0 100%
+  );
+}
+
+.maven-divider .dv-hopping {
+  --dv-top: 0%;
+  --dv-bottom: 50%;
+}
+
+/* The click target: the track plus a little slack. */
 .maven-divider .dv-hit {
   position: absolute;
-  top: calc(6lh - 0.5rem);
+  bottom: -0.5rem;
   left: -0.5rem;
   width: calc(12ch + 1rem);
   height: calc(1lh + 1rem);
@@ -57,4 +101,39 @@
 
 .dv-info {
   color: var(--dv-blue);
+}
+
+/* A joke, off the page and over the terminal. Posed by float.ts. */
+.dv-joke {
+  position: absolute;
+  left: 0;
+  width: max-content;
+  transform-origin: left center;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: pre;
+  pointer-events: none;
+}
+
+/* Knocked loose where it lands; unseen until then. */
+.dv-debris {
+  position: absolute;
+  color: var(--accent);
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The hole it leaves: only its shadow. */
+.dv-gone,
+.dv-gone * {
+  color: transparent;
+}
+
+.dv-gone {
+  text-shadow: 0 0 0.35em var(--dv-shade);
+}
+
+.dv-slammed {
+  font-weight: 700;
 }

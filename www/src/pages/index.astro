@@ -405,6 +405,12 @@ const FEATURES: readonly FeatureDemo[] = [
     --motion-step: 75ms;
   }
 
+  /* Lines that fly out of the Maven build must not widen the page. Body alone would pass this on to the viewport. */
+  :root,
+  .landing-body {
+    overflow-x: clip;
+  }
+
   .landing-body {
     position: relative;
     min-height: 100svh;
@@ -459,7 +465,7 @@ const FEATURES: readonly FeatureDemo[] = [
 
   .landing-h1 :global(.landing-logo) {
     display: block;
-    width: 330px;
+    width: 320px;
     height: auto;
     color: var(--ink);
   }
@@ -653,7 +659,6 @@ const FEATURES: readonly FeatureDemo[] = [
   }
 
   .maven-divider {
-    height: 6rem;
     user-select: none;
   }
 
@@ -802,7 +807,7 @@ const FEATURES: readonly FeatureDemo[] = [
     }
 
     .landing-body {
-      padding: 1.75rem var(--page-gutter) 2.5rem;
+      padding: 1.25rem var(--page-gutter) 2.5rem;
     }
 
     .landing-page :global(.landing-engraving) {
@@ -810,7 +815,7 @@ const FEATURES: readonly FeatureDemo[] = [
     }
 
     .landing-h1 :global(.landing-logo) {
-      width: 264px;
+      width: 256px;
     }
 
     .feature-list {
