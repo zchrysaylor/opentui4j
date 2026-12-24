@@ -1,6 +1,19 @@
 /** One hop, by way of Maven: XML, the internet, a broken ~/.m2, and the internet again. */
 import { esc } from "../escape-html";
-import { dim, err, gone, note, reveal, ROWS, screen, slammed, str, track, visible, warn } from "./terminal";
+import {
+  dim,
+  err,
+  gone,
+  note,
+  reveal,
+  ROWS,
+  screen,
+  slammed,
+  str,
+  track,
+  visible,
+  warn,
+} from "./terminal";
 
 const TICK_MS = 50;
 
@@ -54,16 +67,22 @@ function script(): Entry[] {
   const raw = (html: string, hold = 1, progress?: Entry["progress"]): void => {
     entries.push({ html, hold, ...(progress && { progress }) });
   };
-  const log = (level: keyof typeof LEVELS, message: string, hold = 2): void => raw(`${tag(level)} ${esc(message)}`, hold);
+  const log = (level: keyof typeof LEVELS, message: string, hold = 2): void =>
+    raw(`${tag(level)} ${esc(message)}`, hold);
   const joke = (html: string): void => {
     entries.push({ html, hold: 0, joke: true });
   };
-  const quip = (level: keyof typeof LEVELS, message: string): void => joke(`${tag(level)} ${esc(message)}`);
-  const goal = (plugin: string, module: string, hold = 1): void => raw(info(`--- ${str(plugin)} @ ${note(module)} ---`), hold);
+  const quip = (level: keyof typeof LEVELS, message: string): void =>
+    joke(`${tag(level)} ${esc(message)}`);
+  const goal = (plugin: string, module: string, hold = 1): void =>
+    raw(info(`--- ${str(plugin)} @ ${note(module)} ---`), hold);
   // Both lines land in one tick: the flood is the joke, not any one file.
   const fetch = (file: string, size: string, speed: string): void => {
     raw(dim(`Downloading from central: .../maven2/${file}`), 0);
-    raw(dim(`Downloaded from central: .../maven2/${file} (${size} at ${speed})`), 1);
+    raw(
+      dim(`Downloaded from central: .../maven2/${file} (${size} at ${speed})`),
+      1,
+    );
   };
 
   xml(POM_JOKE).forEach(joke);
@@ -71,15 +90,26 @@ function script(): Entry[] {
   raw("$ mvn clean install -DskipTests", 5);
   log("INFO", "Scanning for projects...", 3);
   log("WARNING", "'build.plugins.plugin.version' for clean is missing.", 3);
-  log("WARNING", "It is highly recommended to fix these problems because they", 1);
+  log(
+    "WARNING",
+    "It is highly recommended to fix these problems because they",
+    1,
+  );
   log("WARNING", "threaten the stability of your build.", 14);
   log("INFO", "Reactor Build Order:", 1);
-  for (const module of ["hopper-parent", "hopper-parent-parent", "hopper-api", "hopper-api-impl", "hopper-commons-common", "hopper-app"])
+  for (const module of [
+    "hopper-parent",
+    "hopper-parent-parent",
+    "hopper-api",
+    "hopper-api-impl",
+    "hopper-commons-common",
+    "hopper-app",
+  ])
     log("INFO", `  ${module}`, 1);
   log("INFO", "", 3);
 
   goal("clean:3.5.0:clean (default-clean)", "hopper-parent", 2);
-  quip("INFO", "Downloading 41 artifacts in order to delete a folder");
+  quip("INFO", "Downloading 69 artifacts in order to delete a folder");
   fetch("maven-clean-plugin-3.5.0.pom", "5.8 kB", "112 B/s");
   fetch("maven-plugins-44.pom", "9.4 kB", "98 B/s");
   fetch("maven-parent-44.pom", "52 kB", "1.1 kB/s");
@@ -93,7 +123,7 @@ function script(): Entry[] {
   fetch("jsr305-3.0.2.jar", "20 kB", "209 B/s");
   fetch("junit-3.8.1.jar", "121 kB", "1.3 kB/s");
   fetch("commons-logging-99-empty.jar", "0 B", "0 B/s");
-  quip("INFO", "Deleting target (it did not exist)");
+  log("INFO", "Deleting target (it did not exist)");
 
   goal("enforcer:3.6.2:enforce (ban-fun)", "hopper-api-impl", 2);
   log("ERROR", "Failed to execute goal on project hopper-api-impl:", 2);
@@ -105,7 +135,7 @@ function script(): Entry[] {
   const fix = "$ rm -rf ~/.m2/repository && mvn clean install -U";
   raw(fix, 14);
   log("INFO", "Scanning for projects...", 2);
-  quip("INFO", "Downloading everything again, but with feeling");
+  log("INFO", "Downloading everything again, but with fervour");
   const again: readonly (readonly [string, string, string])[] = [
     ["maven-clean-plugin-3.5.0.pom", "5.8 kB", "61 B/s"],
     ["plexus-utils-4.0.2.jar", "193 kB", "1.2 kB/s"],
@@ -118,27 +148,44 @@ function script(): Entry[] {
   ];
   for (const args of again) fetch(...args);
   const total = 1.3;
-  raw(dim("Downloading from central: .../maven2/the-internet-1.0.pom"), 26, (t) => {
-    // Sprints, then crawls.
-    const done = total * Math.min(0.999, 1 - (1 - t) ** 3);
-    return `Progress (1): ${done.toFixed(2)}/${total.toFixed(1)} GB`;
-  });
-  raw(dim("Downloaded from central: .../the-internet-1.0.pom (1.3 GB at 54 kB/s)"), 5);
+  raw(
+    dim("Downloading from central: .../maven2/the-internet-1.0.pom"),
+    26,
+    (t) => {
+      // Sprints, then crawls.
+      const done = total * Math.min(0.999, 1 - (1 - t) ** 3);
+      return `Progress (1): ${done.toFixed(2)}/${total.toFixed(1)} GB`;
+    },
+  );
+  raw(
+    dim(
+      "Downloaded from central: .../the-internet-1.0.pom (1.3 GB at 54 kB/s)",
+    ),
+    5,
+  );
 
   goal("resources:3.4.0:resources (default-resources)", "hopper-api-impl");
-  log("WARNING", "Using platform encoding (Cp1252 actually) to copy resources,", 1);
+  log(
+    "WARNING",
+    "Using platform encoding (Cp1252 actually) to copy resources,",
+    1,
+  );
   log("WARNING", "i.e. build is platform dependent!", 8);
   goal("compiler:3.14.1:compile (default-compile)", "hopper-api-impl");
-  quip("INFO", "Compiling 1 source file with 312 annotation processors");
+  quip("INFO", "Compiling 1 source file with 420 annotation processors");
   goal("surefire:3.5.4:test (default-test)", "hopper-api-impl");
   log("INFO", "Tests are skipped.", 12);
   goal("shade:3.6.1:shade (default)", "hopper-app");
-  quip("WARNING", "module-info.class overlaps in 212 jars. Picking one.");
+  log("WARNING", "module-info.class overlaps in 212 jars. Picking one.");
   log("WARNING", "maven-shade-plugin has detected that some files are", 1);
   log("WARNING", "present in two or more JARs. When this happens, only one", 1);
   log("WARNING", "single version of the file is copied to the uber jar.", 1);
-  log("WARNING", "Usually this is not harmful and you can skip these warnings.", 6);
-  quip("INFO", "Replacing hopper.jar (4 kB) with hopper-fat.jar (412 MB)");
+  log(
+    "WARNING",
+    "Usually this is not harmful and you can skip these warnings.",
+    6,
+  );
+  log("INFO", "Replacing hopper.jar (4 kB) with hopper-fat.jar (412 MB)");
   goal("hopper:1.0-FINAL-SNAPSHOT:hop (default-hop)", "hopper-app", 1);
   return entries;
 }
@@ -194,18 +241,26 @@ export function maven(from: number, to: number): MavenRun {
       for (const entry of following) {
         if (budget <= 0) break;
         const length = visible(entry.html);
-        lines.push(budget < length ? `${reveal(entry.html, budget)}█` : entry.html);
+        lines.push(
+          budget < length ? `${reveal(entry.html, budget)}█` : entry.html,
+        );
         budget -= length;
       }
       return lines;
     };
-    const length = Math.min(CRAWL, following.reduce((sum, entry) => sum + visible(entry.html), 0));
+    const length = Math.min(
+      CRAWL,
+      following.reduce((sum, entry) => sum + visible(entry.html), 0),
+    );
     const at = frames.length;
-    const row = (below: number): number => Math.min(ROWS, history.length + 1 + below) - 1 - below;
+    const row = (below: number): number =>
+      Math.min(ROWS, history.length + 1 + below) - 1 - below;
     let below: string[] = [];
     for (let tick = 0; tick < AIRBORNE + HIT_STOP; tick++) {
       below = shown(Math.round(length * crawl(Math.min(1, tick / AIRBORNE))));
-      frames.push(screen([...history, gone(html), ...below].slice(-ROWS), before));
+      frames.push(
+        screen([...history, gone(html), ...below].slice(-ROWS), before),
+      );
     }
     jokes.push({
       html,
@@ -223,16 +278,29 @@ export function maven(from: number, to: number): MavenRun {
     const entry = entries[i]!;
     if (entry.joke) {
       const rest = entries.slice(i + 1);
-      const stop = rest.findIndex((next, n) => next.joke || next.progress || (rest[n - 1]?.hold ?? 0) >= PAUSE);
+      const stop = rest.findIndex(
+        (next, n) =>
+          next.joke || next.progress || (rest[n - 1]?.hold ?? 0) >= PAUSE,
+      );
       const finished = float(entry.html, stop < 0 ? rest : rest.slice(0, stop));
-      history.push(slammed(entry.html), ...rest.slice(0, finished).map((next) => next.html));
+      history.push(
+        slammed(entry.html),
+        ...rest.slice(0, finished).map((next) => next.html),
+      );
       i += finished;
       continue;
     }
     history.push(entry.html);
     const { hold: ticks, progress } = entry;
     for (let t = 0; t < ticks; t++)
-      frames.push(screen(progress ? [...history.slice(1 - ROWS), progress(t / ticks)] : history.slice(-ROWS), before));
+      frames.push(
+        screen(
+          progress
+            ? [...history.slice(1 - ROWS), progress(t / ticks)]
+            : history.slice(-ROWS),
+          before,
+        ),
+      );
   }
 
   // The payoff: one hop.
@@ -243,7 +311,9 @@ export function maven(from: number, to: number): MavenRun {
   hold(screen(running, after), 12);
 
   const summary = (module: string, time: string): string =>
-    info(`${module} ${dim(".".repeat(34 - module.length))} ${str("SUCCESS")} [${time.padStart(9)}]`);
+    info(
+      `${module} ${dim(".".repeat(34 - module.length))} ${str("SUCCESS")} [${time.padStart(9)}]`,
+    );
   const report = [
     info("Reactor Summary for hopper-parent 1.0-FINAL-SNAPSHOT:"),
     summary("hopper-parent", "01:58 min"),
@@ -255,7 +325,7 @@ export function maven(from: number, to: number): MavenRun {
     RULE,
     info(str("BUILD SUCCESS")),
     RULE,
-    info("Total time:  06:42 h"),
+    info("Total time:  40 d 00:01 h"),
   ];
   report.forEach((line, i) => {
     running.push(line);
@@ -265,9 +335,11 @@ export function maven(from: number, to: number): MavenRun {
 
   frames = [];
   const command = "clear";
-  const prompt = (typed: string): string => screen([...running.slice(1 - ROWS), `$ ${typed}█`], after);
+  const prompt = (typed: string): string =>
+    screen([...running.slice(1 - ROWS), `$ ${typed}█`], after);
   hold(prompt(""), 10);
-  for (let n = 1; n <= command.length; n++) hold(prompt(command.slice(0, n)), 2);
+  for (let n = 1; n <= command.length; n++)
+    hold(prompt(command.slice(0, n)), 2);
   hold(prompt(command), 6);
   hold(screen([], after), 1);
   return { tickMs: TICK_MS, build, jokes, clear: frames };

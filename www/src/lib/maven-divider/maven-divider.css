@@ -3,7 +3,6 @@
   --dv-blue: #2f5d8c;
   --dv-crema: #a8774a;
   --dv-shade: rgb(27 32 38 / 0.28);
-  --dv-flash: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 :root[data-theme="night"] {
@@ -112,15 +111,6 @@
   font-weight: 700;
   color: var(--ink);
   white-space: pre;
-  pointer-events: none;
-}
-
-/* Knocked loose where it lands; unseen until then. */
-.dv-debris {
-  position: absolute;
-  color: var(--accent);
-  font-weight: 700;
-  opacity: 0;
   pointer-events: none;
 }
 
