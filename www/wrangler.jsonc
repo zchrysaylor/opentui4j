@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "opentui4j-docs",
+  "name": "opentui4j-www",
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
