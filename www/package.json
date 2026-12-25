@@ -8,6 +8,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
+    "verify": "bun run --parallel check build",
+    "capture": "node scripts/capture.mjs",
     "deploy": "astro build && wrangler deploy",
     "cf:dev": "astro build && wrangler dev"
   },
@@ -18,6 +20,8 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "playwright-core": "^1.66.1",
     "typescript": "^5.8.2",
     "wrangler": "^4.14.0"
   }

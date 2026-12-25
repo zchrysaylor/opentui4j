@@ -90,8 +90,12 @@ const hasFacts = Boolean(entry.data.license || entry.data.version);
               <tbody>
                 {surfaces.map((surface) => (
                   <tr>
-                    <th scope="row">{surface.name}</th>
-                    <td>{surface.packageName && <code>{surface.packageName}</code>}</td>
+                    <th scope="row">
+                      {surface.name}
+                      {surface.packageName && (
+                        <code>{surface.packageName.split(".").map((part, i) => i > 0 ? <><wbr />.{part}</> : part)}</code>
+                      )}
+                    </th>
                     <td>{surface.docs && <a href={surface.docs}>Docs</a>}</td>
                   </tr>
                 ))}
@@ -274,6 +278,16 @@ const hasFacts = Boolean(entry.data.license || entry.data.version);
     white-space: nowrap;
     border-bottom: 1px solid color-mix(in srgb, var(--line) 34%, transparent);
     padding: 0.45rem 0.75rem 0.45rem 0;
+  }
+
+  /* Package names are wider than the sidebar, so each sits under its API and breaks at the dots. */
+  .side-table th code {
+    display: block;
+    width: fit-content;
+    margin-top: 0.25rem;
+    font-weight: 400;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .side-table td {
